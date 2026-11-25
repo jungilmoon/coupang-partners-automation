@@ -1,0 +1,40 @@
+{
+  "_note": "MOCK fixture. Shape follows public docs/community examples; verify with a real call after final approval.",
+  "rCode": "0",
+  "rMessage": "",
+  "data": [
+    {
+      "productId": 900000200,
+      "productName": "무선 이어폰",
+      "productPrice": 39900,
+      "productImage": "https://mock-image.invalid/900000200.jpg",
+      "productUrl": "https://mock-deeplink.invalid/p/900000200",
+      "isRocket": true,
+      "isFreeShipping": true,
+      "categoryName": "디지털",
+      "discountRate": 35
+    },
+    {
+      "productId": 900000201,
+      "productName": "제습기 10L",
+      "productPrice": 189000,
+      "productImage": "https://mock-image.invalid/900000201.jpg",
+      "productUrl": "https://mock-deeplink.invalid/p/900000201",
+      "isRocket": true,
+      "isFreeShipping": true,
+      "categoryName": "생활",
+      "discountRate": 22
+    },
+    {
+      "productId": 900000202,
+      "productName": "캠핑 의자",
+      "productPrice": 24900,
+      "productImage": "https://mock-image.invalid/900000202.jpg",
+      "productUrl": "https://mock-deeplink.invalid/p/900000202",
+      "isRocket": false,
+      "isFreeShipping": false,
+      "categoryName": "캠핑",
+      "discountRate": 40
+    }
+  ]
+}

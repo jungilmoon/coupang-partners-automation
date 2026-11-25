@@ -1,0 +1,17 @@
+{
+  "_note": "MOCK fixture. Shape follows public docs/community examples; verify with a real call after final approval.",
+  "rCode": "0",
+  "rMessage": "",
+  "data": [
+    {
+      "date": "20261124",
+      "subId": "mock",
+      "click": 42
+    },
+    {
+      "date": "20261125",
+      "subId": "mock",
+      "click": 57
+    }
+  ]
+}

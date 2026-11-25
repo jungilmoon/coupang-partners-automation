@@ -1,0 +1,17 @@
+{
+  "_note": "MOCK fixture. Shape follows public docs/community examples; verify with a real call after final approval.",
+  "rCode": "0",
+  "rMessage": "",
+  "data": [
+    {
+      "date": "20261125",
+      "subId": "mock",
+      "productId": 900000001,
+      "productName": "원터치 텐트 4인용",
+      "quantity": 1,
+      "gmv": 89000,
+      "commissionRate": 3,
+      "commission": 2670
+    }
+  ]
+}

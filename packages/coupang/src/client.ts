@@ -1,0 +1,177 @@
+import type { z } from "zod";
+import type { Clock } from "./clock";
+import { CoupangApiError } from "./errors";
+import { RateLimiter } from "./rate-limit";
+import {
+  deeplinkDataSchema,
+  envelopeSchema,
+  productListSchema,
+  reportDataSchema,
+  searchDataSchema,
+  type CoupangProduct,
+  type Deeplink,
+  type ReportRow,
+  type SearchResult,
+} from "./schemas";
+import type { CacheStore, UsageStore } from "./stores";
+import type { Transport, TransportRequest, TransportResponse } from "./transport";
+
+const BASE = "/v2/providers/affiliate_open_api/apis/openapi/v1";
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** Cache lifetimes. Reports are never cached. Frozen: exported, so it must not be tunable at runtime. */
+export const CACHE_TTL_MS = Object.freeze({
+  search: DAY,
+  bestcategories: DAY,
+  goldbox: HOUR,
+  deeplink: 30 * DAY,
+} as const);
+
+export type ReportKind = "clicks" | "orders" | "commission";
+
+export interface CoupangClientOptions {
+  transport: Transport;
+  usage: UsageStore;
+  cache: CacheStore;
+  clock: Clock;
+  subId: string;
+  hourlyLimit: number;
+  maxWaitMs: number;
+  /** Decides api_usage.provider: "coupang-mock" when true, otherwise "coupang". */
+  isMock: boolean;
+}
+
+interface RequestSpec<S extends z.ZodType> {
+  endpoint: string;
+  req: TransportRequest;
+  schema: S;
+  ttlMs?: number;
+}
+
+/**
+ * The only way to call the Coupang Partners Open API.
+ * Every call: cache → rate limit (waits) → api_usage record → send → validate → cache.
+ * There is intentionally no option to bypass the limit or the cache.
+ * Internals use ES #private fields so they cannot be swapped at runtime.
+ */
+export class CoupangClient {
+  readonly isMock: boolean;
+  readonly hourlyLimit: number;
+  readonly #opts: CoupangClientOptions;
+  readonly #provider: string;
+  readonly #limiter: RateLimiter;
+  #queue: Promise<unknown> = Promise.resolve();
+
+  constructor(opts: CoupangClientOptions) {
+    this.#opts = opts;
+    this.isMock = opts.isMock;
+    this.hourlyLimit = opts.hourlyLimit;
+    // Derived, not injectable: real calls can never be counted under the mock quota.
+    this.#provider = opts.isMock ? "coupang-mock" : "coupang";
+    this.#limiter = new RateLimiter({
+      provider: this.#provider,
+      usage: opts.usage,
+      clock: opts.clock,
+      hourlyLimit: opts.hourlyLimit,
+      maxWaitMs: opts.maxWaitMs,
+    });
+  }
+
+  search(keyword: string, { limit = 10 }: { limit?: number } = {}): Promise<SearchResult> {
+    return this.#request({
+      endpoint: "search",
+      req: this.#get("/products/search", { keyword, limit: String(limit), subId: this.#opts.subId }),
+      schema: searchDataSchema,
+      ttlMs: CACHE_TTL_MS.search,
+    });
+  }
+
+  bestCategories(categoryId: number, { limit = 20 }: { limit?: number } = {}): Promise<CoupangProduct[]> {
+    return this.#request({
+      endpoint: "bestcategories",
+      req: this.#get(`/products/bestcategories/${categoryId}`, { limit: String(limit), subId: this.#opts.subId }),
+      schema: productListSchema,
+      ttlMs: CACHE_TTL_MS.bestcategories,
+    });
+  }
+
+  goldbox(): Promise<CoupangProduct[]> {
+    return this.#request({
+      endpoint: "goldbox",
+      req: this.#get("/products/goldbox", { subId: this.#opts.subId }),
+      schema: productListSchema,
+      ttlMs: CACHE_TTL_MS.goldbox,
+    });
+  }
+
+  /** Converts coupang.com URLs into partner links tagged with the Sub ID. */
+  deeplink(coupangUrls: string[]): Promise<Deeplink[]> {
+    return this.#request({
+      endpoint: "deeplink",
+      req: {
+        method: "POST",
+        path: `${BASE}/deeplink`,
+        query: new URLSearchParams(),
+        body: { coupangUrls, subId: this.#opts.subId },
+      },
+      schema: deeplinkDataSchema,
+      ttlMs: CACHE_TTL_MS.deeplink,
+    });
+  }
+
+  /** Dates as yyyyMMdd. Updated daily around 15:00 KST. */
+  reports(kind: ReportKind, range: { startDate: string; endDate: string }): Promise<ReportRow[]> {
+    return this.#request({
+      endpoint: `reports/${kind}`,
+      req: this.#get(`/reports/${kind}`, { startDate: range.startDate, endDate: range.endDate }),
+      schema: reportDataSchema,
+    });
+  }
+
+  #get(route: string, params: Record<string, string>): TransportRequest {
+    return { method: "GET", path: `${BASE}${route}`, query: new URLSearchParams(params) };
+  }
+
+  async #request<S extends z.ZodType>(spec: RequestSpec<S>): Promise<z.infer<S>> {
+    const { clock, cache, usage, transport } = this.#opts;
+    const provider = this.#provider;
+    const key =
+      spec.ttlMs === undefined
+        ? undefined
+        : `${provider}:${spec.endpoint}:${spec.req.query.toString()}:${JSON.stringify(spec.req.body ?? null)}`;
+
+    if (key) {
+      const cached = await cache.get(key, new Date(clock.now()));
+      if (cached !== undefined) return spec.schema.parse(cached);
+    }
+
+    // Serialize limit check + usage record + send so concurrent calls cannot overshoot the limit.
+    // The usage row is written BEFORE sending: if it cannot be written, nothing is sent,
+    // so every real call is always counted (fail safe).
+    const res = await this.#exclusive(async (): Promise<TransportResponse> => {
+      await this.#limiter.acquire(spec.endpoint);
+      await usage.record({ provider, endpoint: spec.endpoint, calledAt: new Date(clock.now()), status: "sent" });
+      return transport(spec.req);
+    });
+
+    const envelope = envelopeSchema.safeParse(res.json);
+    const rCode = envelope.success ? envelope.data.rCode : "unknown";
+    const rMessage = envelope.success ? envelope.data.rMessage : null;
+    if (res.status < 200 || res.status >= 300 || !envelope.success || rCode !== "0") {
+      throw new CoupangApiError({ endpoint: spec.endpoint, httpStatus: res.status, rCode, rMessage });
+    }
+
+    const data = spec.schema.parse(envelope.data.data);
+    if (key && spec.ttlMs !== undefined) {
+      await cache.set(key, data, new Date(clock.now() + spec.ttlMs));
+    }
+    return data;
+  }
+
+  #exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.#queue.then(fn, fn);
+    this.#queue = run.catch(() => undefined);
+    return run;
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "_note": "MOCK fixture. Shape follows public docs/community examples; verify with a real call after final approval.",
+  "rCode": "400",
+  "rMessage": "mock error: invalid request",
+  "data": null
+}

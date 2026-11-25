@@ -1,0 +1,62 @@
+{
+  "_note": "MOCK fixture. Shape follows public docs/community examples; verify with a real call after final approval.",
+  "rCode": "0",
+  "rMessage": "",
+  "data": [
+    {
+      "productId": 900000100,
+      "productName": "에어프라이어 5L",
+      "productPrice": 79000,
+      "productImage": "https://mock-image.invalid/900000100.jpg",
+      "productUrl": "https://mock-deeplink.invalid/p/900000100",
+      "isRocket": true,
+      "isFreeShipping": true,
+      "categoryName": "주방",
+      "rank": 1
+    },
+    {
+      "productId": 900000101,
+      "productName": "전기포트 1.7L",
+      "productPrice": 29900,
+      "productImage": "https://mock-image.invalid/900000101.jpg",
+      "productUrl": "https://mock-deeplink.invalid/p/900000101",
+      "isRocket": true,
+      "isFreeShipping": true,
+      "categoryName": "주방",
+      "rank": 2
+    },
+    {
+      "productId": 900000102,
+      "productName": "무선 핸드블렌더",
+      "productPrice": 45900,
+      "productImage": "https://mock-image.invalid/900000102.jpg",
+      "productUrl": "https://mock-deeplink.invalid/p/900000102",
+      "isRocket": false,
+      "isFreeShipping": false,
+      "categoryName": "주방",
+      "rank": 3
+    },
+    {
+      "productId": 900000103,
+      "productName": "스테인리스 냄비 3종",
+      "productPrice": 64000,
+      "productImage": "https://mock-image.invalid/900000103.jpg",
+      "productUrl": "https://mock-deeplink.invalid/p/900000103",
+      "isRocket": true,
+      "isFreeShipping": true,
+      "categoryName": "주방",
+      "rank": 4
+    },
+    {
+      "productId": 900000104,
+      "productName": "원두 그라인더",
+      "productPrice": 99000,
+      "productImage": "https://mock-image.invalid/900000104.jpg",
+      "productUrl": "https://mock-deeplink.invalid/p/900000104",
+      "isRocket": false,
+      "isFreeShipping": false,
+      "categoryName": "주방",
+      "rank": 5
+    }
+  ]
+}
