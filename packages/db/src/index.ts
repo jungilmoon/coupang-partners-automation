@@ -1,2 +1,5 @@
-// @repo/db: Drizzle 스키마, 마이그레이션, 시드 (2단계)
-export {};
+// @repo/db: Drizzle schema, client, labels.
+export * as schema from "./schema";
+export * from "./schema";
+export * from "./labels";
+export { createDb, type Db } from "./client";

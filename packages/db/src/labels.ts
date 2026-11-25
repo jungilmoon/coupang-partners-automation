@@ -1,0 +1,66 @@
+// Single source of truth for enum values (used by schema.ts) and their Korean UI labels.
+
+/** Post workflow, in order. needs_update goes back to in_review after edits. */
+export const POST_STATUSES = [
+  "topic_candidate",
+  "products_collected",
+  "draft",
+  "in_review",
+  "scheduled",
+  "published",
+  "needs_update",
+  "unpublished",
+] as const;
+export type PostStatus = (typeof POST_STATUSES)[number];
+
+export const POST_STATUS_LABELS: Record<PostStatus, string> = {
+  topic_candidate: "주제 후보",
+  products_collected: "상품 수집됨",
+  draft: "초안",
+  in_review: "검수 대기",
+  scheduled: "예약",
+  published: "발행",
+  needs_update: "업데이트 필요",
+  unpublished: "비공개",
+};
+
+export const POST_TYPES = ["guide", "review", "deal"] as const;
+export type PostType = (typeof POST_TYPES)[number];
+
+export const POST_TYPE_LABELS: Record<PostType, string> = {
+  guide: "구매 가이드",
+  review: "단일 상품 리뷰",
+  deal: "특가 소식",
+};
+
+/** Admin decision on a topic candidate (승인/보류/제외). */
+export const TOPIC_STATUSES = ["pending", "approved", "held", "rejected"] as const;
+export type TopicStatus = (typeof TOPIC_STATUSES)[number];
+
+export const TOPIC_STATUS_LABELS: Record<TopicStatus, string> = {
+  pending: "대기",
+  approved: "승인",
+  held: "보류",
+  rejected: "제외",
+};
+
+export const TOPIC_SOURCES = ["season", "best", "performance", "manual"] as const;
+export type TopicSource = (typeof TOPIC_SOURCES)[number];
+
+export const TOPIC_SOURCE_LABELS: Record<TopicSource, string> = {
+  season: "시즌",
+  best: "베스트",
+  performance: "성과",
+  manual: "수동",
+};
+
+export const ADMIN_ROLES = ["operator", "editor"] as const;
+export type AdminRole = (typeof ADMIN_ROLES)[number];
+
+export const ADMIN_ROLE_LABELS: Record<AdminRole, string> = {
+  operator: "운영자",
+  editor: "편집자",
+};
+
+export const JOB_STATUSES = ["running", "succeeded", "failed"] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
