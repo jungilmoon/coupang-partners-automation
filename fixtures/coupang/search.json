@@ -1,0 +1,130 @@
+{
+  "_note": "MOCK fixture. Shape follows public docs/community examples; verify with a real call after final approval.",
+  "rCode": "0",
+  "rMessage": "",
+  "data": {
+    "landingUrl": "https://mock-deeplink.invalid/search",
+    "productData": [
+      {
+        "productId": 900000001,
+        "productName": "원터치 텐트 4인용",
+        "productPrice": 89000,
+        "productImage": "https://mock-image.invalid/900000001.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000001",
+        "isRocket": true,
+        "isFreeShipping": true,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 1
+      },
+      {
+        "productId": 900000002,
+        "productName": "돔 텐트 2인용",
+        "productPrice": 54900,
+        "productImage": "https://mock-image.invalid/900000002.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000002",
+        "isRocket": true,
+        "isFreeShipping": true,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 2
+      },
+      {
+        "productId": 900000003,
+        "productName": "타프 스크린 텐트",
+        "productPrice": 129000,
+        "productImage": "https://mock-image.invalid/900000003.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000003",
+        "isRocket": false,
+        "isFreeShipping": false,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 3
+      },
+      {
+        "productId": 900000004,
+        "productName": "백패킹 텐트 1인용",
+        "productPrice": 74500,
+        "productImage": "https://mock-image.invalid/900000004.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000004",
+        "isRocket": true,
+        "isFreeShipping": true,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 4
+      },
+      {
+        "productId": 900000005,
+        "productName": "거실형 텐트 5인용",
+        "productPrice": 239000,
+        "productImage": "https://mock-image.invalid/900000005.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000005",
+        "isRocket": false,
+        "isFreeShipping": false,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 5
+      },
+      {
+        "productId": 900000006,
+        "productName": "팝업 그늘막 텐트",
+        "productPrice": 32900,
+        "productImage": "https://mock-image.invalid/900000006.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000006",
+        "isRocket": true,
+        "isFreeShipping": true,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 6
+      },
+      {
+        "productId": 900000007,
+        "productName": "동계 텐트 이너매트 세트",
+        "productPrice": 158000,
+        "productImage": "https://mock-image.invalid/900000007.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000007",
+        "isRocket": false,
+        "isFreeShipping": false,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 7
+      },
+      {
+        "productId": 900000008,
+        "productName": "텐트 방수포",
+        "productPrice": 19800,
+        "productImage": "https://mock-image.invalid/900000008.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000008",
+        "isRocket": true,
+        "isFreeShipping": true,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 8
+      },
+      {
+        "productId": 900000009,
+        "productName": "텐트 팩 20개",
+        "productPrice": 12900,
+        "productImage": "https://mock-image.invalid/900000009.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000009",
+        "isRocket": true,
+        "isFreeShipping": true,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 9
+      },
+      {
+        "productId": 900000010,
+        "productName": "텐트 수납 가방",
+        "productPrice": 15900,
+        "productImage": "https://mock-image.invalid/900000010.jpg",
+        "productUrl": "https://mock-deeplink.invalid/p/900000010",
+        "isRocket": false,
+        "isFreeShipping": false,
+        "categoryName": "캠핑",
+        "keyword": "텐트",
+        "rank": 10
+      }
+    ]
+  }
+}

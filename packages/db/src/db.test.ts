@@ -22,6 +22,7 @@ type TestDb = Awaited<ReturnType<typeof createTestDb>>;
 
 const EXPECTED_TABLES = [
   "admins",
+  "api_cache",
   "api_usage",
   "categories",
   "clicks",
@@ -47,7 +48,7 @@ describe("migrations", () => {
     db = await createTestDb();
   });
 
-  it("create exactly the 13 tables of the plan's data model", async () => {
+  it("create the 13 tables of the plan's data model plus api_cache", async () => {
     const rows = await db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );

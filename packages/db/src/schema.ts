@@ -194,6 +194,19 @@ export const apiUsage = pgTable(
   (t) => [index("api_usage_provider_called_idx").on(t.provider, t.calledAt)],
 );
 
+// Response cache for external APIs (step 3, approved addition to the plan's data model).
+// Survives worker restarts so cached calls never count against the Coupang hourly limit.
+export const apiCache = pgTable(
+  "api_cache",
+  {
+    key: text("key").primaryKey(),
+    value: jsonb("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("api_cache_expires_idx").on(t.expiresAt)],
+);
+
 export const jobs = pgTable(
   "jobs",
   {

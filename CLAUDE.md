@@ -37,6 +37,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 글 상태 enum은 영어 값을 씁니다: `topic_candidate → products_collected → draft → in_review → scheduled → published → needs_update`, 그리고 `unpublished`(비공개). 주제 상태(`pending/approved/held/rejected`)는 별도 enum입니다.
 - 금액은 원 단위 정수, 시각은 `timestamptz`, 가격 기준일은 `posts.price_basis_date`입니다. `clicks`에는 개인정보 컬럼을 두지 않습니다(테스트가 컬럼 목록을 고정합니다).
 - DB 테스트는 PGlite(메모리 안의 Postgres)에 실제 마이그레이션을 적용해서 돌리므로 Docker 없이 실행됩니다. 앱 코드의 연결은 `createDb(url)`(postgres.js)을 씁니다.
+- `api_cache`는 기획서 데이터 모델에 없던 테이블입니다(3단계에서 승인받아 추가). 외부 API 응답 캐시용입니다.
+
+## 쿠팡 클라이언트 (`@repo/coupang`)
+- 패키지가 공개하는 생성 함수는 `createCoupangClientWithDb(db)` 하나입니다. 환경변수를 읽고, `api_usage`와 `api_cache` 테이블을 씁니다. `CoupangClient` 생성자, 메모리 저장소, `FakeClock`, 전송 함수는 일부러 공개하지 않습니다. 한도·기록·캐시를 우회하지 못하게 하려는 것이고, 테스트에서만 상대 경로로 가져옵니다(정책 검토 지적 반영). `index.ts`의 공개 목록은 테스트가 고정합니다.
+- 실제 모드(`COUPANG_MOCK=false`)에서는 DB 저장소와 실제 시계만 허용합니다. `COUPANG_HOURLY_LIMIT`은 30을 넘을 수 없습니다.
+- `apps/web`은 `@repo/coupang`을 import할 수 없습니다(eslint `no-restricted-imports`). 쿠팡 호출은 워커만 합니다.
+- 호출 하나는 `src/client.ts`의 `#request()` 안에서 다음 순서로 처리됩니다: 캐시 → 한도 확인(대기) → `api_usage` 기록(status `sent`) → 전송 → `rCode`와 zod 검증 → 캐시 저장. 기록을 **전송보다 먼저** 하기 때문에, 기록에 실패한 호출은 보내지지 않습니다. 한도 확인부터 전송까지는 프로세스 안에서 한 번에 하나씩만 실행됩니다. 내부 필드는 ES `#private`이고, `CACHE_TTL_MS`는 `Object.freeze`로 고정했습니다.
+- 실제 모드에서는 `createCoupangClientWithDb`에 넘긴 db가 진짜 Drizzle Postgres DB(`createDb`)인지 실행 중에도 확인합니다(drizzle `is(db, PgDatabase)`).
+- 한도는 토큰 버킷이 아니라 `api_usage`의 최근 1시간 호출 수로 겁니다(승인받은 변경). 기본은 시간당 20회이고, 검색은 분당 50회 제한이 추가로 걸립니다. 기다려야 하는 시간이 `COUPANG_MAX_WAIT_MS`를 넘으면 `RateLimitDeferredError`(`retryAt` 포함)를 던집니다. 이 경우 워커 작업은 그 시각으로 다시 예약합니다.
+- 캐시 보관 기간: 검색·카테고리 베스트 24시간, 골드박스 1시간, 딥링크 30일. 리포트는 캐시하지 않습니다.
+- mock 모드(`COUPANG_MOCK`가 정확히 `"false"`가 아니면 전부 mock)에서는 `fixtures/coupang/*.json`을 씁니다. 사용량은 `provider="coupang-mock"`으로 따로 기록되어 실제 한도에 섞이지 않습니다. 검색어 `__error__`를 넣으면 rCode 오류 응답이 나옵니다.
+- 엔드포인트 경로(`/v2/providers/affiliate_open_api/apis/openapi/v1/...`)와 응답 형식(`src/schemas.ts`, fixture)은 공개 자료를 기준으로 만들었습니다. 최종 승인 뒤 실제 호출로 확인해야 합니다(`docs/plan.md` "최종 승인 전후").
+- 테스트에서는 `FakeClock`(sleep을 호출하면 시간이 바로 흐름), `MemoryUsageStore`, `MemoryCacheStore`를 씁니다.
 
 ## 환경변수
 - 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서, db 스크립트는 `packages/db/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.

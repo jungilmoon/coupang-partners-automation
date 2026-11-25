@@ -31,7 +31,7 @@ type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
 export async function seed<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>): Promise<void> {
   await (db as unknown as AnyDb).transaction(async (tx) => {
     await tx.execute(sql`
-      truncate table clicks, post_products, posts, links, product_prices, products,
+      truncate table clicks, post_products, posts, links, product_prices, products, api_cache,
         topics, categories, prompts, report_daily, api_usage, jobs, admins
       restart identity cascade
     `);
