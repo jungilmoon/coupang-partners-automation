@@ -1,0 +1,217 @@
+// Data model from docs/plan.md "데이터 모델". Money is stored as integer KRW.
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  date,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import {
+  ADMIN_ROLES,
+  JOB_STATUSES,
+  POST_STATUSES,
+  POST_TYPES,
+  TOPIC_SOURCES,
+  TOPIC_STATUSES,
+} from "./labels";
+
+const id = () => integer("id").primaryKey().generatedAlwaysAsIdentity();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+export const postStatus = pgEnum("post_status", POST_STATUSES);
+export const postType = pgEnum("post_type", POST_TYPES);
+export const topicStatus = pgEnum("topic_status", TOPIC_STATUSES);
+export const topicSource = pgEnum("topic_source", TOPIC_SOURCES);
+export const adminRole = pgEnum("admin_role", ADMIN_ROLES);
+export const jobStatus = pgEnum("job_status", JOB_STATUSES);
+
+export const categories = pgTable("categories", {
+  id: id(),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  coupangCategoryId: text("coupang_category_id"),
+});
+
+export const topics = pgTable(
+  "topics",
+  {
+    id: id(),
+    title: text("title").notNull(),
+    keyword: text("keyword").notNull(),
+    categoryId: integer("category_id").references(() => categories.id),
+    source: topicSource("source").notNull(),
+    status: topicStatus("status").notNull().default("pending"),
+    score: real("score").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [index("topics_status_score_idx").on(t.status, t.score)],
+);
+
+export const products = pgTable("products", {
+  id: id(),
+  coupangProductId: text("coupang_product_id").notNull().unique(),
+  name: text("name").notNull(),
+  price: integer("price").notNull(),
+  // Only image URLs returned by the Coupang API. Never third-party images.
+  imageUrl: text("image_url"),
+  isRocket: boolean("is_rocket").notNull().default(false),
+  categoryId: integer("category_id").references(() => categories.id),
+  lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  isAvailable: boolean("is_available").notNull().default(true),
+  triedByMe: boolean("tried_by_me").notNull().default(false),
+});
+
+export const productPrices = pgTable(
+  "product_prices",
+  {
+    id: id(),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    price: integer("price").notNull(),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("product_prices_product_checked_idx").on(t.productId, t.checkedAt)],
+);
+
+export const links = pgTable("links", {
+  id: id(),
+  productId: integer("product_id")
+    .notNull()
+    .references(() => products.id, { onDelete: "cascade" }),
+  deeplinkUrl: text("deeplink_url").notNull(),
+  subId: text("sub_id").notNull(),
+  createdAt: createdAt(),
+});
+
+export const posts = pgTable(
+  "posts",
+  {
+    id: id(),
+    type: postType("type").notNull(),
+    slug: text("slug").notNull().unique(),
+    title: text("title").notNull(),
+    // Not in the plan's column list: needed to group reports by category and trace a post to its topic.
+    categoryId: integer("category_id").references(() => categories.id),
+    topicId: integer("topic_id").references(() => topics.id),
+    bodyJson: jsonb("body_json").notNull(),
+    status: postStatus("status").notNull().default("draft"),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    // Shown next to prices: "YYYY-MM-DD 기준, 변동될 수 있음".
+    priceBasisDate: date("price_basis_date", { mode: "string" }),
+    llmModel: text("llm_model"),
+    promptVersion: integer("prompt_version"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [index("posts_status_scheduled_idx").on(t.status, t.scheduledAt)],
+);
+
+export const postProducts = pgTable(
+  "post_products",
+  {
+    postId: integer("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id),
+    linkId: integer("link_id").references(() => links.id),
+    rank: integer("rank").notNull(),
+    pros: jsonb("pros").$type<string[]>().notNull().default([]),
+    cons: jsonb("cons").$type<string[]>().notNull().default([]),
+  },
+  (t) => [primaryKey({ columns: [t.postId, t.productId] })],
+);
+
+export const prompts = pgTable(
+  "prompts",
+  {
+    id: id(),
+    postType: postType("post_type").notNull(),
+    version: integer("version").notNull(),
+    body: text("body").notNull(),
+    isActive: boolean("is_active").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("prompts_type_version_uq").on(t.postType, t.version),
+    uniqueIndex("prompts_one_active_per_type_uq").on(t.postType).where(sql`${t.isActive}`),
+  ],
+);
+
+// No personal data (no IP, no user agent).
+export const clicks = pgTable(
+  "clicks",
+  {
+    id: id(),
+    linkId: integer("link_id")
+      .notNull()
+      .references(() => links.id),
+    postId: integer("post_id").references(() => posts.id),
+    referrer: text("referrer"),
+    clickedAt: timestamp("clicked_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("clicks_post_clicked_idx").on(t.postId, t.clickedAt)],
+);
+
+export const reportDaily = pgTable(
+  "report_daily",
+  {
+    date: date("date", { mode: "string" }).notNull(),
+    subId: text("sub_id").notNull(),
+    clicks: integer("clicks").notNull().default(0),
+    orders: integer("orders").notNull().default(0),
+    cancels: integer("cancels").notNull().default(0),
+    commission: integer("commission").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.date, t.subId] })],
+);
+
+// Every external API call. CoupangClient counts the last hour from here (step 3).
+export const apiUsage = pgTable(
+  "api_usage",
+  {
+    id: id(),
+    provider: text("provider").notNull(),
+    endpoint: text("endpoint").notNull(),
+    calledAt: timestamp("called_at", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status").notNull(),
+  },
+  (t) => [index("api_usage_provider_called_idx").on(t.provider, t.calledAt)],
+);
+
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    status: jobStatus("status").notNull().default("running"),
+    error: text("error"),
+  },
+  (t) => [index("jobs_name_started_idx").on(t.name, t.startedAt)],
+);
+
+// id matches the Supabase Auth user id (step 5).
+export const admins = pgTable("admins", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  email: text("email").notNull().unique(),
+  role: adminRole("role").notNull().default("editor"),
+  mfaEnabled: boolean("mfa_enabled").notNull().default(false),
+  createdAt: createdAt(),
+});

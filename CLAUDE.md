@@ -29,11 +29,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 테스트 파일 하나만: `pnpm --filter @repo/content exec vitest run src/disclosure.test.ts`
 - 테스트 이름으로: `pnpm --filter @repo/content exec vitest run -t "hasDisclosure"`
 - 로컬 Postgres와 Redis: `pnpm db:up` / `pnpm db:down` (docker compose)
-- `pnpm db:migrate` / `pnpm db:seed`: 2단계에서 추가합니다.
+- DB 스키마 변경: `packages/db/src/schema.ts`를 고친 뒤 `pnpm db:generate`(SQL 마이그레이션 생성, `packages/db/drizzle/`에 커밋) → `pnpm db:migrate` → 필요하면 `pnpm db:seed`(모든 테이블을 비우고 가짜 데이터를 다시 넣음). DB 내용을 화면으로 보려면 `pnpm db:studio`
+- `pnpm db:migrate`는 drizzle-kit이 아니라 `packages/db/src/scripts/migrate.ts`를 실행합니다. drizzle-kit migrate는 실패 원인을 출력하지 않기 때문입니다.
+
+## DB (`@repo/db`)
+- 스키마 `packages/db/src/schema.ts`, enum 값과 한국어 이름표는 `packages/db/src/labels.ts` 한 곳에서 관리합니다. enum을 바꿀 때는 labels.ts를 고칩니다.
+- 글 상태 enum은 영어 값을 씁니다: `topic_candidate → products_collected → draft → in_review → scheduled → published → needs_update`, 그리고 `unpublished`(비공개). 주제 상태(`pending/approved/held/rejected`)는 별도 enum입니다.
+- 금액은 원 단위 정수, 시각은 `timestamptz`, 가격 기준일은 `posts.price_basis_date`입니다. `clicks`에는 개인정보 컬럼을 두지 않습니다(테스트가 컬럼 목록을 고정합니다).
+- DB 테스트는 PGlite(메모리 안의 Postgres)에 실제 마이그레이션을 적용해서 돌리므로 Docker 없이 실행됩니다. 앱 코드의 연결은 `createDb(url)`(postgres.js)을 씁니다.
 
 ## 환경변수
-- 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
+- 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서, db 스크립트는 `packages/db/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
 - `docker-compose.yml`에는 `name:`이 꼭 있어야 합니다. 폴더 이름이 한글이라 Compose가 프로젝트 이름을 만들지 못하기 때문입니다.
+- 로컬 Docker Postgres는 호스트 포트 **5434**를 씁니다. 이 PC에서는 5432를 Windows의 PostgreSQL 16 서비스가, 5433을 다른 프로젝트 컨테이너가 쓰고 있습니다. 연결 오류가 나면 `DATABASE_URL`의 포트부터 확인합니다.
 
 ## Claude Code 설정 (`.claude/`)
 - 훅: Edit/Write 후 `.claude/hooks/lint.mjs`가 `pnpm lint`를 실행합니다. 실패하면 오류가 Claude에게 전달되니 바로 고칩니다.
