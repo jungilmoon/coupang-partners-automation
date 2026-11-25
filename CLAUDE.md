@@ -6,27 +6,40 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 구매 가이드 사이트 + 어드민 + 워커. 흐름은 주제 선정 → 상품 수집 → AI 초안 → 검수 → 발행 → 숏폼 → 배포입니다.
 
-## 현재 상태 (중요)
+## 현재 상태
 
-아직 코드가 없습니다. 지금 저장소에는 기획 문서만 있습니다.
-- `쿠팡파트너스 콘텐츠 자동화 기획서.pdf`: 전체 기획(28쪽). 19쪽부터는 "Claude Code 개발 계획" 탭으로, 15단계 작업 순서, 단계별 프롬프트, 완료 기준이 들어 있습니다. 1단계에서 이 내용을 Markdown으로 옮겨 `docs/plan.md`에 넣을 예정입니다.
-- `저장소이름.txt`: GitHub 저장소 이름은 `coupang-partners-automation`입니다.
+작업 전에 `docs/progress.md`를 읽어 지금 몇 단계까지 끝났는지 확인합니다. 기획 전체(데이터 모델, 라우터 표, 배치 일정, 단계별 프롬프트와 완료 기준)는 `docs/plan.md`에 있습니다. 원본은 Claude Docs 문서이고, 같은 내용의 PDF가 루트에 있습니다.
 
-아래 스택, 명령어, 구조는 **기획서에 정해 둔 목표**입니다. 1단계가 끝나기 전에는 실제로 존재하지 않습니다. 작업 전에는 `docs/progress.md`(생기면)를 확인해 지금 어느 단계인지 봅니다.
-
-## 스택 (계획)
-- pnpm + Turborepo 모노레포, TypeScript strict, Node.js 22 LTS
-- `apps/web`: Next.js App Router + Tailwind, Supabase Auth. 독자 사이트, `/admin`, `/api`를 한 앱에 둡니다.
-- `apps/worker`: Node + BullMQ(Redis). 배치 작업, 큐 처리, 영상 렌더링을 맡습니다.
-- DB: PostgreSQL(Supabase/Neon) + Drizzle ORM. 로컬에서는 docker-compose로 Postgres와 Redis를 띄웁니다.
+## 스택
+- pnpm(12) + Turborepo 모노레포, TypeScript strict(`tsconfig.base.json`), Node.js 22 이상
+- `apps/web`: Next.js 16 App Router + Tailwind 4(Turbopack). 독자 사이트, `/admin`, `/api`를 한 앱에 둡니다. 인증은 Supabase Auth(5단계).
+- `apps/worker`: Node + tsx. BullMQ(Redis) 작업은 7단계에서 추가합니다.
+- `packages/*`: `@repo/db`, `@repo/coupang`, `@repo/content`, `@repo/video`, `@repo/qa`, `@repo/social`. 빌드 없이 TypeScript 소스를 바로 export합니다(`"exports": "./src/index.ts"`). 그래서 web에서 쓰려면 `next.config.ts`의 `transpilePackages`에 추가해야 합니다.
+- DB: PostgreSQL(운영은 Supabase/Neon) + Drizzle ORM(2단계)
 - LLM: Anthropic SDK 구조화 출력(JSON), 기본 모델은 Sonnet 5.5
-- 영상: Remotion + TTS, 파일은 Cloudflare R2에 둡니다.
-- 테스트: Vitest
+- 영상: Remotion + TTS, 파일은 Cloudflare R2
+- 테스트: Vitest(패키지마다 `src/**/*.test.ts`)
 
-## 명령어 (계획)
-- `pnpm dev` / `pnpm build` / `pnpm test` / `pnpm lint` / `pnpm typecheck`
-- `pnpm db:migrate` / `pnpm db:seed`
-- 테스트 하나만 실행: `pnpm --filter <패키지> exec vitest run <파일>` (1단계 이후 실제 스크립트에 맞게 고칩니다)
+**Next.js 16 주의:** 학습 데이터와 API가 다릅니다. `apps/web`에서 코드를 쓰기 전에 `apps/web/AGENTS.md`의 안내대로 `apps/web/node_modules/next/dist/docs/`의 해당 가이드를 확인합니다. `cacheComponents`가 켜져 있고, `LayoutProps`/`PageProps` 같은 라우트 타입은 `next typegen`이 생성합니다.
+
+## 명령어
+- `pnpm dev`: web(http://localhost:3000)과 worker 실행
+- `pnpm lint` / `pnpm typecheck` / `pnpm test` / `pnpm build`: turbo로 모든 패키지 실행(결과 캐시)
+- 한 패키지만: `pnpm --filter @repo/content test` (web, worker는 `--filter web`, `--filter worker`)
+- 테스트 파일 하나만: `pnpm --filter @repo/content exec vitest run src/disclosure.test.ts`
+- 테스트 이름으로: `pnpm --filter @repo/content exec vitest run -t "hasDisclosure"`
+- 로컬 Postgres와 Redis: `pnpm db:up` / `pnpm db:down` (docker compose)
+- `pnpm db:migrate` / `pnpm db:seed`: 2단계에서 추가합니다.
+
+## 환경변수
+- 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
+- `docker-compose.yml`에는 `name:`이 꼭 있어야 합니다. 폴더 이름이 한글이라 Compose가 프로젝트 이름을 만들지 못하기 때문입니다.
+
+## Claude Code 설정 (`.claude/`)
+- 훅: Edit/Write 후 `.claude/hooks/lint.mjs`가 `pnpm lint`를 실행합니다. 실패하면 오류가 Claude에게 전달되니 바로 고칩니다.
+- `/next-step`: progress.md를 읽고 다음 단계 계획을 세웁니다.
+- 서브에이전트: 커밋 전에는 `policy-reviewer`로 절대 규칙 위반을 검토합니다. 기능 구현 전에는 `test-writer`로 실패하는 테스트부터 씁니다.
+- Playwright MCP(`.mcp.json`): 브라우저로 화면을 열어 확인합니다. 스크린샷은 `.playwright-mcp/`에 저장되고, 이 폴더는 git에서 제외됩니다.
 
 ## 아키텍처 핵심
 - **쿠팡 API는 워커만 호출하고, 독자 화면은 DB만 읽습니다.** 방문자가 늘어도 호출 한도와 비용이 늘지 않도록 하는 구조입니다. 사이트 검색(`/search`)도 DB 검색으로 처리합니다.
@@ -41,7 +54,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 절대 규칙
 - 쿠팡 API는 `CoupangClient`로만 호출합니다. 호출 한도와 캐시를 우회하지 않습니다. 테스트는 항상 mock으로 돌립니다.
-- 모든 글과 영상 템플릿의 제목 바로 아래(영상은 첫 3초 이상)에 대가성 문구를 고정하고, 편집으로 지울 수 없게 합니다:
+- 모든 글과 영상 템플릿의 제목 바로 아래(영상은 첫 3초 이상)에 대가성 문구를 고정하고, 편집으로 지울 수 없게 합니다. 문구는 직접 다시 쓰지 말고 `@repo/content`의 `DISCLOSURE_TEXT`를 씁니다(본문 첫머리 검사는 `hasDisclosure`):
   "이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다."
 - 자동 리다이렉트, 팝업, 페이지 진입 시 쿠팡 이동, 클릭 유도 가림막을 만들지 않습니다. 쿠팡 측의 "납치광고" 제재 대상입니다. `/go`는 독자가 클릭했을 때만 302로 보냅니다.
 - 상품 링크에는 `rel="sponsored nofollow"`를 붙이고 새 창으로 엽니다. 가격 옆에는 기준일을 표시합니다.
