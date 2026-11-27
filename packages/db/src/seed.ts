@@ -1,5 +1,6 @@
 // Development seed: fake data only (mock- product ids, no image URLs).
 // Idempotent: truncates every table, then inserts the same rows again.
+import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "./schema";
@@ -25,6 +26,12 @@ export const SEED_COUNTS = {
 function fakePrice(categoryIndex: number, productIndex: number): number {
   return (15_000 + categoryIndex * 23_000 + productIndex * 17_900) - ((categoryIndex + productIndex) % 3) * 1_000;
 }
+
+// Guide prompt v1 lives with the content package; review/deal prompts come with their own steps.
+const GUIDE_PROMPT_V1 = readFileSync(
+  new URL("../../content/src/prompts/guide.v1.md", import.meta.url),
+  "utf8",
+);
 
 type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -89,7 +96,7 @@ export async function seed<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof 
       .returning();
 
     await tx.insert(schema.prompts).values([
-      { postType: "guide", version: 1, body: "구매 가이드 초안 프롬프트 (4단계에서 작성)", isActive: true },
+      { postType: "guide", version: 1, body: GUIDE_PROMPT_V1, isActive: true },
       { postType: "review", version: 1, body: "단일 상품 리뷰 프롬프트 (4단계에서 작성)", isActive: true },
       { postType: "deal", version: 1, body: "특가 소식 프롬프트 (4단계에서 작성)", isActive: true },
     ]);
