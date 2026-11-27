@@ -5,6 +5,10 @@ import { PostList } from "@/components/post-list";
 import { ProductLink } from "@/components/product-link";
 import { cachedCategories, cachedCategoryPage } from "@/lib/public-data";
 
+// Pages published after the build are rendered on demand with their params, so this route is
+// allowed to block instead of serving an instant shell (Next 16 instant-navigation validation).
+export const instant = false;
+
 export async function generateStaticParams() {
   const categories = await cachedCategories();
   return categories.length > 0 ? categories.map((c) => ({ category: c.slug })) : [{ category: "__none__" }];

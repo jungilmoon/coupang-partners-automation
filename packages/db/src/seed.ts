@@ -38,7 +38,7 @@ type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
 export async function seed<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>): Promise<void> {
   await (db as unknown as AnyDb).transaction(async (tx) => {
     await tx.execute(sql`
-      truncate table clicks, post_products, posts, links, product_prices, products, api_cache,
+      truncate table clicks, deals, post_products, posts, links, product_prices, products, api_cache,
         topics, categories, prompts, report_daily, api_usage, jobs, settings
       restart identity cascade
     `);
@@ -47,7 +47,8 @@ export async function seed<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof 
 
     const categoryRows = await tx
       .insert(schema.categories)
-      .values(CATEGORIES.map(({ slug, name }) => ({ slug, name })))
+      // Fake Coupang category ids (mock mode serves the same best-category fixture for any id).
+      .values(CATEGORIES.map(({ slug, name }, i) => ({ slug, name, coupangCategoryId: String(1001 + i) })))
       .returning();
     const categoryIdBySlug = new Map(categoryRows.map((c) => [c.slug, c.id]));
 

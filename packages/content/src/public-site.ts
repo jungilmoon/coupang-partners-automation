@@ -276,3 +276,40 @@ export async function listForSitemap(db: ContentDb): Promise<{ path: string; las
     ...categories.map((c) => ({ path: `/c/${c.slug}`, lastModified: c.lastModified })),
   ];
 }
+
+/** Gold box deals of one KST date (YYYY-MM-DD) for /deals. Prices come from products. */
+export async function listDeals(db: ContentDb, date: string) {
+  const rows = await db
+    .select({
+      productId: schema.products.id,
+      name: schema.products.name,
+      price: schema.products.price,
+      imageUrl: schema.products.imageUrl,
+      isRocket: schema.products.isRocket,
+      isAvailable: schema.products.isAvailable,
+      lastCheckedAt: schema.products.lastCheckedAt,
+      rank: schema.deals.rank,
+    })
+    .from(schema.deals)
+    .innerJoin(schema.products, eq(schema.products.id, schema.deals.productId))
+    .where(
+      and(
+        eq(schema.deals.dealDate, date),
+        eq(schema.products.isAvailable, true),
+        isNotNull(schema.products.lastCheckedAt),
+      ),
+    )
+    .orderBy(asc(schema.deals.rank));
+  const links = await latestLinks(db, rows.map((r) => r.productId));
+  return rows.map(({ lastCheckedAt, ...r }) => ({
+    productId: r.productId,
+    name: r.name,
+    price: r.price,
+    imageUrl: r.imageUrl,
+    isRocket: r.isRocket,
+    isAvailable: r.isAvailable,
+    linkId: links.get(r.productId) ?? null,
+    rank: r.rank,
+    basisDate: kstDay(lastCheckedAt)!,
+  }));
+}

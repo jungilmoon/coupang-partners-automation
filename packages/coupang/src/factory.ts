@@ -29,13 +29,19 @@ export function createCoupangClient(opts: {
   usage: UsageStore;
   cache: CacheStore;
   clock?: Clock;
+  /** Admin setting (settings.coupang_hourly_limit). Can only lower the env limit. */
+  hourlyLimit?: number;
 }): CoupangClient {
   const env = opts.env ?? process.env;
   const isMock = env.COUPANG_MOCK !== "false";
-  const hourlyLimit = positiveInt(env.COUPANG_HOURLY_LIMIT, DEFAULT_HOURLY_LIMIT, "COUPANG_HOURLY_LIMIT");
-  if (hourlyLimit > MAX_HOURLY_LIMIT) {
-    throw new Error(`COUPANG_HOURLY_LIMIT must be at most ${MAX_HOURLY_LIMIT}, got ${hourlyLimit}`);
+  const envLimit = positiveInt(env.COUPANG_HOURLY_LIMIT, DEFAULT_HOURLY_LIMIT, "COUPANG_HOURLY_LIMIT");
+  if (envLimit > MAX_HOURLY_LIMIT) {
+    throw new Error(`COUPANG_HOURLY_LIMIT must be at most ${MAX_HOURLY_LIMIT}, got ${envLimit}`);
   }
+  if (opts.hourlyLimit !== undefined && (!Number.isInteger(opts.hourlyLimit) || opts.hourlyLimit <= 0)) {
+    throw new Error(`hourlyLimit must be a positive integer, got ${opts.hourlyLimit}`);
+  }
+  const hourlyLimit = Math.min(envLimit, opts.hourlyLimit ?? envLimit, MAX_HOURLY_LIMIT);
   const maxWaitMs = positiveInt(env.COUPANG_MAX_WAIT_MS, HOUR, "COUPANG_MAX_WAIT_MS");
 
   if (isMock) {
@@ -89,6 +95,9 @@ export function createCoupangClient(opts: {
  * The public way to get a client: api_usage and api_cache tables in Postgres.
  * `clock` is honored only in mock mode.
  */
-export function createCoupangClientWithDb(db: unknown, opts: { env?: Env; clock?: Clock } = {}): CoupangClient {
+export function createCoupangClientWithDb(
+  db: unknown,
+  opts: { env?: Env; clock?: Clock; hourlyLimit?: number } = {},
+): CoupangClient {
   return createCoupangClient({ ...opts, usage: new DbUsageStore(db), cache: new DbCacheStore(db) });
 }

@@ -1,7 +1,7 @@
 // Review workflow for the admin (step 5): load a draft with its checks, edit it, approve it into a
 // publish slot, and move posts between statuses. Checks always run on the server from DB values.
 import { schema, type PostStatus } from "@repo/db";
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { allChecksPassed, runChecks, type CheckResult } from "./checks";
 import { loadExistingPostTexts, type ContentDb } from "./db";
 import type { GuideDraft } from "./draft-schema";
@@ -187,18 +187,7 @@ export async function nextPublishSlot(db: ContentDb, { now, limit }: { now: Date
   let slot = new Date(`${kstToday}T${String(SLOT_HOUR_UTC).padStart(2, "0")}:00:00.000Z`);
   if (now.getTime() >= slot.getTime()) slot = new Date(slot.getTime() + DAY_MS);
 
-  const dayExpr = sql<string>`to_char((coalesce(${schema.posts.scheduledAt}, ${schema.posts.publishedAt}) at time zone 'Asia/Seoul'), 'YYYY-MM-DD')`;
-  const rows = await db
-    .select({ day: dayExpr, n: sql<number>`count(*)::int` })
-    .from(schema.posts)
-    .where(
-      and(
-        inArray(schema.posts.status, ["scheduled", "published"]),
-        sql`coalesce(${schema.posts.scheduledAt}, ${schema.posts.publishedAt}) is not null`,
-      ),
-    )
-    .groupBy(dayExpr);
-  const counts = new Map(rows.map((r) => [r.day, Number(r.n)]));
+  const counts = await slotCounts(db);
 
   for (let i = 0; i < 366; i++) {
     const day = new Date(slot.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
@@ -222,8 +211,8 @@ export async function approveDraft(
   if (!APPROVABLE.includes(view.post.status)) {
     throw new ReviewError("초안 또는 검수 대기 상태의 글만 승인할 수 있습니다.");
   }
-  if (!isValidSlug(view.post.slug)) {
-    throw new ReviewError("주소(slug)를 영문으로 정한 뒤 승인하세요.");
+  if (!isValidSlug(view.post.slug) || view.post.slug.startsWith("draft-")) {
+    throw new ReviewError("주소(slug)를 영문으로 정한 뒤 승인하세요. draft-로 시작하는 자동 주소로는 발행하지 않습니다.");
   }
   if (!view.canApprove) {
     const failed = view.draft
@@ -263,4 +252,55 @@ export async function changePostStatus(
     .where(and(eq(schema.posts.id, postId), eq(schema.posts.status, post.status)))
     .returning({ id: schema.posts.id });
   if (updated.length === 0) throw new ReviewError("다른 사람이 먼저 상태를 바꿨습니다. 새로 고침 후 다시 시도하세요.");
+}
+
+/**
+ * Moves a scheduled post to another time (operator "예약 변경"). The time must be in the future
+ * and its KST day must still be under the daily publish limit (the post itself not counted).
+ */
+export async function reschedulePost(
+  db: ContentDb,
+  postId: number,
+  at: Date,
+  { now = new Date() }: { now?: Date } = {},
+): Promise<void> {
+  const post = await loadPost(db, postId);
+  if (!post) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
+  if (post.status !== "scheduled") throw new ReviewError("예약된 글만 예약 시각을 바꿀 수 있습니다.");
+  if (at.getTime() <= now.getTime()) throw new ReviewError("예약 시각은 지금보다 뒤여야 합니다.");
+
+  const day = new Date(at.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+  await db.transaction(async (tx) => {
+    // Same lock as approveDraft: slot counting and the update happen one at a time.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('publish-slots'))`);
+    const { dailyPublishLimit } = await getSettings(tx);
+    const used = (await slotCounts(tx as unknown as ContentDb, postId)).get(day) ?? 0;
+    if (used >= dailyPublishLimit) {
+      throw new ReviewError(`${day}에는 이미 하루 발행 상한(${dailyPublishLimit}건)만큼 예약·발행된 글이 있습니다.`);
+    }
+    await tx.update(schema.posts).set({ scheduledAt: at }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "scheduled")));
+  });
+}
+
+/**
+ * Posts that use a publish slot, per KST day: scheduled posts by scheduled_at, plus every post
+ * published that day whatever its status now (unpublishing must not free a slot).
+ */
+async function slotCounts(db: ContentDb, excludePostId?: number): Promise<Map<string, number>> {
+  const dayOf = (col: typeof schema.posts.scheduledAt | typeof schema.posts.publishedAt) =>
+    sql<string>`to_char((${col} at time zone 'Asia/Seoul'), 'YYYY-MM-DD')`;
+  const notSelf = excludePostId === undefined ? undefined : ne(schema.posts.id, excludePostId);
+  const scheduled = await db
+    .select({ day: dayOf(schema.posts.scheduledAt), n: sql<number>`count(*)::int` })
+    .from(schema.posts)
+    .where(and(eq(schema.posts.status, "scheduled"), isNotNull(schema.posts.scheduledAt), notSelf))
+    .groupBy(dayOf(schema.posts.scheduledAt));
+  const published = await db
+    .select({ day: dayOf(schema.posts.publishedAt), n: sql<number>`count(*)::int` })
+    .from(schema.posts)
+    .where(and(isNotNull(schema.posts.publishedAt), notSelf))
+    .groupBy(dayOf(schema.posts.publishedAt));
+  const counts = new Map<string, number>();
+  for (const r of [...scheduled, ...published]) counts.set(r.day, (counts.get(r.day) ?? 0) + Number(r.n));
+  return counts;
 }

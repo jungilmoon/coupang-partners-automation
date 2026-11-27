@@ -167,6 +167,19 @@ describe("slug rules on write paths", () => {
       expect(after.reviewedBy).toBeNull();
     });
 
+    it("rejects an automatic draft- slug so a real English address is chosen before publishing", async () => {
+      const post = await postBySlug(db, DRAFT_SLUG);
+      await db.update(schema.posts).set({ slug: "draft-20261127121734200-t4" }).where(eq(schema.posts.id, post.id));
+
+      const err = await approveDraft(db, post.id, { reviewer: "operator@example.com", now: NOW }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(ReviewError);
+      expect(err).not.toBeInstanceOf(ApprovalBlockedError);
+      expect((await postById(db, post.id)).status).toBe("draft");
+    });
+
     it("still approves the seed draft with its valid slug", async () => {
       const post = await postBySlug(db, DRAFT_SLUG);
       await approveDraft(db, post.id, { reviewer: "operator@example.com", now: NOW });

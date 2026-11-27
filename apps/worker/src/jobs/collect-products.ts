@@ -1,0 +1,82 @@
+// 08:30 KST — for approved topics without a post: search products, make deeplinks, and create a
+// post in "products_collected" (the 09:00 job writes the draft). Per topic: 1 search + 1 deeplink.
+import { defaultDraftSlug, isValidSlug } from "@repo/content";
+import { schema } from "@repo/db";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { createLinks, kstDate, upsertApiProduct } from "./shared";
+import type { JobDeps, JobDetail } from "./types";
+
+const PRODUCTS_PER_POST = 5;
+
+export async function runCollectProducts(
+  deps: JobDeps,
+  { topicId, maxTopics = 2 }: { topicId?: number; maxTopics?: number } = {},
+): Promise<JobDetail> {
+  const { db, coupang } = deps;
+  const now = deps.now();
+
+  const base = db
+    .select({ id: schema.topics.id, title: schema.topics.title, keyword: schema.topics.keyword, categoryId: schema.topics.categoryId, status: schema.topics.status })
+    .from(schema.topics)
+    .leftJoin(schema.posts, eq(schema.posts.topicId, schema.topics.id));
+
+  let topics;
+  if (topicId !== undefined) {
+    const [t] = await base.where(eq(schema.topics.id, topicId));
+    if (!t) throw new Error(`Topic ${topicId} not found`);
+    if (t.status !== "approved") throw new Error(`Topic ${topicId} is not approved`);
+    const [existing] = await db.select({ id: schema.posts.id }).from(schema.posts).where(eq(schema.posts.topicId, topicId));
+    topics = existing ? [] : [t];
+  } else {
+    topics = await base
+      .where(and(eq(schema.topics.status, "approved"), isNull(schema.posts.id)))
+      .orderBy(desc(schema.topics.score), schema.topics.id)
+      .limit(maxTopics);
+  }
+
+  let products = 0;
+  let posts = 0;
+  for (const topic of topics) {
+    const result = await coupang.search(topic.keyword, { limit: 10 });
+    const picks = result.productData.slice(0, PRODUCTS_PER_POST);
+    if (picks.length === 0) continue;
+
+    const productIds: number[] = [];
+    for (const p of picks) productIds.push(await upsertApiProduct(db, p, { categoryId: topic.categoryId, now }));
+    const links = await createLinks(
+      db,
+      coupang,
+      picks.map((p, i) => ({ productId: productIds[i]!, url: p.productUrl })),
+      deps.subId,
+    );
+
+    let slug = `${defaultDraftSlug(now)}-t${topic.id}`;
+    if (!isValidSlug(slug)) slug = `draft-t${topic.id}-${now.getTime()}`;
+    const [post] = await db
+      .insert(schema.posts)
+      .values({
+        type: "guide",
+        slug,
+        title: topic.title,
+        topicId: topic.id,
+        categoryId: topic.categoryId,
+        bodyJson: {},
+        status: "products_collected",
+        priceBasisDate: kstDate(now),
+      })
+      .returning({ id: schema.posts.id });
+    await db.insert(schema.postProducts).values(
+      productIds.map((productId, i) => ({
+        postId: post!.id,
+        productId,
+        linkId: links.get(productId) ?? null,
+        rank: i + 1,
+        pros: [],
+        cons: [],
+      })),
+    );
+    products += productIds.length;
+    posts++;
+  }
+  return { topics: topics.length, products, posts };
+}

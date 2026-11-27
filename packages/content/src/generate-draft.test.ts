@@ -44,6 +44,31 @@ describe("generateDraft", () => {
     expect(result.promptVersion).toBe(3);
   });
 
+  it("returns the LLM's English slug suggestion separately, never inside the draft body", async () => {
+    const draft = makeDraft();
+    const { llm } = fakeLlm({ ...draft, slug: "dehumidifier-buying-guide" });
+    const result = await generateDraft({ llm, prompt, input });
+    expect(result.slugSuggestion).toBe("dehumidifier-buying-guide");
+    expect(result.draft).toEqual(draft);
+    expect(result.draft).not.toHaveProperty("slug");
+  });
+
+  it("drops a slug suggestion that breaks the slug rules (Korean, uppercase, spaces)", async () => {
+    for (const slug of ["제습기-가이드", "Dehumidifier-Guide", "dehumidifier guide", "draft-123"]) {
+      const { llm } = fakeLlm({ ...makeDraft(), slug });
+      expect((await generateDraft({ llm, prompt, input })).slugSuggestion, slug).toBeNull();
+    }
+  });
+
+  it("returns a null slug suggestion when the LLM gives none", async () => {
+    const { llm } = fakeLlm(makeDraft());
+    expect((await generateDraft({ llm, prompt, input })).slugSuggestion).toBeNull();
+  });
+
+  it("asks for an English slug in the fixed prompt rules", () => {
+    expect(FIXED_PROMPT_RULES).toContain("slug");
+  });
+
   it("calls the LLM exactly once with the prompt as system and the built user message", async () => {
     const { llm, complete } = fakeLlm(makeDraft());
     await generateDraft({ llm, prompt, input });

@@ -2,6 +2,88 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 7단계. 워커와 스케줄러 — 완료 (2026-11-27, 브랜치 `step-07-worker`)
+
+### 한 일
+- `@repo/jobs`(새 패키지)
+  - 작업 이름 7개, KST cron 일정표, 입력값 스키마(`parseJobPayload`)
+  - 큐 배정: 쿠팡 작업은 `coupang` 큐, 나머지는 `general` 큐
+  - 재시도 설정(1회 실행 + 3회 재시도, 지수 간격)
+  - `enqueueJob`: 검증을 먼저 하고 Redis에 넣음
+- `apps/worker`
+  - `index.ts`: BullMQ Worker 2개(각각 동시 실행 1), `upsertJobScheduler`로 cron(Asia/Seoul) 등록
+  - 쿠팡 한도에 걸리면 `moveToDelayed`로 그 시각까지 미룸(재시도 횟수에 세지 않음)
+  - `runner.ts`: 실행마다 `jobs`에 행 기록(running → succeeded/failed/deferred, trigger, attempt, detail)
+  - `sanitizeError`: 오류에서 Authorization 헤더, CEA 서명, `sk-ant-` 키, secret/key/signature 쿼리 값을 지움
+  - 작업 7개(`jobs/*.ts`)
+    - 가격 점검: 최대 10개. 10% 이상 변동이면 `needs_update`. 검색 결과에 없다고 품절 처리하지 않음. 기준일 재계산
+    - 골드박스: 상품·이력·딥링크(1회로 묶음)·오늘의 deals 교체
+    - 주제 추천: 계절표와 카테고리 베스트로 최대 5개, 30일 안에 나온 키워드는 건너뜀
+    - 상품 수집: 주제당 검색 1회 + 딥링크 1회. 글을 `products_collected`로 생성
+    - 초안 생성: 최대 3개, `in_review`, `api_usage`에 anthropic 기록
+    - 예약 발행: 발행 직전에 점검 재실행, 하루 상한 재확인, 캐시 갱신
+    - 리포트 동기화: `report_daily` upsert
+  - `llm.ts`: `LLM_MOCK=true`이면 무료 mock LLM, 아니면 Claude
+  - 캐시 갱신: `WEB_INTERNAL_URL/api/revalidate`에 `REVALIDATE_SECRET`을 담아 호출
+- `@repo/coupang`: `createCoupangClientWithDb(db, { hourlyLimit })`. 적용 한도는 min(환경변수, 설정값, 30). 워커는 `settings.coupang_hourly_limit`을 넘김
+- DB 마이그레이션 `0003`
+  - `deals` 테이블
+  - `jobs`에 `trigger`·`attempt`·`detail` 컬럼과 `deferred` 상태
+  - 시드 카테고리에 가짜 쿠팡 카테고리 ID
+- `@repo/content`: `reschedulePost`(지금 이후 시각만, 하루 상한), `listDeals`, `listJobRuns`
+- web
+  - `POST /api/revalidate`: 비밀값을 상수 시간으로 비교, 비밀값이 설정되지 않았으면 503, 틀리면 401
+  - `lib/queue.ts`: web은 작업을 큐에 넣기만 함
+  - `/admin/jobs`(운영자 전용): 일정, 다음 실행 시각, 최근 기록, "지금 실행" 버튼
+  - 버튼 연결: 주제의 "상품 수집", 편집기의 "재생성"
+  - 발행 글 화면에 "예약 변경" 추가
+  - `/deals`, `/deals/[date]`: 대가성 문구, 기준일, `ProductLink` 사용
+  - 파라미터가 있는 페이지에 `instant = false`(빌드 후 발행된 글의 dev 경고 해결)
+- 새 환경변수: `LLM_MOCK`, `REVALIDATE_SECRET`, `WEB_INTERNAL_URL`
+- 루트 `pnpm test`를 `--concurrency=2`로 바꿈. 모든 패키지를 동시에 돌리면 PGlite가 많이 떠서 테스트가 시간 초과로 무작위 실패했음
+- `docs/plan.md`: 데이터 모델(jobs, deals)과 배치 작업 세부 규칙 추가
+- 테스트: worker 103, jobs 37, content 396, coupang 56, db 51, web 32. `test-writer`의 테스트가 먼저 실패하는 것을 확인한 뒤 구현함
+
+### 정책 검토
+- 위반 없음
+- 확인 사항 중 반영한 것
+  - 하루 발행 상한을 비공개로 우회할 수 있던 문제: 발행 작업, 승인(`nextPublishSlot`), 예약 변경 모두 "그날 발행된 글(지금 상태와 무관) + 예약 글"로 셈. 테스트를 먼저 추가함
+  - 예약 변경에 승인과 같은 advisory lock 적용
+  - 콘솔 로그에도 `sanitizeError` 적용(`src/sanitize.ts`로 분리)
+  - "하루 생성량 상한"을 실제 동작대로 "한 번 실행당 상한"으로 문서 수정
+- 남긴 것
+  - 워커는 하나만 띄우는 전제임(여러 개면 advisory lock 필요)
+  - LLM 월 예산 확인은 15단계
+
+### 완료 기준 확인 (쿠팡 mock 모드, Claude 실제 호출 1회)
+- 워커와 web을 띄운 뒤 운영자가 진행함
+  1. 주제 "제습기 고르는 법" 승인 → "상품 수집"(manual): 주제 1, 상품 5, 글 1
+  2. "초안 생성": 생성 1, 실패 0. 모델 `claude-sonnet-5-5`
+  3. 검수 큐에서 승인
+  4. 발행 글 화면에서 예약을 몇 분 뒤로 변경
+  5. "예약 발행": 발행 1
+- 결과
+  - 글 4가 `published`(예약 21:26, 발행 21:28 KST)
+  - `/guide/draft-20261127121734200-t4`가 200을 돌려주고 대가성 문구, 기준일, `sponsored nofollow` 링크 5개가 있음
+  - sitemap, 가이드 목록, RSS에 포함됨
+  - `jobs` 테이블에 각 실행이 trigger=manual, 결과 건수와 함께 기록됨
+- 자동 테스트(`full-cycle.test.ts`)도 같은 흐름을 가짜 LLM으로 확인함
+- `pnpm test`, `typecheck`, `lint`, `pnpm --filter web build` 통과
+
+### 남은 일 / 메모
+- 시연 글의 slug가 자동으로 붙은 `draft-…-t4`로 발행됨 → 사용자와 정한 B안으로 보완함
+  - 초안 생성 때 Claude가 영문 slug를 제안함(`LlmDraftSchema.slug`, 본문에는 저장하지 않음)
+  - 워커는 자동 slug일 때만 제안으로 바꾸고, 겹치면 `-2`를 붙임
+  - `approveDraft`는 `draft-` slug를 거부함. 편집기에도 안내를 표시함
+  - mock LLM(`LLM_MOCK=true`)은 slug를 제안하지 않으므로 검수자가 직접 입력함
+- mock 검색은 어떤 키워드든 같은 상품(텐트 등)을 돌려줌. 그래서 "제습기" 글에 텐트가 묶였고, Claude가 본문에 그 불일치를 그대로 적음. 실제 API에서는 키워드에 맞는 상품이 나옴
+- mock 상품 이미지 URL(`.invalid`)은 브라우저에서 로드 실패함(mock 전용)
+- 없는 글 주소는 여전히 HTTP 200 + noindex(`instant = false`로도 바뀌지 않음)
+- LLM 월 예산은 `api_usage`(anthropic)에 호출 수만 기록함. 비용 계산과 예산 초과 시 자동 중지는 15단계
+- 워커를 여러 개 띄우려면 Postgres advisory lock이 필요함(지금은 프로세스 하나 기준)
+- "검색엔진 알림"(사이트맵 ping 등)은 하지 않음. 서치어드바이저 제출은 도메인이 생긴 뒤
+- 다음은 8단계(클릭 추적과 성과 리포트)
+
 ## 6단계. 독자 사이트 — 완료 (2026-11-27, 브랜치 `step-06-site`)
 
 ### 한 일

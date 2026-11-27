@@ -2,7 +2,8 @@
 
 import type { CheckResult, GuideDraft } from "@repo/content";
 import { useActionState, useState, useTransition } from "react";
-import { approveDraftAction, saveDraftAction, type ActionResult } from "../../actions";
+import { ActionButton } from "../../action-button";
+import { approveDraftAction, regenerateDraftAction, saveDraftAction, type ActionResult } from "../../actions";
 
 type ProductInfo = { productId: number; name: string; priceLabel: string; isAvailable: boolean };
 
@@ -66,7 +67,9 @@ export function DraftEditor(props: {
 
   const checks = approveState.checks ?? saveState.checks ?? props.checks;
   const checksPass = checks.length > 0 && checks.every((c) => c.passed);
-  const approveLocked = !editable || dirty || !draft || !checksPass || (saveState.checks === undefined && !props.canApprove);
+  const autoSlug = slug.startsWith("draft-");
+  const approveLocked =
+    !editable || dirty || autoSlug || !draft || !checksPass || (saveState.checks === undefined && !props.canApprove);
 
   if (!draft) {
     return (
@@ -271,12 +274,20 @@ export function DraftEditor(props: {
           {approving ? "승인 중…" : "승인하고 예약"}
         </button>
         {dirty && <p className="text-xs text-neutral-500">수정한 내용을 저장해야 승인할 수 있습니다.</p>}
+        {autoSlug && (
+          <p className="text-xs text-amber-700">
+            주소가 자동 이름(draft-…)입니다. 왼쪽 주소 칸에 영문 주소(예: dehumidifier-buying-guide)를 넣고 저장해야 승인할 수 있습니다.
+          </p>
+        )}
         {!checksPass && <p className="text-xs text-red-600">점검을 모두 통과해야 승인할 수 있습니다.</p>}
         {approveState.error && <p className="text-sm text-red-600">{approveState.error}</p>}
         {approveState.message && <p className="text-sm text-green-700">{approveState.message}</p>}
-        <button type="button" className="btn" disabled title="LLM 호출은 워커만 합니다. 워커 연결 후(7단계) 사용합니다">
-          재생성
-        </button>
+        <ActionButton
+          action={regenerateDraftAction.bind(null, postId)}
+          label="재생성"
+          disabled={!editable}
+          title="워커가 현재 프롬프트로 초안을 다시 만듭니다(지금 내용은 덮어씀)"
+        />
       </aside>
     </div>
   );

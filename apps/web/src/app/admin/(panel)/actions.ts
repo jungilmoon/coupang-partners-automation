@@ -7,6 +7,7 @@ import {
   ReviewError,
   approveDraft,
   changePostStatus,
+  reschedulePost,
   createPromptVersion,
   createTopic,
   setTopicStatus,
@@ -16,9 +17,11 @@ import {
 } from "@repo/content";
 import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, updateSettings, type PostStatus } from "@repo/db";
 import { refresh, updateTag } from "next/cache";
+import { JOB_NAMES, type JobName } from "@repo/jobs";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { PUBLIC_TAG } from "@/lib/public-data";
+import { PUBLIC_TAG } from "@/lib/cache-tags";
+import { enqueue } from "@/lib/queue";
 
 export type ActionResult = { ok?: boolean; error?: string; checks?: CheckResult[]; message?: string };
 
@@ -137,4 +140,53 @@ export async function createPromptVersionAction(_prev: ActionResult, formData: F
 
 function formatKst(d: Date): string {
   return new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" }).format(d);
+}
+
+// --- Jobs (the worker does the actual Coupang / LLM work) ---
+
+export async function runJobAction(name: string): Promise<ActionResult> {
+  await requireAdmin("operator");
+  if (!(JOB_NAMES as readonly string[]).includes(name)) return { error: "알 수 없는 작업입니다." };
+  try {
+    await enqueue(name as JobName, {});
+  } catch {
+    return { error: "작업 큐(Redis)에 연결하지 못했습니다. Docker와 워커가 켜져 있는지 확인하세요." };
+  }
+  return { ok: true, message: "작업을 큐에 넣었습니다. 워커가 곧 실행합니다." };
+}
+
+export async function collectTopicAction(topicId: number): Promise<ActionResult> {
+  await requireAdmin();
+  try {
+    await enqueue("collect-products", { topicId });
+  } catch {
+    return { error: "작업 큐(Redis)에 연결하지 못했습니다." };
+  }
+  return { ok: true, message: "상품 수집을 요청했습니다." };
+}
+
+export async function regenerateDraftAction(postId: number): Promise<ActionResult> {
+  await requireAdmin();
+  try {
+    await enqueue("generate-drafts", { postId });
+  } catch {
+    return { error: "작업 큐(Redis)에 연결하지 못했습니다." };
+  }
+  return { ok: true, message: "재생성을 요청했습니다. 잠시 후 새로 고침하세요." };
+}
+
+export async function rescheduleAction(postId: number, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  // <input type="datetime-local"> gives local KST wall time without an offset.
+  const raw = String(formData.get("at") ?? "");
+  const at = new Date(`${raw}:00+09:00`);
+  if (!raw || Number.isNaN(at.getTime())) return { error: "예약 시각을 입력하세요." };
+  try {
+    await reschedulePost(getDb(), postId, at, { now: new Date() });
+  } catch (e) {
+    if (e instanceof ReviewError) return { error: e.message };
+    throw e;
+  }
+  refresh();
+  return { ok: true, message: "예약 시각을 바꿨습니다." };
 }

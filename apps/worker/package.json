@@ -11,10 +11,20 @@
     "test": "vitest run --passWithNoTests"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.0",
     "@types/node": "^22",
     "eslint": "^9",
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@repo/content": "workspace:*",
+    "@repo/coupang": "workspace:*",
+    "@repo/db": "workspace:*",
+    "@repo/jobs": "workspace:*",
+    "bullmq": "^6.7.10",
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.1.0"
   }
 }

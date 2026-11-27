@@ -221,9 +221,30 @@ export const jobs = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     status: jobStatus("status").notNull().default("running"),
+    // Sanitized: never contains API keys or request signatures.
     error: text("error"),
+    // How the run started: "schedule" (cron) or "manual" (/admin/jobs, topic/editor buttons).
+    trigger: text("trigger").notNull().default("schedule"),
+    attempt: integer("attempt").notNull().default(1),
+    // Processed counts etc., e.g. { "published": 1 }.
+    detail: jsonb("detail"),
   },
   (t) => [index("jobs_name_started_idx").on(t.name, t.startedAt)],
+);
+
+// Gold box deals collected at 07:40 KST for /deals (step 7). Prices live in products.
+export const deals = pgTable(
+  "deals",
+  {
+    id: id(),
+    dealDate: date("deal_date", { mode: "string" }).notNull(),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    rank: integer("rank").notNull(),
+    collectedAt: timestamp("collected_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("deals_date_product_uq").on(t.dealDate, t.productId), index("deals_date_rank_idx").on(t.dealDate, t.rank)],
 );
 
 // id matches the Supabase Auth user id (step 5).

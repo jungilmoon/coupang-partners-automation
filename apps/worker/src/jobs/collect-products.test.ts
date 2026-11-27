@@ -1,0 +1,198 @@
+// 08:30 KST: approved topics → products + partner links → a post in products_collected.
+import { isValidSlug, setTopicStatus } from "@repo/content";
+import { schema } from "@repo/db";
+import { asc, eq, inArray } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  NOW,
+  NOW_KST_DATE,
+  apiUsageCount,
+  categoryIdBySlug,
+  createSeededDb,
+  makeDeps,
+  type TestDb,
+} from "../test-helpers";
+import { runCollectProducts } from "./index";
+
+// fixtures/coupang/search.json, top 5
+const TOP5 = [
+  { cid: "900000001", name: "원터치 텐트 4인용", price: 89000 },
+  { cid: "900000002", name: "돔 텐트 2인용", price: 54900 },
+  { cid: "900000003", name: "타프 스크린 텐트", price: 129000 },
+  { cid: "900000004", name: "백패킹 텐트 1인용", price: 74500 },
+  { cid: "900000005", name: "거실형 텐트 5인용", price: 239000 },
+] as const;
+
+// Seed topics: 1-3 approved (each already has a post), 4 제습기 pending (living), 5 held.
+const DEHUMIDIFIER_TOPIC = 4;
+const STROLLER_TOPIC = 5;
+
+async function postsOfTopic(db: TestDb, topicId: number) {
+  return db.select().from(schema.posts).where(eq(schema.posts.topicId, topicId));
+}
+
+async function insertApprovedTopic(db: TestDb, v: { title: string; keyword: string; score: number; categorySlug: string }) {
+  const [row] = await db
+    .insert(schema.topics)
+    .values({
+      title: v.title,
+      keyword: v.keyword,
+      score: v.score,
+      categoryId: await categoryIdBySlug(db, v.categorySlug),
+      source: "manual",
+      status: "approved",
+    })
+    .returning({ id: schema.topics.id });
+  return row!.id;
+}
+
+describe("runCollectProducts", () => {
+  let db: TestDb;
+
+  beforeEach(async () => {
+    db = await createSeededDb();
+  });
+
+  it("does nothing when every approved topic already has a post", async () => {
+    const detail = await runCollectProducts(makeDeps(db));
+    expect(detail).toEqual({ topics: 0, products: 0, posts: 0 });
+    expect(await apiUsageCount(db, { endpoint: "search" })).toBe(0);
+  });
+
+  describe("for one newly approved topic", () => {
+    let detail: Record<string, number>;
+    let deps: ReturnType<typeof makeDeps>;
+
+    beforeEach(async () => {
+      await setTopicStatus(db, DEHUMIDIFIER_TOPIC, "approved");
+      deps = makeDeps(db, { subId: "collect-sub" });
+      detail = await runCollectProducts(deps);
+    });
+
+    it("reports one topic, five products and one post", () => {
+      expect(detail).toEqual({ topics: 1, products: 5, posts: 1 });
+    });
+
+    it("makes one search call and one deeplink call", async () => {
+      expect(await apiUsageCount(db, { endpoint: "search" })).toBe(1);
+      expect(await apiUsageCount(db, { endpoint: "deeplink" })).toBe(1);
+    });
+
+    it("upserts the top 5 search results into the topic's category with API values", async () => {
+      const living = await categoryIdBySlug(db, "living");
+      const rows = await db
+        .select()
+        .from(schema.products)
+        .where(inArray(schema.products.coupangProductId, TOP5.map((t) => t.cid)))
+        .orderBy(asc(schema.products.coupangProductId));
+      expect(rows.map((r) => [r.coupangProductId, r.name, r.price])).toEqual(TOP5.map((t) => [t.cid, t.name, t.price]));
+      for (const r of rows) {
+        expect(r.categoryId).toBe(living);
+        expect(r.imageUrl).toBe(`https://mock-image.invalid/${r.coupangProductId}.jpg`);
+        expect(r.lastCheckedAt?.toISOString()).toBe(NOW.toISOString());
+        expect(r.isAvailable).toBe(true);
+      }
+      const history = await db
+        .select()
+        .from(schema.productPrices)
+        .where(inArray(schema.productPrices.productId, rows.map((r) => r.id)));
+      expect(history).toHaveLength(5);
+      // Results 6..10 are not stored.
+      const extra = await db.select().from(schema.products).where(eq(schema.products.coupangProductId, "900000006"));
+      expect(extra).toHaveLength(0);
+    });
+
+    it("creates a products_collected guide post for the topic", async () => {
+      const [post] = await postsOfTopic(db, DEHUMIDIFIER_TOPIC);
+      expect(post).toBeDefined();
+      expect(post!.type).toBe("guide");
+      expect(post!.status).toBe("products_collected");
+      expect(post!.title).toBe("제습기 고르는 법");
+      expect(post!.categoryId).toBe(await categoryIdBySlug(db, "living"));
+      expect(post!.bodyJson).toEqual({});
+      expect(isValidSlug(post!.slug)).toBe(true);
+      expect(post!.priceBasisDate).toBe(NOW_KST_DATE);
+      expect(post!.scheduledAt).toBeNull();
+      expect(post!.publishedAt).toBeNull();
+    });
+
+    it("links the 5 products in search order with new partner links and empty pros/cons", async () => {
+      const [post] = await postsOfTopic(db, DEHUMIDIFIER_TOPIC);
+      const rows = await db
+        .select({ pp: schema.postProducts, p: schema.products, l: schema.links })
+        .from(schema.postProducts)
+        .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+        .innerJoin(schema.links, eq(schema.links.id, schema.postProducts.linkId))
+        .where(eq(schema.postProducts.postId, post!.id))
+        .orderBy(asc(schema.postProducts.rank));
+      expect(rows.map((r) => r.pp.rank)).toEqual([1, 2, 3, 4, 5]);
+      expect(rows.map((r) => r.p.coupangProductId)).toEqual(TOP5.map((t) => t.cid));
+      for (const r of rows) {
+        expect(r.l.productId).toBe(r.p.id);
+        expect(r.l.subId).toBe("collect-sub");
+        expect(r.l.deeplinkUrl).toMatch(/^https:\/\/mock-deeplink\.invalid\/s\/[1-5]$/);
+        expect(r.pp.pros).toEqual([]);
+        expect(r.pp.cons).toEqual([]);
+      }
+    });
+
+    it("does not collect the same topic again", async () => {
+      const again = await runCollectProducts(makeDeps(db));
+      expect(again).toEqual({ topics: 0, products: 0, posts: 0 });
+      expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(1);
+    });
+  });
+
+  it("ignores pending, held and rejected topics", async () => {
+    await setTopicStatus(db, STROLLER_TOPIC, "held");
+    const detail = await runCollectProducts(makeDeps(db));
+    expect(detail.topics).toBe(0);
+    expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(0);
+  });
+
+  it("takes at most maxTopics (default 2), highest score first", async () => {
+    await setTopicStatus(db, DEHUMIDIFIER_TOPIC, "approved"); // 0.64
+    await setTopicStatus(db, STROLLER_TOPIC, "approved"); // 0.4
+    const best = await insertApprovedTopic(db, { title: "가습기 고르는 법", keyword: "가습기", score: 0.9, categorySlug: "living" });
+
+    const detail = await runCollectProducts(makeDeps(db));
+
+    expect(detail.topics).toBe(2);
+    expect(detail.posts).toBe(2);
+    expect(await postsOfTopic(db, best)).toHaveLength(1);
+    expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(1);
+    expect(await postsOfTopic(db, STROLLER_TOPIC)).toHaveLength(0);
+    // One search per topic.
+    expect(await apiUsageCount(db, { endpoint: "search" })).toBe(2);
+    // Every post gets its own valid, unique slug.
+    const slugs = (await db.select({ slug: schema.posts.slug }).from(schema.posts)).map((r) => r.slug);
+    expect(new Set(slugs).size).toBe(slugs.length);
+  });
+
+  it("honours a smaller maxTopics", async () => {
+    await setTopicStatus(db, DEHUMIDIFIER_TOPIC, "approved");
+    await setTopicStatus(db, STROLLER_TOPIC, "approved");
+    const detail = await runCollectProducts(makeDeps(db), { maxTopics: 1 });
+    expect(detail.topics).toBe(1);
+    expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(1);
+  });
+
+  it("with topicId collects only that topic", async () => {
+    await setTopicStatus(db, DEHUMIDIFIER_TOPIC, "approved");
+    await insertApprovedTopic(db, { title: "가습기 고르는 법", keyword: "가습기", score: 0.9, categorySlug: "living" });
+    const detail = await runCollectProducts(makeDeps(db), { topicId: DEHUMIDIFIER_TOPIC });
+    expect(detail.topics).toBe(1);
+    expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(1);
+    expect(await apiUsageCount(db, { endpoint: "search" })).toBe(1);
+  });
+
+  it("with topicId throws for a topic that is not approved, and calls nothing", async () => {
+    await expect(runCollectProducts(makeDeps(db), { topicId: DEHUMIDIFIER_TOPIC })).rejects.toThrow();
+    expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(0);
+    expect(await apiUsageCount(db, { endpoint: "search" })).toBe(0);
+  });
+
+  it("with topicId throws for a missing topic", async () => {
+    await expect(runCollectProducts(makeDeps(db), { topicId: 999_999 })).rejects.toThrow();
+  });
+});

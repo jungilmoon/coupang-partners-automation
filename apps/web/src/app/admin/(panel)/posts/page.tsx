@@ -3,6 +3,7 @@ import { POST_STATUS_LABELS, type PostStatus } from "@repo/db";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { RescheduleForm } from "./reschedule-form";
 import { StatusButton } from "./status-button";
 
 export const metadata = { title: "발행 글" };
@@ -15,6 +16,9 @@ const ACTION_LABELS: Partial<Record<PostStatus, string>> = {
 };
 const fmt = (d: Date | null) =>
   d ? new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" }).format(d) : "-";
+
+/** "YYYY-MM-DDTHH:mm" in KST for <input type="datetime-local">. */
+const kstLocal = (d: Date) => new Date(d.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16);
 
 export default async function PostsPage({ searchParams }: PageProps<"/admin/posts">) {
   await requireAdmin();
@@ -53,6 +57,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/admin/post
               <td className="tabular-nums">{fmt(p.scheduledAt)}</td>
               <td className="tabular-nums">{fmt(p.publishedAt)}</td>
               <td className="flex flex-wrap gap-1">
+                {p.status === "scheduled" && p.scheduledAt && <RescheduleForm postId={p.id} current={kstLocal(p.scheduledAt)} />}
                 {ALLOWED_TRANSITIONS[p.status]
                   .filter((to) => ACTION_LABELS[to])
                   .map((to) => (
