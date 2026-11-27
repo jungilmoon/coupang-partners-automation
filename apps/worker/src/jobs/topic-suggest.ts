@@ -1,5 +1,6 @@
 // 08:00 KST — suggest topic candidates (pending; a person approves them in /admin/topics).
 // Sources: a season keyword calendar and each category's Coupang best sellers.
+import { rescoreTopics } from "@repo/content";
 import { schema } from "@repo/db";
 import { gte } from "drizzle-orm";
 import { kstDate } from "./shared";
@@ -73,9 +74,12 @@ export async function runTopicSuggest(deps: JobDeps, { max = 5 }: { max?: number
         source: c.source,
         status: "pending" as const,
         score: c.score,
+        baseScore: c.score,
         createdAt: now,
       })),
     );
   }
+  // Re-rank every pending topic with the last 14 days of category performance (step 8).
+  await rescoreTopics(db, { now });
   return { created: out.length };
 }

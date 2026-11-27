@@ -90,6 +90,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 실행: `pnpm --filter worker dev`(Docker의 Redis 필요). `LLM_MOCK=true`이면 LLM 비용 없이 초안을 만듭니다.
 - 테스트는 PGlite를 많이 띄우므로 루트 `pnpm test`는 패키지 2개씩 실행합니다.
 
+## 성과 리포트 (`@repo/content/src/reports.ts`, `/admin/reports`)
+- 클릭은 `/go` 기록(`clicks`)을, 주문과 수수료는 쿠팡 주문 리포트 원본(`report_orders`, 상품 단위)을 씁니다. 주문은 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 나누고, 클릭이 없으면 "글 밖에서 발생"으로 둡니다.
+- 주제 점수는 `score = min(1, base_score + 0.3 × 카테고리 성과 지수)`입니다(지난 14일, `rescoreTopics`). 대기 주제만 다시 계산하며, 승인이나 발행은 하지 않습니다.
+- CSV는 `toCsv`로 만듭니다. BOM과 CRLF를 쓰고, 글자 칸의 수식은 무력화합니다.
+- 시드는 실행 시각 기준 지난 13일의 가짜 성과 데이터를 넣습니다(`seed(db, { now })`).
+
 ## 환경변수
 - 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서, db 스크립트는 `packages/db/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
 - web의 `next.config.ts`는 `process.loadEnvFile`로 루트 파일을 읽습니다. `@next/env`의 `loadEnvConfig`는 캐시 때문에 두 번째 호출이 아무것도 하지 않고, `forceReload`를 켜면 Turbopack이 죽습니다. 환경변수를 바꾸면 dev 서버를 다시 켭니다.

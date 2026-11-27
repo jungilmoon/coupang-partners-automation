@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { schema, type PostStatus } from "@repo/db";
-import { eq } from "drizzle-orm";
+import { eq, gt } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { fileURLToPath } from "node:url";
@@ -67,6 +67,12 @@ describe("admin queries", () => {
 
   beforeEach(async () => {
     await seed(db);
+    // Step 8 seed adds demo performance data and one extra pending topic per category.
+    // These tests were written against the original 5 seed topics and an empty click/report history.
+    await db.delete(schema.clicks);
+    await db.delete(schema.reportOrders);
+    await db.delete(schema.reportDaily);
+    await db.delete(schema.topics).where(gt(schema.topics.id, 5));
   });
 
   it("are exported from the package index", () => {
@@ -188,6 +194,12 @@ describe("admin queries", () => {
       const [row] = await db.select().from(schema.topics).where(eq(schema.topics.id, id));
       expect(row).toMatchObject({ title: "전기요 고르는 법", keyword: "전기요", categoryId: 5, source: "manual", status: "pending" });
       expect((await listTopics(db, {})).find((t) => t.id === id)).toMatchObject({ categoryName: "생활" });
+    });
+
+    it("createTopic sets base_score equal to score (0) and no score_reason", async () => {
+      const id = await createTopic(db, { title: "온수매트 고르는 법", keyword: "온수매트", categoryId: 5 });
+      const [row] = await db.select().from(schema.topics).where(eq(schema.topics.id, id));
+      expect(row).toMatchObject({ score: 0, baseScore: 0, scoreReason: null });
     });
 
     it("createTopic rejects an empty title or keyword", async () => {

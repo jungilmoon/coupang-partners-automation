@@ -136,6 +136,7 @@ describe("outlink", () => {
 
     beforeEach(async () => {
       await seed(db);
+      await db.delete(schema.clicks); // step 8 seed adds demo clicks; these tests count rows from empty
     });
 
     async function postId(slug: string) {

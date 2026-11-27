@@ -257,7 +257,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | 테이블 | 주요 컬럼 |
 | --- | --- |
 | `categories` | id, name, slug, coupang\_category\_id |
-| `topics` | id, title, keyword, category\_id, source(시즌/베스트/성과/수동), status, score |
+| `topics` | id, title, keyword, category\_id, source(시즌/베스트/성과/수동), status, score, base\_score(추천 때 원래 점수), score\_reason(점수 설명) |
 | `products` | id, coupang\_product\_id, name, price, image\_url, is\_rocket, category\_id, last\_checked\_at, is\_available, tried\_by\_me |
 | `product_prices` | product\_id, price, checked\_at (가격 이력) |
 | `links` | id, product\_id, deeplink\_url, sub\_id, created\_at |
@@ -266,13 +266,14 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | `prompts` | id, post\_type, version, body, is\_active |
 | `clicks` | link\_id, post\_id, referrer, clicked\_at (개인정보 없이) |
 | `report_daily` | date, sub\_id, clicks, orders, cancels, commission |
+| `report_orders` | date, sub\_id, coupang\_product\_id, product\_name, quantity, gmv, commission (쿠팡 주문 리포트 원본 행, 상품별 성과 추정용) |
 | `api_usage` | provider, endpoint, called\_at, status |
 | `jobs` | name, started\_at, finished\_at, status(running/succeeded/failed/deferred), error, trigger(schedule/manual), attempt, detail(처리 건수) |
 | `deals` | deal\_date, product\_id, rank, collected\_at (골드박스 특가, `/deals`용) |
 | `admins` | id, email, role, mfa\_enabled |
 | `settings` | daily\_publish\_limit(기본 3, 1\~10), coupang\_hourly\_limit(기본 20, 30 이하), llm\_monthly\_budget\_krw (한 행, 어드민 한도 화면에서 수정) |
 
-쿠팡 리포트는 Sub ID 단위로만 집계되므로, 글별 성과는 `/go` 클릭 로그와 합쳐서 추정합니다. Sub ID를 카테고리별로 나눠 등록하면 정확도가 올라갑니다(등록 가능 개수는 최종 승인 후 확인 필요).
+쿠팡 리포트는 Sub ID 단위로만 집계되므로, 글별 성과는 `/go` 클릭 로그와 합쳐서 추정합니다. 구체적으로는 주문 리포트의 상품 ID를 우리 상품과 맞춘 뒤, 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 주문·수수료를 나눕니다. 우리 클릭이 없는 상품의 주문은 "글 밖에서 발생"으로 따로 보여 줍니다. 주제 추천 점수는 `원래 점수 + 0.3 × 카테고리 성과 지수`(최대 1)이고, 지수는 지난 14일 카테고리 수수료(없으면 클릭)를 1위 대비 비율로 계산합니다. Sub ID를 카테고리별로 나눠 등록하면 정확도가 올라갑니다(등록 가능 개수는 최종 승인 후 확인 필요).
 
 ## 숏폼 멀티채널 발행
 

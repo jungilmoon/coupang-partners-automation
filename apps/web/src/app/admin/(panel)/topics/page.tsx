@@ -4,7 +4,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../action-button";
-import { collectTopicAction, setTopicStatusAction } from "../actions";
+import { collectTopicAction, rescoreTopicsAction, setTopicStatusAction } from "../actions";
 import { NewTopicForm } from "./new-topic-form";
 
 export const metadata = { title: "주제" };
@@ -57,7 +57,10 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
               <td>{t.keyword}</td>
               <td>{t.categoryName ?? "-"}</td>
               <td>{TOPIC_SOURCE_LABELS[t.source]}</td>
-              <td className="tabular-nums">{t.score.toFixed(2)}</td>
+              <td className="tabular-nums">
+                {t.score.toFixed(2)}
+                {t.scoreReason && <span className="block text-xs text-neutral-500">{t.scoreReason}</span>}
+              </td>
               <td>{TOPIC_STATUS_LABELS[t.status]}</td>
               <td className="flex flex-wrap gap-1">
                 {ACTIONS.filter((a) => a.to !== t.status).map((a) => (
@@ -78,6 +81,10 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
           ))}
         </tbody>
       </table>
+      <div className="flex items-center gap-2 text-sm">
+        <ActionButton action={rescoreTopicsAction} label="성과 반영해 점수 다시 계산" pendingLabel="계산 중…" />
+        <span className="text-xs text-neutral-500">대기 주제 점수 = 원래 점수 + 0.3 × 지난 14일 카테고리 성과(최대 1). 매일 08:00 주제 추천 때도 자동 계산됩니다.</span>
+      </div>
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">주제 직접 추가</h2>
         <NewTopicForm categories={categories} />

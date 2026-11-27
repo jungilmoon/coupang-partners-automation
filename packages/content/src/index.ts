@@ -56,3 +56,14 @@ export {
 } from "./public-site";
 export { isAllowedOutlink, isBotUserAgent, recordClick, resolveOutlink, sanitizeReferrer } from "./outlink";
 export { buildGuideJsonLd, buildRss, serializeJsonLd } from "./seo";
+export {
+  categoryPerformance,
+  dailySeries,
+  defaultRange,
+  referrerBreakdown,
+  reportByCategory,
+  reportByPost,
+  rescoreTopics,
+  toCsv,
+  type DateRange,
+} from "./reports";

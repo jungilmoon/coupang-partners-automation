@@ -1,11 +1,13 @@
 // 15:30 KST — Coupang Partners reports (updated around 15:00) into report_daily.
 // Per (date, sub_id): clicks, orders (quantity), commission. Re-running overwrites, never doubles.
 import { schema } from "@repo/db";
+import { inArray } from "drizzle-orm";
 import { kstCompact } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const isoDate = (yyyymmdd: string) => `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}`;
+const nextDay = (d: string) => new Date(Date.parse(`${d}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 export async function runSyncReports(deps: JobDeps): Promise<JobDetail> {
@@ -36,6 +38,24 @@ export async function runSyncReports(deps: JobDeps): Promise<JobDetail> {
     const row = rows.get(key);
     if (row) row.orders += num(r.quantity);
   }
+
+  // Product-level order rows (step 8): replace every date in the requested range and in the
+  // response, so re-running never duplicates.
+  const days = new Set<string>([isoDate(range.startDate), isoDate(range.endDate), ...orders.map((o) => isoDate(o.date))]);
+  for (let d = isoDate(range.startDate); d <= isoDate(range.endDate); d = nextDay(d)) days.add(d);
+  await db.delete(schema.reportOrders).where(inArray(schema.reportOrders.date, [...days]));
+  const orderRows = orders
+    .filter((o) => o.productId !== undefined && o.productId !== null)
+    .map((o) => ({
+      date: isoDate(o.date),
+      subId: typeof o.subId === "string" && o.subId ? o.subId : "default",
+      coupangProductId: String(o.productId),
+      productName: typeof o.productName === "string" ? o.productName : null,
+      quantity: num(o.quantity),
+      gmv: num(o.gmv),
+      commission: num(o.commission),
+    }));
+  if (orderRows.length > 0) await db.insert(schema.reportOrders).values(orderRows);
 
   for (const r of rows.values()) {
     await db
