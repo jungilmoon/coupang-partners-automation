@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { count, eq, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNull, lt, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -35,6 +35,7 @@ const EXPECTED_TABLES = [
   "products",
   "prompts",
   "report_daily",
+  "report_orders",
   "settings",
   "topics",
 ];
@@ -50,7 +51,7 @@ describe("migrations", () => {
     db = await createTestDb();
   });
 
-  it("create the 14 tables of the plan's data model (incl. deals) plus api_cache and settings", async () => {
+  it("create the 15 tables of the plan's data model (incl. deals, report_orders) plus api_cache and settings", async () => {
     const rows = await db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );
@@ -171,6 +172,161 @@ describe("seed", () => {
       expect(body.products!.map((x) => x.productId).sort((a, b) => a - b)).toEqual(
         pp.map((x) => x.productId).sort((a, b) => a - b),
       );
+    }
+  });
+});
+
+describe("seed demo performance data (step 8)", () => {
+  // 2026-11-27 12:00 KST: demo data must fall in the 14 KST days 2026-11-14 .. 2026-11-27.
+  const NOW = new Date("2026-11-27T03:00:00Z");
+  const FROM = new Date("2026-11-14T00:00:00+09:00");
+  const TO_EXCLUSIVE = new Date("2026-11-28T00:00:00+09:00");
+  const kstDate = (d: Date) => new Date(d.getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
+
+  let db: TestDb;
+  beforeAll(async () => {
+    db = await createTestDb();
+    await seed(db, { now: NOW });
+  });
+
+  async function perfCounts() {
+    return {
+      clicks: await tableCount(db, schema.clicks),
+      reportOrders: await tableCount(db, schema.reportOrders),
+      reportDaily: await tableCount(db, schema.reportDaily),
+      topics: await tableCount(db, schema.topics),
+      categories: await tableCount(db, schema.categories),
+      products: await tableCount(db, schema.products),
+      posts: await tableCount(db, schema.posts),
+    };
+  }
+
+  it("inserts some clicks, report_orders and report_daily rows", async () => {
+    expect(await tableCount(db, schema.clicks)).toBeGreaterThan(0);
+    expect(await tableCount(db, schema.reportOrders)).toBeGreaterThan(0);
+    expect(await tableCount(db, schema.reportDaily)).toBeGreaterThan(0);
+  });
+
+  it("is idempotent in counts when run twice with the same now", async () => {
+    const first = await perfCounts();
+    await seed(db, { now: NOW });
+    expect(await perfCounts()).toEqual(first);
+  });
+
+  it("puts every click inside the last 14 KST days of now", async () => {
+    const all = await db.select().from(schema.clicks);
+    const inRange = await db
+      .select()
+      .from(schema.clicks)
+      .where(and(gte(schema.clicks.clickedAt, FROM), lt(schema.clicks.clickedAt, TO_EXCLUSIVE)));
+    expect(inRange.length).toBe(all.length);
+  });
+
+  it("clicks the published air-fryer-guide links mostly with post_id set", async () => {
+    const [post] = await db.select().from(schema.posts).where(eq(schema.posts.slug, "air-fryer-guide"));
+    const withPost = await db.select().from(schema.clicks).where(eq(schema.clicks.postId, post!.id));
+    const all = await db.select().from(schema.clicks);
+    expect(withPost.length).toBeGreaterThan(all.length / 2);
+    const links = new Set(
+      (await db.select().from(schema.postProducts).where(eq(schema.postProducts.postId, post!.id))).map((pp) => pp.linkId),
+    );
+    for (const c of withPost) expect(links.has(c.linkId)).toBe(true);
+    // Only air-fryer-guide is published, so no other post gets clicks.
+    expect(all.every((c) => c.postId === null || c.postId === post!.id)).toBe(true);
+  });
+
+  it("has some clicks without a post on a camping product link", async () => {
+    const rows = await db
+      .select({ id: schema.clicks.id })
+      .from(schema.clicks)
+      .innerJoin(schema.links, eq(schema.links.id, schema.clicks.linkId))
+      .innerJoin(schema.products, eq(schema.products.id, schema.links.productId))
+      .innerJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))
+      .where(and(isNull(schema.clicks.postId), eq(schema.categories.slug, "camping")));
+    expect(rows.length).toBeGreaterThan(0);
+  });
+
+  it("uses a few sanitized referrers (google, naver, none)", async () => {
+    const refs = (await db.select().from(schema.clicks)).map((c) => c.referrer);
+    expect(refs).toContain(null);
+    const hosts = new Set(refs.filter((r): r is string => r !== null).map((r) => new URL(r).hostname));
+    expect(hosts.has("www.google.com")).toBe(true);
+    expect(hosts.has("search.naver.com")).toBe(true);
+    for (const r of refs) if (r !== null) expect(r).not.toMatch(/[?#]/);
+  });
+
+  it("adds report_orders for seed kitchen products with positive commission, all inside the window", async () => {
+    const orders = await db.select().from(schema.reportOrders);
+    const kitchenIds = new Set(
+      (
+        await db
+          .select({ cid: schema.products.coupangProductId })
+          .from(schema.products)
+          .innerJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))
+          .where(eq(schema.categories.slug, "kitchen"))
+      ).map((p) => p.cid),
+    );
+    expect(orders.some((o) => kitchenIds.has(o.coupangProductId) && o.commission > 0)).toBe(true);
+    for (const o of orders) {
+      expect(o.date >= "2026-11-14" && o.date <= "2026-11-27").toBe(true);
+      expect(o.subId).toBe("mock");
+      expect(o.quantity).toBeGreaterThan(0);
+      expect(o.commission).toBeGreaterThanOrEqual(0);
+    }
+  });
+
+  it("keeps report_daily (sub_id mock) equal to the per-day sums of clicks and report_orders", async () => {
+    const daily = await db.select().from(schema.reportDaily);
+    expect(daily.length).toBeGreaterThan(0);
+    const clicksByDay = new Map<string, number>();
+    for (const c of await db.select().from(schema.clicks)) {
+      const d = kstDate(c.clickedAt);
+      clicksByDay.set(d, (clicksByDay.get(d) ?? 0) + 1);
+    }
+    const orders = await db.select().from(schema.reportOrders);
+    for (const r of daily) {
+      expect(r.subId).toBe("mock");
+      const dayOrders = orders.filter((o) => o.date === r.date);
+      expect(r.clicks).toBe(clicksByDay.get(r.date) ?? 0);
+      expect(r.orders).toBe(dayOrders.reduce((n, o) => n + o.quantity, 0));
+      expect(r.commission).toBe(dayOrders.reduce((n, o) => n + o.commission, 0));
+    }
+    const dailyDates = new Set(daily.map((r) => r.date));
+    for (const d of clicksByDay.keys()) expect(dailyDates.has(d)).toBe(true);
+    for (const o of orders) expect(dailyDates.has(o.date)).toBe(true);
+  });
+
+  it("adds one extra pending topic per category sharing one base score, with unique keywords", async () => {
+    const topics = await db.select().from(schema.topics);
+    const categories = await db.select().from(schema.categories);
+    const keywords = topics.map((t) => t.keyword.trim().toLowerCase());
+    expect(new Set(keywords).size).toBe(keywords.length);
+    const pending = topics.filter((t) => t.status === "pending");
+    for (const c of categories) expect(pending.some((t) => t.categoryId === c.id)).toBe(true);
+    const basesPerCategory = categories.map(
+      (c) => new Set(pending.filter((t) => t.categoryId === c.id).map((t) => t.baseScore.toFixed(4))),
+    );
+    const common = [...basesPerCategory[0]!].filter((b) => basesPerCategory.every((s) => s.has(b)));
+    expect(common.length).toBeGreaterThan(0);
+  });
+
+  it("gives every seed topic a positive base score, with score not below it", async () => {
+    for (const t of await db.select().from(schema.topics)) {
+      expect(t.baseScore).toBeGreaterThan(0);
+      expect(t.score).toBeGreaterThanOrEqual(t.baseScore - 1e-6);
+      expect(t.score).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("defaults now to the current time", async () => {
+    const fresh = await createTestDb();
+    const before = Date.now();
+    await seed(fresh);
+    const clicks = await fresh.select().from(schema.clicks);
+    expect(clicks.length).toBeGreaterThan(0);
+    for (const c of clicks) {
+      expect(c.clickedAt.getTime()).toBeLessThanOrEqual(before + 60_000 + 24 * 3_600_000);
+      expect(c.clickedAt.getTime()).toBeGreaterThan(before - 15 * 24 * 3_600_000);
     }
   });
 });

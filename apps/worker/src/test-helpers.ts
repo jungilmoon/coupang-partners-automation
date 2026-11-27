@@ -27,7 +27,7 @@ export type TestDb = Awaited<ReturnType<typeof createTestDb>>;
 
 export async function createSeededDb(): Promise<TestDb> {
   const db = await createTestDb();
-  await seed(db);
+  await seed(db, { now: NOW }); // step 8: demo performance data relative to the fixed test clock
   return db;
 }
 

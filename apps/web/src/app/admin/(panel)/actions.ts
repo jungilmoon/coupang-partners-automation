@@ -8,6 +8,7 @@ import {
   approveDraft,
   changePostStatus,
   reschedulePost,
+  rescoreTopics,
   createPromptVersion,
   createTopic,
   setTopicStatus,
@@ -189,4 +190,11 @@ export async function rescheduleAction(postId: number, _prev: ActionResult, form
   }
   refresh();
   return { ok: true, message: "예약 시각을 바꿨습니다." };
+}
+
+export async function rescoreTopicsAction(): Promise<ActionResult> {
+  await requireAdmin();
+  const { updated } = await rescoreTopics(getDb(), { now: new Date() });
+  refresh();
+  return { ok: true, message: `대기 주제 ${updated}개의 점수를 다시 계산했습니다.` };
 }

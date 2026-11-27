@@ -52,6 +52,10 @@ export const topics = pgTable(
     source: topicSource("source").notNull(),
     status: topicStatus("status").notNull().default("pending"),
     score: real("score").notNull().default(0),
+    // Score at suggestion time; `score` = base_score + category performance weight (step 8).
+    baseScore: real("base_score").notNull().default(0),
+    // Why the score is what it is, shown in /admin/topics.
+    scoreReason: text("score_reason"),
     createdAt: createdAt(),
   },
   (t) => [index("topics_status_score_idx").on(t.status, t.score)],
@@ -185,6 +189,23 @@ export const reportDaily = pgTable(
     commission: integer("commission").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.date, t.subId] })],
+);
+
+// Raw rows of the Coupang orders report (step 8): product-level, so orders can be matched to the
+// posts whose /go links readers clicked.
+export const reportOrders = pgTable(
+  "report_orders",
+  {
+    id: id(),
+    date: date("date", { mode: "string" }).notNull(),
+    subId: text("sub_id").notNull(),
+    coupangProductId: text("coupang_product_id").notNull(),
+    productName: text("product_name"),
+    quantity: integer("quantity").notNull().default(0),
+    gmv: integer("gmv").notNull().default(0),
+    commission: integer("commission").notNull().default(0),
+  },
+  (t) => [index("report_orders_date_product_idx").on(t.date, t.coupangProductId)],
 );
 
 // Every external API call. CoupangClient counts the last hour from here (step 3).

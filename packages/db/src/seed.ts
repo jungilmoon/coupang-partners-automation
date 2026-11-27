@@ -35,10 +35,13 @@ const GUIDE_PROMPT_V1 = readFileSync(
 
 type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
 
-export async function seed<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>): Promise<void> {
+export async function seed<T extends PgQueryResultHKT>(
+  db: PgDatabase<T, typeof schema>,
+  { now = new Date() }: { now?: Date } = {},
+): Promise<void> {
   await (db as unknown as AnyDb).transaction(async (tx) => {
     await tx.execute(sql`
-      truncate table clicks, deals, post_products, posts, links, product_prices, products, api_cache,
+      truncate table clicks, deals, report_orders, post_products, posts, links, product_prices, products, api_cache,
         topics, categories, prompts, report_daily, api_usage, jobs, settings
       restart identity cascade
     `);
@@ -90,11 +93,22 @@ export async function seed<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof 
     const topicRows = await tx
       .insert(schema.topics)
       .values([
-        { title: "에어프라이어 고르는 법", keyword: "에어프라이어", categoryId: categoryIdBySlug.get("kitchen")!, source: "best", status: "approved", score: 0.82 },
-        { title: "동계 캠핑 준비물", keyword: "동계 캠핑", categoryId: categoryIdBySlug.get("camping")!, source: "season", status: "approved", score: 0.77 },
-        { title: "무선 이어폰 고르는 법", keyword: "무선 이어폰", categoryId: categoryIdBySlug.get("digital")!, source: "performance", status: "approved", score: 0.71 },
-        { title: "제습기 고르는 법", keyword: "제습기", categoryId: categoryIdBySlug.get("living")!, source: "season", status: "pending", score: 0.64 },
-        { title: "휴대용 유모차 비교", keyword: "휴대용 유모차", categoryId: categoryIdBySlug.get("baby")!, source: "manual", status: "held", score: 0.4 },
+        { title: "에어프라이어 고르는 법", keyword: "에어프라이어", categoryId: categoryIdBySlug.get("kitchen")!, source: "best", status: "approved", score: 0.82, baseScore: 0.82 },
+        { title: "동계 캠핑 준비물", keyword: "동계 캠핑", categoryId: categoryIdBySlug.get("camping")!, source: "season", status: "approved", score: 0.77, baseScore: 0.77 },
+        { title: "무선 이어폰 고르는 법", keyword: "무선 이어폰", categoryId: categoryIdBySlug.get("digital")!, source: "performance", status: "approved", score: 0.71, baseScore: 0.71 },
+        { title: "제습기 고르는 법", keyword: "제습기", categoryId: categoryIdBySlug.get("living")!, source: "season", status: "pending", score: 0.64, baseScore: 0.64 },
+        { title: "휴대용 유모차 비교", keyword: "휴대용 유모차", categoryId: categoryIdBySlug.get("baby")!, source: "manual", status: "held", score: 0.4, baseScore: 0.4 },
+        // Step 8 demo: one pending topic per category with the same base score, so rescoring by
+        // category performance visibly reorders them (the kitchen one rises to the top).
+        ...DEMO_TOPICS.map((t) => ({
+          title: `${t.keyword} 고르는 법`,
+          keyword: t.keyword,
+          categoryId: categoryIdBySlug.get(t.category)!,
+          source: "manual" as const,
+          status: "pending" as const,
+          score: DEMO_BASE_SCORE,
+          baseScore: DEMO_BASE_SCORE,
+        })),
       ])
       .returning();
 
@@ -143,7 +157,98 @@ export async function seed<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof 
         })),
       );
     }
+
+    await seedDemoPerformance(tx, { now, productRows, linkIdByProductId, categoryIdBySlug });
   });
+}
+
+const DEMO_BASE_SCORE = 0.5;
+const DEMO_TOPICS = [
+  { keyword: "커피 머신", category: "kitchen" },
+  { keyword: "아기 띠", category: "baby" },
+  { keyword: "태블릿 거치대", category: "digital" },
+  { keyword: "캠핑 매트", category: "camping" },
+  { keyword: "로봇 청소기", category: "living" },
+] as const;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const REFERRERS = ["https://www.google.com/search", "https://search.naver.com/search.naver", null] as const;
+
+/**
+ * Fake reader clicks and Coupang order rows for the 13 KST days before `now` (step 8 demo).
+ * Kitchen (the published air-fryer guide) performs best; one camping link gets clicks outside posts.
+ * Deterministic for a given `now`.
+ */
+async function seedDemoPerformance(
+  tx: AnyDb,
+  {
+    now,
+    productRows,
+    linkIdByProductId,
+    categoryIdBySlug,
+  }: {
+    now: Date;
+    productRows: { id: number; coupangProductId: string; price: number; categoryId: number | null }[];
+    linkIdByProductId: Map<number, number>;
+    categoryIdBySlug: Map<string, number>;
+  },
+) {
+  const [fryerPost] = await tx.select({ id: schema.posts.id }).from(schema.posts).where(sql`${schema.posts.slug} = 'air-fryer-guide'`);
+  const kitchen = productRows.filter((p) => p.categoryId === categoryIdBySlug.get("kitchen")).slice(0, 5);
+  const camping = productRows.find((p) => p.categoryId === categoryIdBySlug.get("camping"))!;
+  const todayKst = new Date(now.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+
+  const clickRows: (typeof schema.clicks.$inferInsert)[] = [];
+  const orderRows: (typeof schema.reportOrders.$inferInsert)[] = [];
+  for (let i = 1; i <= 13; i++) {
+    const day = new Date(Date.parse(`${todayKst}T00:00:00Z`) - i * DAY_MS).toISOString().slice(0, 10);
+    const noonKst = Date.parse(`${day}T03:00:00Z`); // 12:00 KST
+    const n = 3 + (i % 4);
+    for (let k = 0; k < n; k++) {
+      const product = kitchen[(i + k) % kitchen.length]!;
+      clickRows.push({
+        linkId: linkIdByProductId.get(product.id)!,
+        postId: fryerPost?.id ?? null,
+        referrer: REFERRERS[(i + k) % REFERRERS.length],
+        clickedAt: new Date(noonKst + k * 7 * 60_000),
+      });
+    }
+    if (i % 2 === 0) {
+      // A click from a category page (no post).
+      clickRows.push({ linkId: linkIdByProductId.get(camping.id)!, postId: null, referrer: null, clickedAt: new Date(noonKst + 3_600_000) });
+    }
+    if (i % 3 === 1) {
+      const p = kitchen[i % kitchen.length]!;
+      orderRows.push({
+        date: day,
+        subId: "mock",
+        coupangProductId: p.coupangProductId,
+        productName: null,
+        quantity: 1,
+        gmv: p.price,
+        commission: Math.round(p.price * 0.03),
+      });
+    }
+  }
+  if (clickRows.length) await tx.insert(schema.clicks).values(clickRows);
+  if (orderRows.length) await tx.insert(schema.reportOrders).values(orderRows);
+
+  const daily = new Map<string, { clicks: number; orders: number; commission: number }>();
+  const dayOf = (d: Date) => new Date(d.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+  const acc = (d: string) => {
+    if (!daily.has(d)) daily.set(d, { clicks: 0, orders: 0, commission: 0 });
+    return daily.get(d)!;
+  };
+  for (const c of clickRows) acc(dayOf(c.clickedAt!)).clicks++;
+  for (const o of orderRows) {
+    const a = acc(o.date);
+    a.orders += o.quantity ?? 0;
+    a.commission += o.commission ?? 0;
+  }
+  if (daily.size) {
+    await tx.insert(schema.reportDaily).values([...daily].map(([date, v]) => ({ date, subId: "mock", ...v, cancels: 0 })));
+  }
 }
 
 type SeedProduct = { pros: string[]; cons: string[]; bestFor: string };
