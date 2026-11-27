@@ -4,6 +4,11 @@
 import {
   ApprovalBlockedError,
   DraftValidationError,
+  ManualInputError,
+  addManualProduct,
+  createCategory,
+  createManualPost,
+  recheckManualPrice,
   ReviewError,
   approveDraft,
   changePostStatus,
@@ -54,6 +59,95 @@ export async function setTriedByMeAction(productId: number, value: boolean): Pro
   await requireAdmin();
   await setTriedByMe(getDb(), productId, value);
   refresh();
+}
+
+// --- Manual products (step 9-2: before Coupang API approval, typed in by an admin) ---
+
+const text = (formData: FormData, key: string) => String(formData.get(key) ?? "").trim();
+/** "12,900원" → 12900. Anything else that is not a whole number stays NaN and fails validation. */
+const toWon = (v: string) => Number(v.replace(/[,\s원]/g, ""));
+
+function manualError(e: unknown): ActionResult {
+  if (e instanceof ManualInputError) return { error: e.message };
+  throw e;
+}
+
+export async function createCategoryAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin("operator");
+  try {
+    await createCategory(getDb(), { name: text(formData, "name"), slug: text(formData, "slug").toLowerCase() });
+  } catch (e) {
+    return manualError(e);
+  }
+  updateTag(PUBLIC_TAG);
+  refresh();
+  return { ok: true, message: "카테고리를 추가했습니다." };
+}
+
+export async function addManualProductAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  let result;
+  try {
+    result = await addManualProduct(getDb(), {
+      categoryId: toInt(formData.get("categoryId")),
+      productUrl: text(formData, "productUrl"),
+      partnersUrl: text(formData, "partnersUrl"),
+      name: text(formData, "name"),
+      price: toWon(text(formData, "price")),
+      isRocket: formData.get("isRocket") === "on",
+      now: new Date(),
+    });
+  } catch (e) {
+    return manualError(e);
+  }
+  updateTag(PUBLIC_TAG);
+  refresh();
+  return { ok: true, message: result.created ? "상품을 등록했습니다." : "이미 있던 상품이라 내용과 가격을 갱신했습니다." };
+}
+
+export async function recheckPriceAction(productId: number, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  let flaggedPosts;
+  try {
+    ({ flaggedPosts } = await recheckManualPrice(getDb(), {
+      productId,
+      price: toWon(text(formData, "price")),
+      isAvailable: formData.get("soldOut") !== "on",
+      now: new Date(),
+    }));
+  } catch (e) {
+    return manualError(e);
+  }
+  updateTag(PUBLIC_TAG);
+  refresh();
+  return {
+    ok: true,
+    message: flaggedPosts > 0 ? `확인했습니다. 가격이 크게 바뀌어 글 ${flaggedPosts}편을 "업데이트 필요"로 돌렸습니다.` : "가격과 기준일을 갱신했습니다.",
+  };
+}
+
+export async function createManualPostAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin();
+  const topicRaw = text(formData, "topicId");
+  let postId;
+  try {
+    ({ postId } = await createManualPost(getDb(), {
+      title: text(formData, "title"),
+      categoryId: toInt(formData.get("categoryId")),
+      productIds: formData.getAll("productIds").map((v) => toInt(v)),
+      topicId: topicRaw ? toInt(topicRaw) : undefined,
+      now: new Date(),
+    }));
+  } catch (e) {
+    return manualError(e);
+  }
+  refresh();
+  try {
+    await enqueue("generate-drafts", { postId });
+  } catch {
+    return { ok: true, message: "글을 만들었습니다. 작업 큐에 연결하지 못해, 초안은 매일 09:00 작업이 씁니다." };
+  }
+  return { ok: true, message: "글을 만들고 초안 작성을 요청했습니다. 1~2분 뒤 검수 큐에서 확인하세요." };
 }
 
 // --- Drafts ---

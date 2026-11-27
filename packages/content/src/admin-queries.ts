@@ -104,6 +104,8 @@ export async function listProducts(db: ContentDb, { categoryId }: { categoryId?:
       lastCheckedAt: schema.products.lastCheckedAt,
       categoryId: schema.products.categoryId,
       categoryName: schema.categories.name,
+      source: schema.products.source,
+      linkCount: sql<number>`(select count(*)::int from "links" l where l."product_id" = "products"."id")`,
     })
     .from(schema.products)
     .leftJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))

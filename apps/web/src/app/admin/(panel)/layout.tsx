@@ -8,6 +8,7 @@ export const metadata = { title: { default: "관리자", template: "%s · 관리
 const NAV = [
   { href: "/admin", label: "대시보드" },
   { href: "/admin/topics", label: "주제" },
+  { href: "/admin/categories", label: "카테고리" },
   { href: "/admin/products", label: "상품" },
   { href: "/admin/drafts", label: "검수 큐" },
   { href: "/admin/posts", label: "발행 글" },

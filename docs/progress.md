@@ -2,6 +2,37 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 9-2단계. 수동 상품·링크 등록 — 코드 완료, 운영 확인 남음 (2026-11-28, 브랜치 `step-09-2-manual`)
+
+### 한 일
+- `docs/plan.md`에 9-2단계(프롬프트, 완료 기준)를 추가하고, 데이터 모델에 `products.source`를 넣음
+- DB 마이그레이션 `0005`: `products.source` enum(`api`/`manual`, 기본 `api`)
+- `@repo/content/src/manual-products.ts`
+  - `parseCoupangProductId`: `https://(www.|m.)coupang.com/vp/products/숫자`만 받음
+  - `isPartnersLink`: `https://link.coupang.com/a/...`, `/re/...`, `https://coupa.ng/...`만 받음. 일반 상품 페이지는 수수료가 없어서 거부함
+  - `createCategory`, `listCategoryOptions`
+  - `addManualProduct`
+    - 가격은 1원~1억 원 정수
+    - 등록 시각이 가격 기준 시각이 됨
+    - 가격 이력과 링크(sub_id `manual`)를 함께 저장함. 같은 상품을 다시 넣으면 갱신함
+    - 이미지는 넣지 않음
+  - `recheckManualPrice`: 수동 상품만 받음. 10% 이상 변동이나 품절이면 발행·예약 글을 "업데이트 필요"로 돌리고, 글의 기준일을 갱신함
+  - `createManualPost`: 상품 2~5개로 `products_collected` 글을 만듦. 가격을 점검했고, 판매 중이고, 링크가 있는 상품만 받고, 같은 주제로 글이 두 번 생기지 않게 막음
+- `listProducts`에 `source`와 `linkCount`를 추가함
+- 어드민
+  - `/admin/categories`(목록, 추가는 운영자만)
+  - `/admin/products`: "수동" 표시, 가격 확인 양식, 상품 직접 등록, 상품으로 글 만들기(만들면 초안 작업을 바로 요청)
+  - 메뉴에 "카테고리" 추가
+- 워커: 시작할 때 guide 프롬프트가 하나도 없으면 v1을 넣음(`ensureDefaultPrompts`). 운영 DB는 시드를 하지 않아 프롬프트가 없었고, 이대로면 초안 작성이 실패했을 것임
+- 테스트
+  - content: manual-products 97개, listProducts 1개
+  - worker: 시드 없는 DB에서 수동 글 → 초안 작업 흐름, 프롬프트 설치
+  - 전체 937개 통과, typecheck, lint, web build 통과
+
+### 남은 일 (완료 기준)
+- PR 병합 → 이미지 빌드 → 서버에서 `./scripts/deploy.sh`(마이그레이션 0005 적용, 워커가 프롬프트 v1 설치)
+- 운영 어드민 확인: 카테고리 1개, 수동 상품 3개 등록 → 글 1편 만들기 → 초안 → 승인 → 발행 → 상품 링크가 `/go`를 거쳐 파트너스 링크로 이동
+
 ## 9단계. 배포 — 완료 (2026-11-28, 브랜치 `step-09-deploy`, `step-09-arm`)
 
 ### 결정 사항 (사용자와 합의)

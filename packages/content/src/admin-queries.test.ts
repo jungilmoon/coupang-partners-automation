@@ -219,6 +219,24 @@ describe("admin queries", () => {
       expect(first.prices).toEqual([{ price: 15000, checkedAt: new Date("2026-11-25T00:00:00Z") }]);
     });
 
+    it("reports each product's source and its own link count", async () => {
+      const [product] = await db.select().from(schema.products).where(eq(schema.products.name, "전기포트 1.7L"));
+      const before = await db.select().from(schema.links).where(eq(schema.links.productId, product!.id));
+      await db.insert(schema.links).values([
+        { productId: product!.id, deeplinkUrl: "https://link.coupang.com/a/extra1", subId: "manual" },
+        { productId: product!.id, deeplinkUrl: "https://link.coupang.com/a/extra2", subId: "manual" },
+      ]);
+      const products = await listProducts(db, {});
+      const p = products.find((x) => x.id === product!.id)!;
+      expect(p.source).toBe("api");
+      expect(p.linkCount).toBe(before.length + 2);
+      const others = products.filter((x) => x.id !== product!.id);
+      for (const o of others) {
+        const own = await db.select().from(schema.links).where(eq(schema.links.productId, o.id));
+        expect(o.linkCount).toBe(own.length);
+      }
+    });
+
     it("filters by category", async () => {
       const products = await listProducts(db, { categoryId: 1 });
       expect(products).toHaveLength(6);

@@ -259,7 +259,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | --- | --- |
 | `categories` | id, name, slug, coupang\_category\_id |
 | `topics` | id, title, keyword, category\_id, source(시즌/베스트/성과/수동), status, score, base\_score(추천 때 원래 점수), score\_reason(점수 설명) |
-| `products` | id, coupang\_product\_id, name, price, image\_url, is\_rocket, category\_id, last\_checked\_at, is\_available, tried\_by\_me |
+| `products` | id, coupang\_product\_id, name, price, image\_url, is\_rocket, category\_id, last\_checked\_at, is\_available, tried\_by\_me, source(api/manual: API로 받았는지, 관리자가 직접 넣었는지) |
 | `product_prices` | product\_id, price, checked\_at (가격 이력) |
 | `links` | id, product\_id, deeplink\_url, sub\_id, created\_at |
 | `posts` | id, type(guide/review/deal), slug, title, body\_json, status, scheduled\_at, published\_at, price\_basis\_date, llm\_model, prompt\_version, editor\_notes(내 경험 메모), reviewed\_by, reviewed\_at (승인한 사람과 시각) |
@@ -702,6 +702,22 @@ GitHub Actions로 PR마다 lint·typecheck·test 실행. 오류 알림은 텔레
 ```
 
 **완료 기준:** 실제 도메인에서 사이트가 열리고, 서치 콘솔·서치어드바이저에 사이트맵 제출 완료. 여기까지가 MVP입니다.
+
+### 9-2단계. 수동 상품·링크 등록
+
+쿠팡 Open API는 최종 승인 뒤에만 열리고, 최종 승인을 받으려면 누적 판매 15만 원이 필요합니다. 그 사이에도 글을 쓸 수 있도록, 상품과 링크를 관리자가 직접 넣는 길을 만듭니다. 초안 작성부터 발행까지는 기존 흐름을 그대로 씁니다.
+
+```text
+어드민에서 카테고리를 만들고, 상품을 직접 등록할 수 있게 해줘.
+입력: 쿠팡 상품 주소(coupang.com/vp/products/숫자에서 상품 ID를 뽑음), 파트너스 사이트에서 만든 링크
+(link.coupang.com 또는 coupa.ng만), 상품명, 가격(원 단위 정수), 로켓배송 여부.
+등록하면 가격 기준 시각은 지금, 가격 이력과 links가 함께 저장되고 products.source는 manual.
+쿠팡 페이지를 대신 읽어 오지 말고(사람이 보고 입력), 이미지는 넣지 마.
+"가격 다시 확인"으로 가격과 기준 시각을 갱신하게 해줘(운영에서는 최종 승인 전까지 자동 가격 점검이 막혀 있음).
+상품 2~5개를 골라 글을 만들면 products_collected 상태가 되고, 기존 초안 작업이 이어받게 해줘.
+```
+
+**완료 기준:** 운영 어드민에서 카테고리 1개와 수동 상품 3개를 등록해 글 1편을 만들고, 초안 생성 → 승인 → 발행까지 되며, 글의 상품 링크가 `/go`를 거쳐 내 파트너스 링크로 이동한다.
 
 ## 작업 순서 2부: 숏폼과 완전 자동화 (10~15단계)
 
