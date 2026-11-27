@@ -3,3 +3,12 @@ export * as schema from "./schema";
 export * from "./schema";
 export * from "./labels";
 export { createDb, type Db } from "./client";
+export {
+  DEFAULT_SETTINGS,
+  SETTINGS_LIMITS,
+  SettingsValidationError,
+  getSettings,
+  updateSettings,
+  type Settings,
+} from "./settings";
+export { findAdminByEmail, markAdminMfa, upsertAdmin } from "./admins";

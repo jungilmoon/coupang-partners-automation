@@ -3,7 +3,7 @@ export { DISCLOSURE_TEXT, hasDisclosure } from "./disclosure";
 export { GuideDraftSchema, type GuideDraft } from "./draft-schema";
 export type { DraftInput, DraftProductInput } from "./types";
 export { DEFAULT_MODEL, LlmOutputError, LlmRefusalError, createAnthropicLlm, type LlmClient } from "./llm";
-export { DraftValidationError, buildUserMessage, generateDraft, validateDraft } from "./generate-draft";
+export { DraftValidationError, FIXED_PROMPT_RULES, buildUserMessage, generateDraft, validateDraft } from "./generate-draft";
 export { priceLabel, renderDraftText } from "./render";
 export { collectText, formatWon, similarity } from "./text";
 export * from "./checks";
@@ -17,3 +17,25 @@ export {
   type ContentDb,
   type PostType,
 } from "./db";
+export {
+  ALLOWED_TRANSITIONS,
+  ApprovalBlockedError,
+  ReviewError,
+  approveDraft,
+  changePostStatus,
+  loadDraftForReview,
+  nextPublishSlot,
+  updateDraft,
+  type ReviewView,
+} from "./review";
+export {
+  createTopic,
+  dashboardSummary,
+  listPostsByStatus,
+  listProducts,
+  listPrompts,
+  listReviewQueue,
+  listTopics,
+  setTopicStatus,
+  setTriedByMe,
+} from "./admin-queries";

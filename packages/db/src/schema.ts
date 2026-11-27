@@ -2,6 +2,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   index,
   integer,
@@ -111,6 +112,11 @@ export const posts = pgTable(
     priceBasisDate: date("price_basis_date", { mode: "string" }),
     llmModel: text("llm_model"),
     promptVersion: integer("prompt_version"),
+    // Editor's own experience memo (step 5). Numbers here are allowed by the numbers check.
+    editorNotes: text("editor_notes"),
+    // Who approved the post for scheduling, and when (step 5).
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -228,3 +234,24 @@ export const admins = pgTable("admins", {
   mfaEnabled: boolean("mfa_enabled").notNull().default(false),
   createdAt: createdAt(),
 });
+
+// Operator-editable limits (step 5). Exactly one row (id = 1).
+export const settings = pgTable(
+  "settings",
+  {
+    id: integer("id").primaryKey().default(1),
+    dailyPublishLimit: integer("daily_publish_limit").notNull().default(3),
+    coupangHourlyLimit: integer("coupang_hourly_limit").notNull().default(20),
+    llmMonthlyBudgetKrw: integer("llm_monthly_budget_krw").notNull().default(30000),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    check("settings_single_row", sql`${t.id} = 1`),
+    check("settings_daily_publish_limit_range", sql`${t.dailyPublishLimit} between 1 and 10`),
+    check("settings_coupang_hourly_limit_range", sql`${t.coupangHourlyLimit} between 1 and 30`),
+    check("settings_llm_budget_nonnegative", sql`${t.llmMonthlyBudgetKrw} >= 0`),
+  ],
+);

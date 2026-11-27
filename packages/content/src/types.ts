@@ -8,6 +8,8 @@ export interface DraftProductInput {
   isRocket: boolean;
   triedByMe: boolean;
   linkId: number | null;
+  /** From products.is_available; undefined means available. */
+  isAvailable?: boolean;
 }
 
 export interface DraftInput {

@@ -191,7 +191,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 
 `주제 후보` → `상품 수집됨` → `초안` → `검수 대기` → `예약` → `발행` → (가격 변동·품절 시) `업데이트 필요` → 다시 `검수 대기`
 
-자동 점검에서 대가성 문구 누락, 금지어, 유사도 임계치 초과가 나오면 승인 버튼이 잠깁니다.
+자동 점검(대가성 문구, 금지어, 숫자와 DB 값 일치, 기존 글과 유사도, 가격 기준일)에서 하나라도 실패하면 승인 버튼이 잠깁니다. 가격 기준일 점검은 기준일이 7일보다 오래됐거나 연결된 상품이 품절이면 실패합니다. 승인하면 하루 발행 상한 안에서 가장 빠른 날 10:00(KST)에 예약되고, 승인은 한 번에 한 글씩만 합니다.
 
 ## 백엔드
 
@@ -226,6 +226,8 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 
 ### 내부 API (어드민용)
 
+어드민 화면 안에서만 쓰는 동작(주제 승인, 초안 편집·승인, 글 상태 변경, 설정 저장)은 Next.js 서버 액션으로 처리합니다. 서버 액션도 맨 처음에 관리자 확인(로그인 + 2단계 인증 + `admins` 등록)을 합니다. 아래 경로는 워커나 외부에서 호출이 필요해질 때 Route Handler로 추가합니다.
+
 | 메서드 | 경로 | 동작 |
 | --- | --- | --- |
 | GET/POST | `/api/admin/topics` | 주제 목록·추가 |
@@ -248,7 +250,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | `products` | id, coupang\_product\_id, name, price, image\_url, is\_rocket, category\_id, last\_checked\_at, is\_available, tried\_by\_me |
 | `product_prices` | product\_id, price, checked\_at (가격 이력) |
 | `links` | id, product\_id, deeplink\_url, sub\_id, created\_at |
-| `posts` | id, type(guide/review/deal), slug, title, body\_json, status, scheduled\_at, published\_at, price\_basis\_date, llm\_model, prompt\_version |
+| `posts` | id, type(guide/review/deal), slug, title, body\_json, status, scheduled\_at, published\_at, price\_basis\_date, llm\_model, prompt\_version, editor\_notes(내 경험 메모), reviewed\_by, reviewed\_at (승인한 사람과 시각) |
 | `post_products` | post\_id, product\_id, link\_id, rank, pros, cons |
 | `prompts` | id, post\_type, version, body, is\_active |
 | `clicks` | link\_id, post\_id, referrer, clicked\_at (개인정보 없이) |
@@ -256,6 +258,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | `api_usage` | provider, endpoint, called\_at, status |
 | `jobs` | name, started\_at, finished\_at, status, error |
 | `admins` | id, email, role, mfa\_enabled |
+| `settings` | daily\_publish\_limit(기본 3, 1\~10), coupang\_hourly\_limit(기본 20, 30 이하), llm\_monthly\_budget\_krw (한 행, 어드민 한도 화면에서 수정) |
 
 쿠팡 리포트는 Sub ID 단위로만 집계되므로, 글별 성과는 `/go` 클릭 로그와 합쳐서 추정합니다. Sub ID를 카테고리별로 나눠 등록하면 정확도가 올라갑니다(등록 가능 개수는 최종 승인 후 확인 필요).
 

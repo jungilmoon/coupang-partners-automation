@@ -1,0 +1,253 @@
+// Review workflow for the admin (step 5): load a draft with its checks, edit it, approve it into a
+// publish slot, and move posts between statuses. Checks always run on the server from DB values.
+import { schema, type PostStatus } from "@repo/db";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { allChecksPassed, runChecks, type CheckResult } from "./checks";
+import { loadExistingPostTexts, type ContentDb } from "./db";
+import type { GuideDraft } from "./draft-schema";
+import { DraftValidationError, validateDraft } from "./generate-draft";
+import { getSettings } from "@repo/db";
+import type { DraftInput } from "./types";
+
+export class ReviewError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReviewError";
+  }
+}
+
+export class ApprovalBlockedError extends ReviewError {
+  /** Only the failing checks. */
+  readonly checks: CheckResult[];
+  constructor(checks: CheckResult[]) {
+    super("자동 점검을 통과하지 못해 승인할 수 없습니다.");
+    this.name = "ApprovalBlockedError";
+    this.checks = checks;
+  }
+}
+
+/** Manual status changes. → scheduled only via approveDraft, → published only by the worker. */
+export const ALLOWED_TRANSITIONS: Readonly<Record<PostStatus, readonly PostStatus[]>> = Object.freeze({
+  topic_candidate: [],
+  products_collected: [],
+  draft: ["in_review", "unpublished"],
+  in_review: ["draft", "unpublished"],
+  scheduled: ["in_review", "unpublished"],
+  published: ["needs_update", "unpublished"],
+  needs_update: ["in_review", "unpublished"],
+  unpublished: ["in_review"],
+});
+
+const APPROVABLE: readonly PostStatus[] = ["draft", "in_review"];
+const EDITABLE: readonly PostStatus[] = ["draft", "in_review", "needs_update"];
+
+export interface ReviewView {
+  post: {
+    id: number;
+    slug: string;
+    title: string;
+    status: PostStatus;
+    type: (typeof schema.postType.enumValues)[number];
+    priceBasisDate: string | null;
+    editorNotes: string | null;
+    scheduledAt: Date | null;
+    reviewedBy: string | null;
+    reviewedAt: Date | null;
+    llmModel: string | null;
+    promptVersion: number | null;
+  };
+  input: DraftInput;
+  draft: GuideDraft | null;
+  draftError: string | null;
+  checks: CheckResult[];
+  canApprove: boolean;
+}
+
+async function loadPost(db: ContentDb, postId: number) {
+  const [post] = await db.select().from(schema.posts).where(eq(schema.posts.id, postId));
+  return post ?? null;
+}
+
+async function buildInput(db: ContentDb, post: typeof schema.posts.$inferSelect): Promise<DraftInput> {
+  const rows = await db
+    .select({ pp: schema.postProducts, p: schema.products })
+    .from(schema.postProducts)
+    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .where(eq(schema.postProducts.postId, post.id))
+    .orderBy(asc(schema.postProducts.rank));
+  const [topic] = post.topicId ? await db.select().from(schema.topics).where(eq(schema.topics.id, post.topicId)) : [];
+  return {
+    topic: topic
+      ? { id: topic.id, title: topic.title, keyword: topic.keyword, categoryId: topic.categoryId }
+      : { id: null, title: post.title, keyword: "", categoryId: post.categoryId },
+    products: rows.map(({ pp, p }) => ({
+      productId: p.id,
+      name: p.name,
+      price: p.price,
+      isRocket: p.isRocket,
+      triedByMe: p.triedByMe,
+      linkId: pp.linkId,
+      isAvailable: p.isAvailable,
+    })),
+    priceBasisDate: post.priceBasisDate ?? "",
+    notes: post.editorNotes ?? undefined,
+  };
+}
+
+/** Validates a body against the post's products; returns the draft or the error text. */
+function tryDraft(body: unknown, input: DraftInput): { draft: GuideDraft | null; draftError: string | null } {
+  try {
+    return { draft: validateDraft(body, input), draftError: null };
+  } catch (e) {
+    if (e instanceof DraftValidationError) return { draft: null, draftError: e.issues.join("; ") };
+    throw e;
+  }
+}
+
+export async function loadDraftForReview(
+  db: ContentDb,
+  postId: number,
+  opts: { now?: Date } = {},
+): Promise<ReviewView | null> {
+  const post = await loadPost(db, postId);
+  if (!post) return null;
+  const input = await buildInput(db, post);
+  const { draft, draftError } = tryDraft(post.bodyJson, input);
+  const checks = draft
+    ? runChecks({
+        draft,
+        input,
+        existingPosts: await loadExistingPostTexts(db, { excludePostId: post.id }),
+        now: opts.now ?? new Date(),
+      })
+    : [];
+  return {
+    post: {
+      id: post.id,
+      slug: post.slug,
+      title: post.title,
+      status: post.status,
+      type: post.type,
+      priceBasisDate: post.priceBasisDate,
+      editorNotes: post.editorNotes,
+      scheduledAt: post.scheduledAt,
+      reviewedBy: post.reviewedBy,
+      reviewedAt: post.reviewedAt,
+      llmModel: post.llmModel,
+      promptVersion: post.promptVersion,
+    },
+    input,
+    draft,
+    draftError,
+    checks,
+    canApprove: draft !== null && allChecksPassed(checks) && APPROVABLE.includes(post.status),
+  };
+}
+
+/** Saves an edited body (and notes). The disclosure is not part of the body, so it cannot be edited. */
+export async function updateDraft(
+  db: ContentDb,
+  postId: number,
+  { draft, editorNotes }: { draft: unknown; editorNotes?: string | null },
+  opts: { now?: Date } = {},
+): Promise<ReviewView> {
+  const post = await loadPost(db, postId);
+  if (!post) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
+  if (!EDITABLE.includes(post.status)) throw new ReviewError("예약되었거나 발행된 글은 편집할 수 없습니다. 먼저 검수로 되돌리세요.");
+  const input = await buildInput(db, post);
+  const valid = validateDraft(draft, input); // throws DraftValidationError; nothing written
+  await db
+    .update(schema.posts)
+    .set({
+      bodyJson: valid,
+      title: valid.title,
+      ...(editorNotes !== undefined ? { editorNotes } : {}),
+    })
+    .where(eq(schema.posts.id, postId));
+  return (await loadDraftForReview(db, postId, opts))!;
+}
+
+const SLOT_HOUR_UTC = 1; // 10:00 KST
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Publish slots are 10:00 KST; a day is full once it has `limit` scheduled or published posts. */
+export async function nextPublishSlot(db: ContentDb, { now, limit }: { now: Date; limit: number }): Promise<Date> {
+  const kstToday = new Date(now.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+  let slot = new Date(`${kstToday}T${String(SLOT_HOUR_UTC).padStart(2, "0")}:00:00.000Z`);
+  if (now.getTime() >= slot.getTime()) slot = new Date(slot.getTime() + DAY_MS);
+
+  const dayExpr = sql<string>`to_char((coalesce(${schema.posts.scheduledAt}, ${schema.posts.publishedAt}) at time zone 'Asia/Seoul'), 'YYYY-MM-DD')`;
+  const rows = await db
+    .select({ day: dayExpr, n: sql<number>`count(*)::int` })
+    .from(schema.posts)
+    .where(
+      and(
+        inArray(schema.posts.status, ["scheduled", "published"]),
+        sql`coalesce(${schema.posts.scheduledAt}, ${schema.posts.publishedAt}) is not null`,
+      ),
+    )
+    .groupBy(dayExpr);
+  const counts = new Map(rows.map((r) => [r.day, Number(r.n)]));
+
+  for (let i = 0; i < 366; i++) {
+    const day = new Date(slot.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+    if ((counts.get(day) ?? 0) < limit) return slot;
+    slot = new Date(slot.getTime() + DAY_MS);
+  }
+  throw new ReviewError("1년 안에 비어 있는 발행 날짜가 없습니다.");
+}
+
+/**
+ * Approves one post (never in bulk): re-runs every check on the server, then schedules it in the
+ * first day under the daily publish limit. Concurrent approvals are serialized with an advisory lock.
+ */
+export async function approveDraft(
+  db: ContentDb,
+  postId: number,
+  { reviewer, now = new Date() }: { reviewer: string; now?: Date },
+): Promise<{ scheduledAt: Date }> {
+  const view = await loadDraftForReview(db, postId, { now });
+  if (!view) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
+  if (!APPROVABLE.includes(view.post.status)) {
+    throw new ReviewError("초안 또는 검수 대기 상태의 글만 승인할 수 있습니다.");
+  }
+  if (!view.canApprove) {
+    const failed = view.draft
+      ? view.checks.filter((c) => !c.passed)
+      : [{ id: "numbers" as const, label: "본문 형식", passed: false, issues: [view.draftError ?? "본문 형식 오류"] }];
+    throw new ApprovalBlockedError(failed);
+  }
+
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('publish-slots'))`);
+    const { dailyPublishLimit } = await getSettings(tx);
+    const scheduledAt = await nextPublishSlot(tx as unknown as ContentDb, { now, limit: dailyPublishLimit });
+    const updated = await tx
+      .update(schema.posts)
+      .set({ status: "scheduled", scheduledAt, reviewedBy: reviewer, reviewedAt: now })
+      .where(and(eq(schema.posts.id, postId), inArray(schema.posts.status, [...APPROVABLE])))
+      .returning({ id: schema.posts.id });
+    if (updated.length === 0) throw new ReviewError("다른 사람이 먼저 상태를 바꿨습니다. 새로 고침 후 다시 시도하세요.");
+    return { scheduledAt };
+  });
+}
+
+export async function changePostStatus(
+  db: ContentDb,
+  postId: number,
+  to: PostStatus,
+  _opts: { now?: Date } = {},
+): Promise<void> {
+  const post = await loadPost(db, postId);
+  if (!post) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
+  if (!ALLOWED_TRANSITIONS[post.status].includes(to)) {
+    throw new ReviewError(`"${post.status}"에서 "${to}"(으)로 바꿀 수 없습니다.`);
+  }
+  const updated = await db
+    .update(schema.posts)
+    .set({ status: to, ...(post.status === "scheduled" ? { scheduledAt: null } : {}) })
+    .where(and(eq(schema.posts.id, postId), eq(schema.posts.status, post.status)))
+    .returning({ id: schema.posts.id });
+  if (updated.length === 0) throw new ReviewError("다른 사람이 먼저 상태를 바꿨습니다. 새로 고침 후 다시 시도하세요.");
+}

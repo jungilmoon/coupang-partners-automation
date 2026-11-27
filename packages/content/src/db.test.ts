@@ -31,6 +31,8 @@ type TestDb = Awaited<ReturnType<typeof createTestDb>>;
 
 // 2026-11-26T16:00:00Z is 2026-11-27 01:00 in Asia/Seoul.
 const AIR_FRYER_TOPIC_ID = 1;
+// Seed price basis date is 2026-11-25; checks run against a fixed clock two days later.
+const CHECK_NOW = new Date("2026-11-27T03:00:00Z");
 
 function draftFor(input: DraftInput, order: number[] = input.products.map((p) => p.productId)): GuideDraft {
   return {
@@ -200,9 +202,9 @@ describe("content db", () => {
       expect(texts).toHaveLength(3);
       const first = texts.find((t) => t.postId === 1)!;
       expect(first.text).toContain("에어프라이어 고르는 법과 추천 5선");
-      expect(first.text).toContain("(시드 데이터)");
-      expect(first.text).toContain("관리 편의성");
-      expect(first.text).toContain("가격 옆에 표시된 기준일의 값입니다.");
+      expect(first.text).toContain("바스켓 크기");
+      expect(first.text).toContain("세척 편의");
+      expect(first.text).toContain("냄새가 나는데 정상인가요?");
     });
 
     it("can exclude one post", async () => {
@@ -287,7 +289,7 @@ describe("content db", () => {
     expect(complete).toHaveBeenCalledTimes(1);
 
     const existingPosts = await loadExistingPostTexts(db);
-    const results = runChecks({ draft, input, existingPosts });
+    const results = runChecks({ draft, input, existingPosts, now: CHECK_NOW });
     expect(results.filter((r) => !r.passed)).toEqual([]);
     expect(allChecksPassed(results)).toBe(true);
 
@@ -299,7 +301,7 @@ describe("content db", () => {
       ...draft,
       products: draft.products.map((p, i) => (i === 0 ? { ...p, pros: [...p.pros, "지금 12,000원에 살 수 있습니다."] } : p)),
     };
-    const bad = runChecks({ draft: broken, input, existingPosts });
+    const bad = runChecks({ draft: broken, input, existingPosts, now: CHECK_NOW });
     const numbers = bad.find((r) => r.id === "numbers")!;
     expect(numbers.passed).toBe(false);
     expect(numbers.issues.some((s) => s.includes("12,000원"))).toBe(true);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { DISCLOSURE_TEXT } from "../disclosure";
 import type { GuideDraft } from "../draft-schema";
 import { makeDraft, makeInput } from "../test-fixtures";
@@ -8,6 +8,7 @@ import {
   checkDisclosure,
   checkForbiddenWords,
   checkNumbers,
+  checkPriceBasis,
   checkSimilarity,
   FORBIDDEN_WORDS,
   runChecks,
@@ -231,50 +232,158 @@ describe("checkSimilarity", () => {
   });
 });
 
+describe("checkPriceBasis", () => {
+  // makeInput() has priceBasisDate 2026-11-25. 2026-11-27T03:00Z is 2026-11-27 12:00 KST.
+  const NOW = new Date("2026-11-27T03:00:00Z");
+  const products = makeInput().products.map((p) => ({ name: p.name }));
+
+  it("passes a recent basis date with available products, labelled 가격 기준일", () => {
+    const r = checkPriceBasis({ priceBasisDate: "2026-11-25", products, now: NOW });
+    expect(r).toEqual({ id: "price_basis", label: "가격 기준일", passed: true, issues: [] });
+  });
+
+  it("treats isAvailable undefined or true as available", () => {
+    const r = checkPriceBasis({
+      priceBasisDate: "2026-11-25",
+      products: [{ name: "A" }, { name: "B", isAvailable: true }],
+      now: NOW,
+    });
+    expect(r.passed).toBe(true);
+  });
+
+  it("fails when the basis date is missing (null or empty)", () => {
+    for (const priceBasisDate of [null, ""]) {
+      const r = checkPriceBasis({ priceBasisDate, products, now: NOW });
+      expect(r.passed).toBe(false);
+      expect(r.issues.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("passes a basis date exactly 7 days old and fails one 8 days old", () => {
+    expect(checkPriceBasis({ priceBasisDate: "2026-11-20", products, now: NOW }).passed).toBe(true);
+    const r = checkPriceBasis({ priceBasisDate: "2026-11-19", products, now: NOW });
+    expect(r.passed).toBe(false);
+    expect(r.issues.some((s) => s.includes("2026-11-19"))).toBe(true);
+  });
+
+  it("counts days in KST, not UTC", () => {
+    // 2026-11-27T15:30Z is already 2026-11-28 00:30 KST, so 2026-11-20 is 8 days old.
+    const lateNight = new Date("2026-11-27T15:30:00Z");
+    expect(checkPriceBasis({ priceBasisDate: "2026-11-20", products, now: lateNight }).passed).toBe(false);
+    expect(checkPriceBasis({ priceBasisDate: "2026-11-21", products, now: lateNight }).passed).toBe(true);
+    // 2026-11-27T14:59Z is still 2026-11-27 23:59 KST.
+    const beforeMidnight = new Date("2026-11-27T14:59:00Z");
+    expect(checkPriceBasis({ priceBasisDate: "2026-11-20", products, now: beforeMidnight }).passed).toBe(true);
+  });
+
+  it("respects a custom maxAgeDays", () => {
+    expect(checkPriceBasis({ priceBasisDate: "2026-11-25", products, now: NOW }, 1).passed).toBe(false);
+    expect(checkPriceBasis({ priceBasisDate: "2026-11-26", products, now: NOW }, 1).passed).toBe(true);
+  });
+
+  it("fails and names each sold-out product", () => {
+    const r = checkPriceBasis({
+      priceBasisDate: "2026-11-25",
+      products: [
+        { name: "에어프라이어 5L" },
+        { name: "전기포트 1.7L", isAvailable: false },
+        { name: "무선 핸드블렌더", isAvailable: false },
+      ],
+      now: NOW,
+    });
+    expect(r.passed).toBe(false);
+    expect(r.issues.some((s) => s.includes("전기포트 1.7L"))).toBe(true);
+    expect(r.issues.some((s) => s.includes("무선 핸드블렌더"))).toBe(true);
+    expect(r.issues.some((s) => s.includes("에어프라이어 5L"))).toBe(false);
+  });
+
+  it("reports both a stale date and a sold-out product", () => {
+    const r = checkPriceBasis({
+      priceBasisDate: "2026-11-01",
+      products: [{ name: "품절 상품", isAvailable: false }],
+      now: NOW,
+    });
+    expect(r.issues.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe("runChecks", () => {
   const input = makeInput();
   const existingPosts = [{ postId: 1, text: "동계 캠핑 텐트와 침낭을 고르는 기준과 추천" }];
+  // makeInput() has priceBasisDate 2026-11-25; fixed clock so the price basis check is deterministic.
+  const now = new Date("2026-11-27T03:00:00Z");
 
-  it("returns the four checks in order", () => {
-    const results = runChecks({ draft: makeDraft(), input, existingPosts });
-    expect(results.map((r) => r.id)).toEqual(["disclosure", "forbidden_words", "numbers", "similarity"]);
+  it("returns the five checks in order", () => {
+    const results = runChecks({ draft: makeDraft(), input, existingPosts, now });
+    expect(results.map((r) => r.id)).toEqual(["disclosure", "forbidden_words", "numbers", "similarity", "price_basis"]);
     for (const r of results) expect(r.label).toMatch(KOREAN);
   });
 
+  it("fails the price basis check for a stale basis date", () => {
+    const results = runChecks({ draft: makeDraft(), input, existingPosts, now: new Date("2026-12-10T03:00:00Z") });
+    expect(results.find((r) => r.id === "price_basis")!.passed).toBe(false);
+    expect(allChecksPassed(results)).toBe(false);
+  });
+
+  it("fails the price basis check when an input product is sold out", () => {
+    const soldOut = makeInput({
+      products: makeInput().products.map((p, i) => (i === 1 ? { ...p, isAvailable: false } : p)),
+    });
+    const results = runChecks({ draft: makeDraft(), input: soldOut, existingPosts, now });
+    const pb = results.find((r) => r.id === "price_basis")!;
+    expect(pb.passed).toBe(false);
+    expect(pb.issues.some((s) => s.includes("전기포트 1.7L"))).toBe(true);
+  });
+
+  it("defaults now to the current time", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-10T03:00:00Z"));
+      const stale = runChecks({ draft: makeDraft(), input, existingPosts });
+      expect(stale.find((r) => r.id === "price_basis")!.passed).toBe(false);
+      vi.setSystemTime(new Date("2026-11-27T03:00:00Z"));
+      const fresh = runChecks({ draft: makeDraft(), input, existingPosts });
+      expect(fresh.find((r) => r.id === "price_basis")!.passed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("flags forbidden words in the draft", () => {
-    const results = runChecks({ draft: withPro(makeDraft(), "무조건 사세요."), input, existingPosts });
+    const results = runChecks({ draft: withPro(makeDraft(), "무조건 사세요."), input, existingPosts, now });
     expect(results.find((r) => r.id === "forbidden_words")!.passed).toBe(false);
     expect(allChecksPassed(results)).toBe(false);
   });
 
   it("flags a draft that duplicates an existing post", () => {
     const draft = makeDraft();
-    const results = runChecks({ draft, input, existingPosts: [{ postId: 4242, text: collectText(draft) }] });
+    const results = runChecks({ draft, input, existingPosts: [{ postId: 4242, text: collectText(draft) }], now });
     const sim = results.find((r) => r.id === "similarity")!;
     expect(sim.passed).toBe(false);
     expect(sim.issues.some((s) => s.includes("4242"))).toBe(true);
   });
 
   it("checks the disclosure on the rendered body, so it always passes for a generated draft", () => {
-    const results = runChecks({ draft: makeDraft(), input, existingPosts: [] });
+    const results = runChecks({ draft: makeDraft(), input, existingPosts: [], now });
     expect(results[0]).toMatchObject({ id: "disclosure", passed: true });
   });
 
   // 4단계 완료 기준: 점검이 일부러 넣은 오류(틀린 가격)를 잡아낸다.
   it("ACCEPTANCE: a valid draft passes all checks, and an injected wrong price fails the numbers check", () => {
     const draft = makeDraft();
-    const ok = runChecks({ draft, input, existingPosts });
+    const ok = runChecks({ draft, input, existingPosts, now });
     expect(ok.map((r) => [r.id, r.passed])).toEqual([
       ["disclosure", true],
       ["forbidden_words", true],
       ["numbers", true],
       ["similarity", true],
+      ["price_basis", true],
     ]);
     expect(allChecksPassed(ok)).toBe(true);
 
     // DB price of product 101 is 39,900원; the injected sentence says 29,900원.
     const broken = withPro(draft, "지금 29,900원에 살 수 있습니다.", 0);
-    const bad = runChecks({ draft: broken, input, existingPosts });
+    const bad = runChecks({ draft: broken, input, existingPosts, now });
     const numbers = bad.find((r) => r.id === "numbers")!;
     expect(numbers.passed).toBe(false);
     expect(numbers.issues.some((s) => s.includes("29,900원"))).toBe(true);
