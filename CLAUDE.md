@@ -59,6 +59,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 프롬프트 원문은 `src/prompts/*.md`이고, 시드가 이를 `prompts` 테이블 v1로 넣습니다. 새 버전은 `createPromptVersion()`으로 추가합니다.
 - `apps/web`은 `createAnthropicLlm`, `generateDraft`를 import할 수 없습니다(eslint). LLM 호출은 워커만 합니다.
 
+## 수동 상품 (`@repo/content/src/manual-products.ts`, 9-2단계)
+- 쿠팡 API 최종 승인 전에는 관리자가 쿠팡 상품 페이지를 보고 상품을 직접 등록합니다(`products.source = "manual"`). 쿠팡 페이지를 읽어 오는 코드는 만들지 않고, 수동 상품에는 이미지를 넣지 않습니다.
+- 링크는 파트너스 사이트에서 만든 `link.coupang.com/a/...`, `coupa.ng/...`만 받습니다(`isPartnersLink`). 일반 상품 페이지 주소는 수수료가 없어서 받지 않습니다.
+- 수동 상품의 가격은 "가격 확인"(`recheckManualPrice`)으로만 갱신합니다. API 가격 점검과 같은 규칙(10% 이상 변동이나 품절이면 발행 글을 업데이트 필요로)을 씁니다.
+- 수동 글은 `createManualPost`로 `products_collected` 상태로 만들고, 초안은 기존 `generate-drafts` 작업이 씁니다.
+- 운영 DB에는 시드를 하지 않으므로, 워커가 시작할 때 guide 프롬프트가 없으면 v1을 넣습니다(`apps/worker/src/prompts.ts`).
+
 ## 어드민 (`apps/web/src/app/admin`)
 - 인증
   - Supabase Auth(이메일·비밀번호 + TOTP)를 쓰고, Supabase는 인증에만 씁니다.

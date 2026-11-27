@@ -54,6 +54,15 @@ export const TOPIC_SOURCE_LABELS: Record<TopicSource, string> = {
   manual: "수동",
 };
 
+/** Where a product row came from: the Coupang API, or typed in by an admin (step 9-2). */
+export const PRODUCT_SOURCES = ["api", "manual"] as const;
+export type ProductSource = (typeof PRODUCT_SOURCES)[number];
+
+export const PRODUCT_SOURCE_LABELS: Record<ProductSource, string> = {
+  api: "API",
+  manual: "수동",
+};
+
 export const ADMIN_ROLES = ["operator", "editor"] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 

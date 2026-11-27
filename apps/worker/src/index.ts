@@ -10,6 +10,7 @@ import { Redis } from "ioredis";
 import { loadRootEnv } from "./env";
 import type { JobDeps } from "./jobs";
 import { createWorkerLlm } from "./llm";
+import { ensureDefaultPrompts } from "./prompts";
 import { JobDeferredError, runJob } from "./runner";
 import { sanitizeError } from "./sanitize";
 import { isMockInProduction, schedulableJobs, shouldAlertFailure } from "./schedule";
@@ -23,6 +24,7 @@ const mock = process.env.COUPANG_MOCK !== "false";
 
 const { db, close: closeDb } = createDb(databaseUrl);
 const llm = createWorkerLlm(process.env);
+if ((await ensureDefaultPrompts(db)).installed) console.log("[worker] installed guide prompt v1 (DB had none)");
 const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
 const alerter = createAlerter({ env: process.env, fetch });
 

@@ -1,7 +1,9 @@
-import { listProducts } from "@repo/content";
+import { listCategoryOptions, listProducts, listTopics } from "@repo/content";
+import { PRODUCT_SOURCE_LABELS } from "@repo/db";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { setTriedByMeAction } from "../actions";
+import { ManualPostForm, ManualProductForm, RecheckPriceForm } from "./manual-forms";
 
 export const metadata = { title: "상품" };
 
@@ -11,12 +13,23 @@ const kstDate = (d: Date | null) =>
 
 export default async function ProductsPage() {
   await requireAdmin();
-  const products = await listProducts(getDb(), {});
+  const db = getDb();
+  const [products, categories, topics] = await Promise.all([
+    listProducts(db, {}),
+    listCategoryOptions(db),
+    listTopics(db, { status: "approved" }),
+  ]);
+  const categoryOptions = categories.map((c) => ({ id: c.id, name: c.name }));
+  const postable = products
+    .filter((p) => p.isAvailable && p.lastCheckedAt && p.linkCount > 0)
+    .map((p) => ({ id: p.id, name: p.name, categoryName: p.categoryName, price: p.price }));
 
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">상품 풀</h1>
-      <p className="text-sm text-neutral-500">가격은 워커가 쿠팡 API에서 받아 온 DB 값입니다. 여기서는 수정할 수 없습니다.</p>
+      <p className="text-sm text-neutral-500">
+        API 상품의 가격은 워커가 쿠팡 API에서 받아 온 값입니다. 수동 상품은 쿠팡 상품 페이지를 보고 직접 입력하고, &ldquo;가격 확인&rdquo;으로 기준일을 갱신합니다.
+      </p>
       <table className="table-admin">
         <thead>
           <tr>
@@ -30,14 +43,25 @@ export default async function ProductsPage() {
           </tr>
         </thead>
         <tbody>
+          {products.length === 0 && (
+            <tr>
+              <td colSpan={7} className="text-neutral-500">
+                아직 상품이 없습니다.
+              </td>
+            </tr>
+          )}
           {products.map((p) => (
             <tr key={p.id}>
               <td>
                 {p.name}
                 {p.isRocket && <span className="badge ml-1 bg-blue-100 text-blue-800">로켓</span>}
+                {p.source === "manual" && <span className="badge ml-1 bg-amber-100 text-amber-800">{PRODUCT_SOURCE_LABELS.manual}</span>}
+                {p.linkCount === 0 && <span className="badge ml-1 bg-red-100 text-red-800">링크 없음</span>}
               </td>
               <td>{p.categoryName ?? "-"}</td>
-              <td className="tabular-nums">{won(p.price)}</td>
+              <td className="tabular-nums">
+                {p.source === "manual" ? <RecheckPriceForm productId={p.id} price={p.price} /> : won(p.price)}
+              </td>
               <td className="text-xs text-neutral-500 tabular-nums">
                 {p.prices.map((h) => `${kstDate(h.checkedAt)} ${won(h.price)}`).join(" · ") || "-"}
               </td>
@@ -60,6 +84,22 @@ export default async function ProductsPage() {
           ))}
         </tbody>
       </table>
+
+      <section className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+        <h2 className="font-semibold">상품 직접 등록</h2>
+        <p className="text-sm text-neutral-500">
+          쿠팡 API 최종 승인 전에 쓰는 방법입니다. 상품 페이지를 보고 직접 입력하며, 이미지는 넣지 않습니다.
+        </p>
+        <ManualProductForm categories={categoryOptions} />
+      </section>
+
+      <section className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
+        <h2 className="font-semibold">상품으로 글 만들기</h2>
+        <p className="text-sm text-neutral-500">
+          글은 &ldquo;상품 수집됨&rdquo; 상태로 만들어지고, 워커가 AI 초안을 씁니다. 초안은 검수 큐에서 확인하고 승인합니다.
+        </p>
+        <ManualPostForm categories={categoryOptions} topics={topics.map((t) => ({ id: t.id, name: t.title }))} products={postable} />
+      </section>
     </div>
   );
 }

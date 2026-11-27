@@ -21,6 +21,7 @@ import {
   JOB_STATUSES,
   POST_STATUSES,
   POST_TYPES,
+  PRODUCT_SOURCES,
   TOPIC_SOURCES,
   TOPIC_STATUSES,
 } from "./labels";
@@ -34,6 +35,7 @@ export const topicStatus = pgEnum("topic_status", TOPIC_STATUSES);
 export const topicSource = pgEnum("topic_source", TOPIC_SOURCES);
 export const adminRole = pgEnum("admin_role", ADMIN_ROLES);
 export const jobStatus = pgEnum("job_status", JOB_STATUSES);
+export const productSource = pgEnum("product_source", PRODUCT_SOURCES);
 
 export const categories = pgTable("categories", {
   id: id(),
@@ -66,13 +68,15 @@ export const products = pgTable("products", {
   coupangProductId: text("coupang_product_id").notNull().unique(),
   name: text("name").notNull(),
   price: integer("price").notNull(),
-  // Only image URLs returned by the Coupang API. Never third-party images.
+  // Only image URLs returned by the Coupang API. Never third-party images. Manual products have none.
   imageUrl: text("image_url"),
   isRocket: boolean("is_rocket").notNull().default(false),
   categoryId: integer("category_id").references(() => categories.id),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
   isAvailable: boolean("is_available").notNull().default(true),
   triedByMe: boolean("tried_by_me").notNull().default(false),
+  // "manual": typed in by an admin from the Coupang page before API approval (step 9-2).
+  source: productSource("source").notNull().default("api"),
 });
 
 export const productPrices = pgTable(
