@@ -26,6 +26,7 @@ const EXPECTED_TABLES = [
   "api_usage",
   "categories",
   "clicks",
+  "deals",
   "jobs",
   "links",
   "post_products",
@@ -49,7 +50,7 @@ describe("migrations", () => {
     db = await createTestDb();
   });
 
-  it("create the 13 tables of the plan's data model plus api_cache and settings", async () => {
+  it("create the 14 tables of the plan's data model (incl. deals) plus api_cache and settings", async () => {
     const rows = await db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );

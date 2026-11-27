@@ -183,3 +183,22 @@ export async function dashboardSummary(db: ContentDb, { now }: { now: Date }) {
     failedJobs24h: Number(failed?.n ?? 0),
   };
 }
+
+/** Recent batch runs for /admin/jobs, newest first. */
+export async function listJobRuns(db: ContentDb, { limit = 50 }: { limit?: number } = {}) {
+  return db
+    .select({
+      id: schema.jobs.id,
+      name: schema.jobs.name,
+      status: schema.jobs.status,
+      trigger: schema.jobs.trigger,
+      attempt: schema.jobs.attempt,
+      startedAt: schema.jobs.startedAt,
+      finishedAt: schema.jobs.finishedAt,
+      error: schema.jobs.error,
+      detail: schema.jobs.detail,
+    })
+    .from(schema.jobs)
+    .orderBy(desc(schema.jobs.startedAt), desc(schema.jobs.id))
+    .limit(limit);
+}

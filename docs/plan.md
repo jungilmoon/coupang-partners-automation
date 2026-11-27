@@ -224,6 +224,16 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 
 모든 쿠팡 호출은 하나의 `CoupangClient`를 거치고, 여기서 시간당 호출 상한을 어드민 설정값 이하로 막습니다. 한도에 가까우면 작업을 다음 시간으로 미룹니다.
 
+배치 작업의 세부 규칙(7단계에서 확정):
+
+- 쿠팡을 부르는 작업은 동시에 하나만 실행합니다. 시간당 상한은 환경변수와 어드민 설정값 중 작은 값입니다(최대 30). 한도 때문에 기다려야 하면 실패로 세지 않고 그 시각으로 미룹니다(`deferred`).
+- 실패하면 3회까지 재시도합니다(지수 간격). 모든 실행은 `jobs`에 남기고, 오류 메시지에서 키·서명은 지웁니다.
+- 한 번 실행당 생성량 상한: 주제 추천 5개, 상품 수집 2개 주제, 초안 생성 3개. 정해진 일정으로는 하루 한 번씩 돕니다. 어드민에서 손으로 다시 실행하면 그만큼 더 만들어지지만, 모두 사람 검수를 거칩니다. LLM 월 예산 자동 중지는 15단계에서 합니다.
+- 하루 발행 상한은 그날 발행한 글을 모두 셉니다. 발행 뒤 비공개로 돌린 글도 포함하므로 비공개로 자리를 비울 수 없습니다.
+- 가격 점검: 발행·예약 글의 상품을 오래 점검하지 않은 순으로 한 번에 10개까지 검색해 확인합니다. 가격이 10% 이상 바뀐 상품이 있는 글은 `업데이트 필요`로 내리고, 그보다 작은 변동은 새 가격과 새 기준일로 반영합니다. 검색 결과에 없다는 이유만으로 품절 처리하지 않습니다.
+- 초안 생성이 끝나면 자동 점검을 돌리고 `검수 대기`로 보냅니다. 예약 발행은 발행 직전에 점검을 다시 하고(실패하면 `업데이트 필요`), 하루 발행 상한도 다시 확인합니다. 발행하면 사이트 캐시를 갱신합니다.
+- 어드민 `/admin/jobs`에서 작업을 손으로 실행합니다. web은 작업을 큐에 넣기만 하고, 쿠팡·LLM 호출은 워커만 합니다.
+
 ### 내부 API (어드민용)
 
 어드민 화면 안에서만 쓰는 동작(주제 승인, 초안 편집·승인, 글 상태 변경, 설정 저장)은 Next.js 서버 액션으로 처리합니다. 서버 액션도 맨 처음에 관리자 확인(로그인 + 2단계 인증 + `admins` 등록)을 합니다. 아래 경로는 워커나 외부에서 호출이 필요해질 때 Route Handler로 추가합니다.
@@ -256,7 +266,8 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | `clicks` | link\_id, post\_id, referrer, clicked\_at (개인정보 없이) |
 | `report_daily` | date, sub\_id, clicks, orders, cancels, commission |
 | `api_usage` | provider, endpoint, called\_at, status |
-| `jobs` | name, started\_at, finished\_at, status, error |
+| `jobs` | name, started\_at, finished\_at, status(running/succeeded/failed/deferred), error, trigger(schedule/manual), attempt, detail(처리 건수) |
+| `deals` | deal\_date, product\_id, rank, collected\_at (골드박스 특가, `/deals`용) |
 | `admins` | id, email, role, mfa\_enabled |
 | `settings` | daily\_publish\_limit(기본 3, 1\~10), coupang\_hourly\_limit(기본 20, 30 이하), llm\_monthly\_budget\_krw (한 행, 어드민 한도 화면에서 수정) |
 

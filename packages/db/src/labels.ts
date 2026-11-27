@@ -62,5 +62,12 @@ export const ADMIN_ROLE_LABELS: Record<AdminRole, string> = {
   editor: "편집자",
 };
 
-export const JOB_STATUSES = ["running", "succeeded", "failed"] as const;
+export const JOB_STATUSES = ["running", "succeeded", "failed", "deferred"] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
+
+export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
+  running: "실행 중",
+  succeeded: "성공",
+  failed: "실패",
+  deferred: "미룸(호출 한도)",
+};

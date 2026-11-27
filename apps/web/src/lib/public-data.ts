@@ -6,13 +6,16 @@ import {
   getPublishedPost,
   listCategories,
   listForSitemap,
+  listDeals,
   listPublishedPosts,
   type PublicPost,
 } from "@repo/content";
 import { cacheLife, cacheTag } from "next/cache";
 import { getDb } from "./db";
 
-export const PUBLIC_TAG = "public-site";
+import { PUBLIC_TAG } from "./cache-tags";
+
+export { PUBLIC_TAG };
 
 export async function cachedPost(slug: string, type: "guide" | "review"): Promise<PublicPost | null> {
   "use cache";
@@ -47,4 +50,11 @@ export async function cachedSitemapEntries() {
   cacheTag(PUBLIC_TAG);
   cacheLife("hours");
   return listForSitemap(getDb());
+}
+
+export async function cachedDeals(date: string) {
+  "use cache";
+  cacheTag(PUBLIC_TAG);
+  cacheLife("hours");
+  return listDeals(getDb(), date);
 }

@@ -3,7 +3,8 @@ import { TOPIC_SOURCE_LABELS, TOPIC_STATUSES, TOPIC_STATUS_LABELS, schema, type 
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { setTopicStatusAction } from "../actions";
+import { ActionButton } from "../action-button";
+import { collectTopicAction, setTopicStatusAction } from "../actions";
 import { NewTopicForm } from "./new-topic-form";
 
 export const metadata = { title: "주제" };
@@ -66,9 +67,12 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
                     </button>
                   </form>
                 ))}
-                <button type="button" className="btn" disabled title="상품 수집은 워커 연결 후(7단계) 사용합니다">
-                  상품 수집
-                </button>
+                <ActionButton
+                  action={collectTopicAction.bind(null, t.id)}
+                  label="상품 수집"
+                  disabled={t.status !== "approved"}
+                  title={t.status === "approved" ? "워커가 쿠팡에서 상품을 모으고 딥링크를 만듭니다" : "승인한 주제만 수집할 수 있습니다"}
+                />
               </td>
             </tr>
           ))}

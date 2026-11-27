@@ -1,0 +1,69 @@
+// 09:00 KST — write LLM drafts for collected posts, run the checks, and put them in the review
+// queue (in_review). The LLM only writes prose: prices and specs stay DB values.
+import { generateDraft, getActivePrompt, loadDraftForReview, type GuideDraft } from "@repo/content";
+import { schema, type PostStatus } from "@repo/db";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { sanitizeError } from "../sanitize";
+import { refreshBasisDates } from "./shared";
+import type { JobDeps, JobDetail } from "./types";
+
+const REGENERABLE: PostStatus[] = ["products_collected", "draft", "in_review", "needs_update"];
+
+export async function runGenerateDrafts(
+  deps: JobDeps,
+  { postId, maxDrafts = 3 }: { postId?: number; maxDrafts?: number } = {},
+): Promise<JobDetail> {
+  const { db, llm } = deps;
+  const now = deps.now();
+
+  let targets: { id: number; type: "guide" | "review" | "deal" }[];
+  if (postId !== undefined) {
+    const [post] = await db.select({ id: schema.posts.id, type: schema.posts.type, status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, postId));
+    if (!post) throw new Error(`Post ${postId} not found`);
+    if (!REGENERABLE.includes(post.status)) throw new Error(`Post ${postId} cannot be regenerated in status ${post.status}`);
+    targets = [post];
+  } else {
+    targets = await db
+      .select({ id: schema.posts.id, type: schema.posts.type })
+      .from(schema.posts)
+      .where(eq(schema.posts.status, "products_collected"))
+      .orderBy(asc(schema.posts.createdAt), asc(schema.posts.id))
+      .limit(maxDrafts);
+  }
+
+  let generated = 0;
+  let failed = 0;
+  for (const target of targets) {
+    try {
+      const view = await loadDraftForReview(db, target.id, { now });
+      if (!view) throw new Error(`Post ${target.id} not found`);
+      const prompt = await getActivePrompt(db, target.type);
+      let draft: GuideDraft;
+      try {
+        ({ draft } = await generateDraft({ llm, prompt, input: view.input }));
+      } finally {
+        // Every LLM call is logged (also failed ones) for the monthly budget.
+        await db.insert(schema.apiUsage).values({ provider: "anthropic", endpoint: "messages", calledAt: now, status: "sent" });
+      }
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(schema.posts)
+          .set({ bodyJson: draft, title: draft.title, status: "in_review", llmModel: llm.model, promptVersion: prompt.version })
+          .where(and(eq(schema.posts.id, target.id), inArray(schema.posts.status, REGENERABLE)));
+        for (const p of draft.products) {
+          await tx
+            .update(schema.postProducts)
+            .set({ pros: p.pros, cons: p.cons })
+            .where(and(eq(schema.postProducts.postId, target.id), eq(schema.postProducts.productId, p.productId)));
+        }
+      });
+      await refreshBasisDates(db, [target.id]);
+      generated++;
+    } catch (e) {
+      failed++;
+      console.warn(`[generate-drafts] post ${target.id} failed: ${sanitizeError(e)}`);
+    }
+  }
+  return { generated, failed };
+}

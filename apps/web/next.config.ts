@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   // Workspace packages export TypeScript source directly.
-  transpilePackages: ["@repo/content", "@repo/db"],
+  transpilePackages: ["@repo/content", "@repo/db", "@repo/jobs"],
   turbopack: {
     rules: {
       "*.css": {

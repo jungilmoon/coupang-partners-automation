@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import {
+  COUPANG_JOBS,
+  JOB_NAMES,
+  JOB_OPTIONS,
+  JOB_SCHEDULES,
+  JOB_TIMEZONE,
+  JobPayloadSchema,
+  enqueueJob,
+  parseJobPayload,
+  queueFor,
+  type JobName,
+} from "./index";
+
+// docs/plan.md "배치 작업" (KST)
+const EXPECTED_CRON: Record<JobName, string> = {
+  "price-check": "0 3 * * *",
+  goldbox: "40 7 * * *",
+  "topic-suggest": "0 8 * * *",
+  "collect-products": "30 8 * * *",
+  "generate-drafts": "0 9 * * *",
+  "publish-scheduled": "*/30 * * * *",
+  "sync-reports": "30 15 * * *",
+};
+
+describe("JOB_NAMES", () => {
+  it("lists the seven batch jobs of the plan in schedule order", () => {
+    expect([...JOB_NAMES]).toEqual([
+      "price-check",
+      "goldbox",
+      "topic-suggest",
+      "collect-products",
+      "generate-drafts",
+      "publish-scheduled",
+      "sync-reports",
+    ]);
+  });
+});
+
+describe("JOB_SCHEDULES", () => {
+  it("uses Asia/Seoul as the cron time zone", () => {
+    expect(JOB_TIMEZONE).toBe("Asia/Seoul");
+  });
+
+  it("has exactly one schedule per job name", () => {
+    expect(Object.keys(JOB_SCHEDULES).sort()).toEqual([...JOB_NAMES].sort());
+  });
+
+  it.each(Object.entries(EXPECTED_CRON))("schedules %s at %s KST", (name, cron) => {
+    expect(JOB_SCHEDULES[name as JobName].cron).toBe(cron);
+  });
+
+  it("gives every job a Korean label for the admin", () => {
+    for (const name of JOB_NAMES) {
+      expect(JOB_SCHEDULES[name].label.trim().length).toBeGreaterThan(0);
+      expect(JOB_SCHEDULES[name].label).toMatch(/[가-힣]/);
+    }
+  });
+});
+
+describe("queues", () => {
+  it("marks exactly the jobs that call Coupang", () => {
+    expect([...COUPANG_JOBS].sort()).toEqual(
+      ["collect-products", "goldbox", "price-check", "sync-reports", "topic-suggest"].sort(),
+    );
+  });
+
+  it("routes Coupang jobs to the single 'coupang' queue (one at a time) and the rest to 'general'", () => {
+    expect(queueFor("price-check")).toBe("coupang");
+    expect(queueFor("goldbox")).toBe("coupang");
+    expect(queueFor("topic-suggest")).toBe("coupang");
+    expect(queueFor("collect-products")).toBe("coupang");
+    expect(queueFor("sync-reports")).toBe("coupang");
+    expect(queueFor("generate-drafts")).toBe("general");
+    expect(queueFor("publish-scheduled")).toBe("general");
+  });
+});
+
+describe("JOB_OPTIONS", () => {
+  it("runs once plus 3 retries with exponential backoff", () => {
+    expect(JOB_OPTIONS.attempts).toBe(4);
+    expect(JOB_OPTIONS.backoff).toEqual({ type: "exponential", delay: 60_000 });
+  });
+
+  it("keeps a bounded number of finished jobs in Redis", () => {
+    expect(typeof JOB_OPTIONS.removeOnComplete).toBe("number");
+    expect(typeof JOB_OPTIONS.removeOnFail).toBe("number");
+    expect(JOB_OPTIONS.removeOnComplete as number).toBeGreaterThan(0);
+    expect(JOB_OPTIONS.removeOnFail as number).toBeGreaterThan(0);
+  });
+});
+
+describe("JobPayloadSchema", () => {
+  it("accepts a trigger with optional positive integer ids", () => {
+    expect(JobPayloadSchema.parse({ trigger: "manual", topicId: 3 })).toEqual({ trigger: "manual", topicId: 3 });
+    expect(JobPayloadSchema.parse({ trigger: "schedule", postId: 7 })).toEqual({ trigger: "schedule", postId: 7 });
+  });
+
+  it("defaults trigger to 'schedule'", () => {
+    expect(JobPayloadSchema.parse({})).toEqual({ trigger: "schedule" });
+  });
+
+  it("rejects unknown keys (strict)", () => {
+    expect(() => JobPayloadSchema.parse({ trigger: "manual", bulk: true })).toThrow();
+  });
+
+  it("rejects unknown triggers", () => {
+    expect(() => JobPayloadSchema.parse({ trigger: "cron" })).toThrow();
+  });
+
+  it.each([0, -1, 1.5, "3", null])("rejects topicId %s", (topicId) => {
+    expect(() => JobPayloadSchema.parse({ trigger: "manual", topicId })).toThrow();
+  });
+});
+
+describe("parseJobPayload", () => {
+  it("defaults trigger to 'schedule' for scheduled runs", () => {
+    expect(parseJobPayload("goldbox", {})).toEqual({ trigger: "schedule" });
+    expect(parseJobPayload("price-check", { trigger: "schedule" })).toEqual({ trigger: "schedule" });
+  });
+
+  it("collect-products accepts an optional topicId only", () => {
+    expect(parseJobPayload("collect-products", { trigger: "manual", topicId: 4 })).toEqual({ trigger: "manual", topicId: 4 });
+    expect(parseJobPayload("collect-products", { trigger: "manual" })).toEqual({ trigger: "manual" });
+    expect(() => parseJobPayload("collect-products", { trigger: "manual", postId: 1 })).toThrow();
+  });
+
+  it("generate-drafts accepts an optional postId only", () => {
+    expect(parseJobPayload("generate-drafts", { trigger: "manual", postId: 2 })).toEqual({ trigger: "manual", postId: 2 });
+    expect(() => parseJobPayload("generate-drafts", { trigger: "manual", topicId: 1 })).toThrow();
+  });
+
+  it.each(["price-check", "goldbox", "topic-suggest", "publish-scheduled", "sync-reports"] as const)(
+    "%s accepts neither topicId nor postId",
+    (name) => {
+      expect(() => parseJobPayload(name, { trigger: "manual", topicId: 1 })).toThrow();
+      expect(() => parseJobPayload(name, { trigger: "manual", postId: 1 })).toThrow();
+      expect(parseJobPayload(name, { trigger: "manual" })).toEqual({ trigger: "manual" });
+    },
+  );
+
+  it("rejects an invalid id", () => {
+    expect(() => parseJobPayload("collect-products", { trigger: "manual", topicId: -5 })).toThrow();
+  });
+
+  it("rejects an unknown job name", () => {
+    expect(() => parseJobPayload("publish-everything" as JobName, {})).toThrow();
+  });
+});
+
+describe("enqueueJob", () => {
+  /** A connection that records any use; validation must fail before BullMQ/Redis is touched. */
+  function trapConnection() {
+    const state = { touched: false };
+    const connection = new Proxy(
+      {},
+      {
+        get() {
+          state.touched = true;
+          throw new Error("Redis connection must not be used");
+        },
+        has() {
+          state.touched = true;
+          throw new Error("Redis connection must not be used");
+        },
+      },
+    );
+    return { state, connection };
+  }
+
+  it("is exported as a function", () => {
+    expect(typeof enqueueJob).toBe("function");
+  });
+
+  it("rejects an unknown job name before touching Redis", async () => {
+    const { state, connection } = trapConnection();
+    await expect(
+      enqueueJob("publish-everything" as JobName, { trigger: "manual" }, { connection: connection as never }),
+    ).rejects.toThrow();
+    expect(state.touched).toBe(false);
+  });
+
+  it("rejects an invalid payload before touching Redis", async () => {
+    const { state, connection } = trapConnection();
+    await expect(
+      enqueueJob("goldbox", { trigger: "manual", topicId: 1 } as never, { connection: connection as never }),
+    ).rejects.toThrow();
+    expect(state.touched).toBe(false);
+  });
+});

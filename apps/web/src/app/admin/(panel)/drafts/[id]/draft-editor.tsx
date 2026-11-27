@@ -2,7 +2,8 @@
 
 import type { CheckResult, GuideDraft } from "@repo/content";
 import { useActionState, useState, useTransition } from "react";
-import { approveDraftAction, saveDraftAction, type ActionResult } from "../../actions";
+import { ActionButton } from "../../action-button";
+import { approveDraftAction, regenerateDraftAction, saveDraftAction, type ActionResult } from "../../actions";
 
 type ProductInfo = { productId: number; name: string; priceLabel: string; isAvailable: boolean };
 
@@ -274,9 +275,12 @@ export function DraftEditor(props: {
         {!checksPass && <p className="text-xs text-red-600">점검을 모두 통과해야 승인할 수 있습니다.</p>}
         {approveState.error && <p className="text-sm text-red-600">{approveState.error}</p>}
         {approveState.message && <p className="text-sm text-green-700">{approveState.message}</p>}
-        <button type="button" className="btn" disabled title="LLM 호출은 워커만 합니다. 워커 연결 후(7단계) 사용합니다">
-          재생성
-        </button>
+        <ActionButton
+          action={regenerateDraftAction.bind(null, postId)}
+          label="재생성"
+          disabled={!editable}
+          title="워커가 현재 프롬프트로 초안을 다시 만듭니다(지금 내용은 덮어씀)"
+        />
       </aside>
     </div>
   );

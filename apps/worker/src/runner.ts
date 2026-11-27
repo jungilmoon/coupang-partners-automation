@@ -1,0 +1,47 @@
+// Runs one job and records it in the jobs table (start, finish, status, sanitized error).
+import { RateLimitDeferredError } from "@repo/coupang";
+import { schema } from "@repo/db";
+import { isJobName, type JobName, type JobPayload } from "@repo/jobs";
+import { eq } from "drizzle-orm";
+import { HANDLERS, type JobDeps, type JobDetail, type JobHandler } from "./jobs";
+import { sanitizeError } from "./sanitize";
+
+export { sanitizeError };
+
+/** Thrown when Coupang's hourly limit means "come back at retryAt" (not a failure). */
+export class JobDeferredError extends Error {
+  constructor(readonly retryAt: Date) {
+    super(`deferred until ${retryAt.toISOString()} (Coupang hourly limit)`);
+    this.name = "JobDeferredError";
+  }
+}
+
+export async function runJob(
+  { name, payload, attempt }: { name: JobName; payload: JobPayload; attempt: number },
+  deps: JobDeps,
+  handlers: Partial<Record<JobName, JobHandler>> = {},
+): Promise<JobDetail> {
+  if (!isJobName(name)) throw new Error(`Unknown job "${String(name)}"`);
+  const handler = handlers[name] ?? HANDLERS[name];
+  const { db } = deps;
+
+  const [row] = await db
+    .insert(schema.jobs)
+    .values({ name, status: "running", trigger: payload.trigger, attempt, startedAt: deps.now() })
+    .returning({ id: schema.jobs.id });
+  const finish = (values: Partial<typeof schema.jobs.$inferInsert>) =>
+    db.update(schema.jobs).set({ finishedAt: new Date(), ...values }).where(eq(schema.jobs.id, row!.id));
+
+  try {
+    const detail = await handler(deps, payload);
+    await finish({ status: "succeeded", detail });
+    return detail;
+  } catch (e) {
+    if (e instanceof RateLimitDeferredError) {
+      await finish({ status: "deferred", error: `Coupang hourly limit; retry at ${e.retryAt.toISOString()}` });
+      throw new JobDeferredError(e.retryAt);
+    }
+    await finish({ status: "failed", error: sanitizeError(e) });
+    throw e;
+  }
+}
