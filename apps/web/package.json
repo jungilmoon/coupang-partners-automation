@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@next/env": "16.4.6",
+    "@repo/alerts": "workspace:*",
     "@repo/content": "workspace:*",
     "@repo/db": "workspace:*",
     "@repo/jobs": "workspace:*",

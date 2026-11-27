@@ -1,0 +1,75 @@
+# CashPick production (runs next to AI콘텐츠스튜디오 on the same EC2). Usage: docs/deploy.md
+# Secrets come from .env.production on the server only (never committed).
+#
+# Request flow: Cloudflare (cashpick.kr) → cloudflared (this project's own tunnel) → web:3000
+# The server opens no ports for CashPick. DB: Supabase Postgres. Images: built by GitHub Actions.
+#
+# Memory caps protect the other service on this 2 GB machine. Total ≈ 800 MB.
+name: cashpick
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  web:
+    image: ghcr.io/jungilmoon/cashpick-web:${CASHPICK_TAG:-latest}
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=256
+      REDIS_URL: redis://redis:6379
+      # The web app never calls Coupang or the LLM: keep those secrets out of this container.
+      COUPANG_ACCESS_KEY: ""
+      COUPANG_SECRET_KEY: ""
+      ANTHROPIC_API_KEY: ""
+      CLOUDFLARE_TUNNEL_TOKEN: ""
+    depends_on:
+      - redis
+    restart: unless-stopped
+    mem_limit: 384m
+    logging: *logging
+
+  worker:
+    image: ghcr.io/jungilmoon/cashpick-worker:${CASHPICK_TAG:-latest}
+    env_file: .env.production
+    environment:
+      # Pinned here (not in .env.production): production + COUPANG_MOCK blocks Coupang jobs.
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=224
+      CLOUDFLARE_TUNNEL_TOKEN: ""
+      REDIS_URL: redis://redis:6379
+      WEB_INTERNAL_URL: http://web:3000
+    depends_on:
+      - redis
+    restart: unless-stopped
+    mem_limit: 320m
+    # Lower CPU priority than the existing service's containers (default 1024).
+    cpu_shares: 256
+    logging: *logging
+
+  redis:
+    image: redis:7.4-alpine
+    # BullMQ needs noeviction; AOF keeps queued jobs across restarts.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "48mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    mem_limit: 96m
+    logging: *logging
+
+  cloudflared:
+    image: cloudflare/cloudflared:2026.10.3
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?.env.production에 CLOUDFLARE_TUNNEL_TOKEN을 넣으세요}
+    depends_on:
+      - web
+    restart: unless-stopped
+    mem_limit: 64m
+    logging: *logging
+
+volumes:
+  redis-data:

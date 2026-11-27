@@ -4,6 +4,7 @@ import { schema } from "@repo/db";
 import { isJobName, type JobName, type JobPayload } from "@repo/jobs";
 import { eq } from "drizzle-orm";
 import { HANDLERS, type JobDeps, type JobDetail, type JobHandler } from "./jobs";
+import { assertJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
 
 export { sanitizeError };
@@ -20,6 +21,7 @@ export async function runJob(
   { name, payload, attempt }: { name: JobName; payload: JobPayload; attempt: number },
   deps: JobDeps,
   handlers: Partial<Record<JobName, JobHandler>> = {},
+  { env = process.env }: { env?: Record<string, string | undefined> } = {},
 ): Promise<JobDetail> {
   if (!isJobName(name)) throw new Error(`Unknown job "${String(name)}"`);
   const handler = handlers[name] ?? HANDLERS[name];
@@ -31,6 +33,13 @@ export async function runJob(
     .returning({ id: schema.jobs.id });
   const finish = (values: Partial<typeof schema.jobs.$inferInsert>) =>
     db.update(schema.jobs).set({ finishedAt: new Date(), ...values }).where(eq(schema.jobs.id, row!.id));
+
+  try {
+    assertJobAllowed(name, env);
+  } catch (e) {
+    await finish({ status: "failed", error: sanitizeError(e) });
+    throw e;
+  }
 
   try {
     const detail = await handler(deps, payload);

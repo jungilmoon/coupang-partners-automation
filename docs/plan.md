@@ -205,8 +205,9 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | DB | PostgreSQL (Supabase 또는 Neon) | 무료 구간, 전문 검색, 인증 내장 |
 | 작업 큐·스케줄러 | Node 워커 + BullMQ(Redis) 또는 pg-boss | 재시도, 동시성 제어, 호출 한도 토큰 버킷 |
 | LLM | Claude API (Sonnet 5.5 기본) | 구조화 출력으로 비교표·장단점 JSON 생성 |
-| 배포 | Vercel(웹) + 소형 VPS 또는 Railway(워커) | 워커는 상시 실행 필요 |
-|  |  |  |
+| 배포 | 기존 AWS EC2(AI콘텐츠스튜디오와 같은 서버) + Docker Compose + Cloudflare 터널(cashpick.kr) | 서버 추가 비용 없음. 웹·워커·Redis를 메모리 상한을 걸어 함께 운영. Vercel Hobby는 제휴 사이트에 쓸 수 없어(비상업 전용) 제외 |
+| 운영 DB | Supabase 무료 Postgres | 로그인(Auth)과 같은 프로젝트. 기존 서비스의 RDS와는 분리 |
+| 오류 알림 | 텔레그램 봇 | 무료. 재시도까지 실패한 작업과 서버 오류만 알림 |
 
 코딩이 부담되면 워커 부분을 n8n(쿠팡파트너스 커뮤니티 노드)으로, 독자 사이트를 워드프레스로 대체하는 로우코드 안도 가능합니다. 단, 검수 큐와 성과 리포트는 직접 만들기 어렵습니다.
 
@@ -693,9 +694,11 @@ apps/worker에 BullMQ 작업을 만들어줘. docs/plan.md의 "배치 작업" �
 ### 9단계. 배포
 
 ```text
-웹은 Vercel, 워커는 Railway에 배포할 수 있게 설정해줘(Dockerfile, 환경변수 목록 문서화).
-GitHub Actions로 PR마다 lint·typecheck·test 실행. 에러 알림(이메일 또는 텔레그램)을 붙여줘.
-배포 절차는 docs/deploy.md에 순서대로 적어줘.
+웹과 워커를 기존 AWS EC2(AI콘텐츠스튜디오와 같은 서버)에 Docker Compose로 올릴 수 있게 해줘.
+외부 접속은 cashpick.kr 전용 Cloudflare 터널로만 받고, DB는 Supabase 무료 Postgres를 써.
+이미지는 GitHub Actions에서 만들어 GHCR에 올리고, 서버는 받아서 켜기만 하게(서버 메모리 보호).
+GitHub Actions로 PR마다 lint·typecheck·test 실행. 오류 알림은 텔레그램으로.
+운영에서 mock 모드이면 쿠팡 작업이 돌지 않게 막아줘. 배포 절차는 docs/deploy.md에 순서대로 적어줘.
 ```
 
 **완료 기준:** 실제 도메인에서 사이트가 열리고, 서치 콘솔·서치어드바이저에 사이트맵 제출 완료. 여기까지가 MVP입니다.

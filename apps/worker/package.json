@@ -19,6 +19,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@repo/alerts": "workspace:*",
     "@repo/content": "workspace:*",
     "@repo/coupang": "workspace:*",
     "@repo/db": "workspace:*",

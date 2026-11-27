@@ -9,10 +9,26 @@ const rootEnv = path.resolve(process.cwd(), "../../.env.local");
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const nextConfig: NextConfig = {
+  // Docker image (apps/web/Dockerfile): self-contained server that keeps the monorepo layout.
+  output: "standalone",
+  outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+      { source: "/admin/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }] },
+    ];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   // Workspace packages export TypeScript source directly.
-  transpilePackages: ["@repo/content", "@repo/db", "@repo/jobs"],
+  transpilePackages: ["@repo/alerts", "@repo/content", "@repo/db", "@repo/jobs"],
   turbopack: {
     rules: {
       "*.css": {
