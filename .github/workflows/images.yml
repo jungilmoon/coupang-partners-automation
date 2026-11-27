@@ -1,6 +1,9 @@
 # Build the production images and push them to GitHub Container Registry (ghcr.io).
 # The server only pulls them (scripts/deploy.sh). Runs on main and on demand.
 #
+# The production EC2 is ARM (aarch64), so images are built for linux/arm64 (QEMU emulation:
+# slower than a native build, but the server never has to build anything).
+#
 # Repository variables (Settings → Secrets and variables → Actions → Variables), all public values:
 #   NEXT_PUBLIC_SITE_URL, NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
 #   NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION, NEXT_PUBLIC_NAVER_SITE_VERIFICATION (optional)
@@ -22,11 +25,12 @@ concurrency:
 env:
   # Throwaway build DB (empty, migrated) so Next.js can prerender. Never a real database.
   BUILD_DATABASE_URL: postgres://postgres:postgres@localhost:5432/build
+  PLATFORM: linux/arm64
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     services:
       postgres:
         image: postgres:17
@@ -48,24 +52,33 @@ jobs:
         run: pnpm db:migrate
         env:
           DATABASE_URL: ${{ env.BUILD_DATABASE_URL }}
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+        with:
+          # The web build reaches the build DB on the runner's localhost.
+          driver-opts: network=host
+          buildkitd-flags: --allow-insecure-entitlement network.host
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push web
+      - name: Build and push web (arm64)
         run: |
-          docker build -f apps/web/Dockerfile --network host \
+          docker buildx build -f apps/web/Dockerfile --platform "$PLATFORM" \
+            --network host --allow network.host \
             --build-arg DATABASE_URL="$BUILD_DATABASE_URL" \
             --build-arg NEXT_PUBLIC_SITE_URL="${{ vars.NEXT_PUBLIC_SITE_URL }}" \
             --build-arg NEXT_PUBLIC_SUPABASE_URL="${{ vars.NEXT_PUBLIC_SUPABASE_URL }}" \
             --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}" \
             --build-arg NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION="${{ vars.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }}" \
             --build-arg NEXT_PUBLIC_NAVER_SITE_VERIFICATION="${{ vars.NEXT_PUBLIC_NAVER_SITE_VERIFICATION }}" \
-            -t ghcr.io/jungilmoon/cashpick-web:latest -t ghcr.io/jungilmoon/cashpick-web:${{ github.sha }} .
-          docker push --all-tags ghcr.io/jungilmoon/cashpick-web
-      - name: Build and push worker
+            -t ghcr.io/jungilmoon/cashpick-web:latest -t ghcr.io/jungilmoon/cashpick-web:${{ github.sha }} \
+            --push .
+      - name: Build and push worker (arm64)
         run: |
-          docker build -f apps/worker/Dockerfile \
-            -t ghcr.io/jungilmoon/cashpick-worker:latest -t ghcr.io/jungilmoon/cashpick-worker:${{ github.sha }} .
-          docker push --all-tags ghcr.io/jungilmoon/cashpick-worker
+          docker buildx build -f apps/worker/Dockerfile --platform "$PLATFORM" \
+            -t ghcr.io/jungilmoon/cashpick-worker:latest -t ghcr.io/jungilmoon/cashpick-worker:${{ github.sha }} \
+            --push .
