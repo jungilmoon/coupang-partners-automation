@@ -51,6 +51,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 엔드포인트 경로(`/v2/providers/affiliate_open_api/apis/openapi/v1/...`)와 응답 형식(`src/schemas.ts`, fixture)은 공개 자료를 기준으로 만들었습니다. 최종 승인 뒤 실제 호출로 확인해야 합니다(`docs/plan.md` "최종 승인 전후").
 - 테스트에서는 `FakeClock`(sleep을 호출하면 시간이 바로 흐름), `MemoryUsageStore`, `MemoryCacheStore`를 씁니다.
 
+## 초안과 자동 점검 (`@repo/content`)
+- LLM 출력 스키마(`src/draft-schema.ts`)에는 가격 필드가 없습니다. 상품은 `productId`로만 가리키고, 가격과 기준일은 렌더링할 때 DB 값으로 넣습니다. 스키마에 숫자 필드를 추가하지 않습니다.
+- 가격 기준일은 고른 상품들의 `last_checked_at` 중 가장 오래된 날(KST)입니다. 한 번도 가격을 점검하지 않은 상품은 초안에 넣지 않습니다.
+- 자동 점검은 `runChecks()`(대가성 문구, 금지어, 숫자와 DB 값 일치, 유사도 0.5) 하나로 실행하고, 하나라도 실패하면 승인을 잠급니다. 숫자 점검은 금액이 DB 가격과 같은지, 다른 숫자가 입력(상품명, 주제, 메모)에 있는지 봅니다.
+- 테스트는 가짜 `LlmClient`를 씁니다. 실제 호출 확인은 `pnpm --filter @repo/content draft:demo`(로컬 DB 전용, 1회 호출)로 합니다.
+- 프롬프트 원문은 `src/prompts/*.md`이고, 시드가 이를 `prompts` 테이블 v1로 넣습니다. 새 버전은 `createPromptVersion()`으로 추가합니다.
+- `apps/web`은 `createAnthropicLlm`, `generateDraft`를 import할 수 없습니다(eslint). LLM 호출은 워커만 합니다.
+
 ## 환경변수
 - 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서, db 스크립트는 `packages/db/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
 - `docker-compose.yml`에는 `name:`이 꼭 있어야 합니다. 폴더 이름이 한글이라 Compose가 프로젝트 이름을 만들지 못하기 때문입니다.
