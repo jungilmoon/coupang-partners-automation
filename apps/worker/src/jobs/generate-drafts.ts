@@ -39,8 +39,9 @@ export async function runGenerateDrafts(
       if (!view) throw new Error(`Post ${target.id} not found`);
       const prompt = await getActivePrompt(db, target.type);
       let draft: GuideDraft;
+      let slugSuggestion: string | null;
       try {
-        ({ draft } = await generateDraft({ llm, prompt, input: view.input }));
+        ({ draft, slugSuggestion } = await generateDraft({ llm, prompt, input: view.input }));
       } finally {
         // Every LLM call is logged (also failed ones) for the monthly budget.
         await db.insert(schema.apiUsage).values({ provider: "anthropic", endpoint: "messages", calledAt: now, status: "sent" });
@@ -58,6 +59,8 @@ export async function runGenerateDrafts(
             .where(and(eq(schema.postProducts.postId, target.id), eq(schema.postProducts.productId, p.productId)));
         }
       });
+      // Replace only the automatic draft- address; a slug a person chose is kept.
+      if (slugSuggestion && view.post.slug.startsWith("draft-")) await applySlug(deps, target.id, slugSuggestion);
       await refreshBasisDates(db, [target.id]);
       generated++;
     } catch (e) {
@@ -66,4 +69,15 @@ export async function runGenerateDrafts(
     }
   }
   return { generated, failed };
+}
+
+/** Sets the first free slug among base, base-2, base-3, … */
+async function applySlug({ db }: JobDeps, postId: number, base: string): Promise<void> {
+  for (let n = 1; n <= 50; n++) {
+    const slug = n === 1 ? base : `${base}-${n}`;
+    const [taken] = await db.select({ id: schema.posts.id }).from(schema.posts).where(eq(schema.posts.slug, slug));
+    if (taken && taken.id !== postId) continue;
+    await db.update(schema.posts).set({ slug }).where(eq(schema.posts.id, postId));
+    return;
+  }
 }

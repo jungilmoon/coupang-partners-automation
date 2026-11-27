@@ -71,7 +71,11 @@
 - `pnpm test`, `typecheck`, `lint`, `pnpm --filter web build` 통과
 
 ### 남은 일 / 메모
-- 시연 글의 slug가 자동으로 붙은 `draft-…-t4`로 발행됨. 승인 전에 영문 slug를 정하게 하려면 `draft-`로 시작하는 slug의 승인을 막는 규칙을 검토할 것
+- 시연 글의 slug가 자동으로 붙은 `draft-…-t4`로 발행됨 → 사용자와 정한 B안으로 보완함
+  - 초안 생성 때 Claude가 영문 slug를 제안함(`LlmDraftSchema.slug`, 본문에는 저장하지 않음)
+  - 워커는 자동 slug일 때만 제안으로 바꾸고, 겹치면 `-2`를 붙임
+  - `approveDraft`는 `draft-` slug를 거부함. 편집기에도 안내를 표시함
+  - mock LLM(`LLM_MOCK=true`)은 slug를 제안하지 않으므로 검수자가 직접 입력함
 - mock 검색은 어떤 키워드든 같은 상품(텐트 등)을 돌려줌. 그래서 "제습기" 글에 텐트가 묶였고, Claude가 본문에 그 불일치를 그대로 적음. 실제 API에서는 키워드에 맞는 상품이 나옴
 - mock 상품 이미지 URL(`.invalid`)은 브라우저에서 로드 실패함(mock 전용)
 - 없는 글 주소는 여전히 HTTP 200 + noindex(`instant = false`로도 바뀌지 않음)

@@ -211,8 +211,8 @@ export async function approveDraft(
   if (!APPROVABLE.includes(view.post.status)) {
     throw new ReviewError("초안 또는 검수 대기 상태의 글만 승인할 수 있습니다.");
   }
-  if (!isValidSlug(view.post.slug)) {
-    throw new ReviewError("주소(slug)를 영문으로 정한 뒤 승인하세요.");
+  if (!isValidSlug(view.post.slug) || view.post.slug.startsWith("draft-")) {
+    throw new ReviewError("주소(slug)를 영문으로 정한 뒤 승인하세요. draft-로 시작하는 자동 주소로는 발행하지 않습니다.");
   }
   if (!view.canApprove) {
     const failed = view.draft

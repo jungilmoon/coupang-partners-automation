@@ -79,7 +79,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 가격은 기준일이 있을 때만 보여 줍니다. 가격을 점검하지 않은 상품과 기준일 없는 글은 독자 화면에 나오지 않습니다.
 - 상품으로 가는 링크는 반드시 `ProductLink`(`/go/...`, `rel="sponsored nofollow"`, 새 창, 일반 `<a>`)를 씁니다. 가격은 항상 기준일과 함께 보여 줍니다.
 - `/go/[linkId]`는 쿠팡 도메인만 허용하고, 클릭(링크, 발행 글, referrer origin+path)만 기록한 뒤 302로 보냅니다. 봇과 HEAD 요청은 기록하지 않습니다.
-- slug는 `isValidSlug`(영문 소문자, 숫자, 하이픈, 3~80자)를 따릅니다. 규칙에 맞지 않으면 저장과 승인이 거부됩니다.
+- slug는 `isValidSlug`(영문 소문자, 숫자, 하이픈, 3~80자)를 따릅니다. 규칙에 맞지 않으면 저장과 승인이 거부됩니다. `draft-`로 시작하는 자동 주소로는 승인할 수 없습니다. 초안을 만들 때 LLM이 제안한 영문 slug가 자동 주소를 대신합니다.
 
 ## 워커 (`apps/worker`, `@repo/jobs`)
 - 작업 이름, cron(Asia/Seoul), 입력값 스키마, 큐 배정은 `@repo/jobs` 한 곳에서 관리합니다. web은 `enqueueJob`으로 큐에 넣기만 하고, 쿠팡과 LLM 호출은 워커만 합니다.

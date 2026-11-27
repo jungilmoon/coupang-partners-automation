@@ -28,7 +28,7 @@ describe("ACCEPTANCE: full cycle in mock mode", () => {
     expect(post?.status).toBe("products_collected");
 
     // 09:00 draft
-    const generated = await runGenerateDrafts(makeDeps(db, { llm: fakeLlm() }));
+    const generated = await runGenerateDrafts(makeDeps(db, { llm: fakeLlm({ slug: "full-cycle-buying-guide" }) }));
     expect(generated).toEqual({ generated: 1, failed: 0 });
     const drafted = await postById(db, post!.id);
     expect(drafted.status).toBe("in_review");

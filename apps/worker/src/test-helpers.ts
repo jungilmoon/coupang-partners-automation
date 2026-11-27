@@ -51,7 +51,7 @@ interface FakeLlm extends LlmClient {
  * covering every product. The prose has no digits, no forbidden words, and is worded unlike
  * the seed posts, so it passes every automatic check.
  */
-export function fakeLlm(opts: { model?: string; failWhen?: (user: string) => boolean } = {}): FakeLlm {
+export function fakeLlm(opts: { model?: string; failWhen?: (user: string) => boolean; slug?: string } = {}): FakeLlm {
   const calls: string[] = [];
   return {
     model: opts.model ?? "fake-llm",
@@ -81,6 +81,7 @@ export function fakeLlm(opts: { model?: string; failWhen?: (user: string) => boo
           rows: facts.products.map((p) => ({ productId: p.productId, cells: ["쉬운 편"] })),
         },
         faq: [{ q: "언제 장만하면 좋을까요?", a: "필요한 때보다 조금 일찍 살펴보고 판매 페이지 안내를 꼭 확인하세요." }],
+        ...(opts.slug !== undefined ? { slug: opts.slug } : {}),
       };
     },
   };

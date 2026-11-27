@@ -3,7 +3,7 @@ export { DISCLOSURE_TEXT, hasDisclosure } from "./disclosure";
 export { GuideDraftSchema, type GuideDraft } from "./draft-schema";
 export type { DraftInput, DraftProductInput } from "./types";
 export { DEFAULT_MODEL, LlmOutputError, LlmRefusalError, createAnthropicLlm, type LlmClient } from "./llm";
-export { DraftValidationError, FIXED_PROMPT_RULES, buildUserMessage, generateDraft, validateDraft } from "./generate-draft";
+export { DraftValidationError, FIXED_PROMPT_RULES, LlmDraftSchema, buildUserMessage, generateDraft, validateDraft } from "./generate-draft";
 export { priceLabel, renderDraftText } from "./render";
 export { collectText, formatWon, similarity } from "./text";
 export * from "./checks";

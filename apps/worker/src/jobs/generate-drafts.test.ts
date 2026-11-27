@@ -104,6 +104,34 @@ describe("runGenerateDrafts", () => {
     });
   });
 
+  describe("slug suggestion", () => {
+    it("replaces an automatic draft- slug with the LLM's English suggestion", async () => {
+      const id = await insertCollectedPost(db, { slug: "draft-20261127000000000-t4", title: "제습기 고르는 법", topicId: DEHUMIDIFIER_TOPIC, categorySlug: "living" });
+      await runGenerateDrafts(makeDeps(db, { llm: fakeLlm({ slug: "dehumidifier-buying-guide" }) }));
+      expect((await postById(db, id)).slug).toBe("dehumidifier-buying-guide");
+    });
+
+    it("adds -2 when the suggested slug is already taken", async () => {
+      const a = await insertCollectedPost(db, { slug: "draft-20261127000000001-t4", title: "제습기 고르는 법", categorySlug: "living" });
+      const b = await insertCollectedPost(db, { slug: "draft-20261127000000002-t5", title: "제습기 고르는 법", categorySlug: "living" });
+      await runGenerateDrafts(makeDeps(db, { llm: fakeLlm({ slug: "dehumidifier-buying-guide" }) }));
+      const slugs = [(await postById(db, a)).slug, (await postById(db, b)).slug].sort();
+      expect(slugs).toEqual(["dehumidifier-buying-guide", "dehumidifier-buying-guide-2"]);
+    });
+
+    it("keeps a slug a person already chose (not draft-)", async () => {
+      const id = await insertCollectedPost(db, { slug: "my-dehumidifier-picks", title: "제습기 고르는 법", categorySlug: "living" });
+      await runGenerateDrafts(makeDeps(db, { llm: fakeLlm({ slug: "dehumidifier-buying-guide" }) }));
+      expect((await postById(db, id)).slug).toBe("my-dehumidifier-picks");
+    });
+
+    it("keeps the draft- slug when the LLM gives no usable suggestion (approval then asks for one)", async () => {
+      const id = await insertCollectedPost(db, { slug: "draft-20261127000000003-t4", title: "제습기 고르는 법", categorySlug: "living" });
+      await runGenerateDrafts(makeDeps(db, { llm: fakeLlm({ slug: "제습기" }) }));
+      expect((await postById(db, id)).slug).toBe("draft-20261127000000003-t4");
+    });
+  });
+
   it("does not touch draft or in_review posts by default", async () => {
     const draftBefore = await postBySlug(db, "wireless-earbuds-guide");
     const reviewBefore = await postBySlug(db, "winter-camping-guide");

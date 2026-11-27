@@ -44,12 +44,13 @@ try {
   const llm = createAnthropicLlm({ model: process.env.ANTHROPIC_MODEL || undefined });
   console.log(`[draft:demo] topic="${topic.title}" products=${input.products.length} model=${llm.model} prompt=v${prompt.version}`);
 
-  const { draft, model, promptVersion } = await generateDraft({ llm, prompt, input });
+  const { draft, model, promptVersion, slugSuggestion } = await generateDraft({ llm, prompt, input });
+  console.log(`[draft:demo] slug suggestion: ${slugSuggestion ?? "(none)"}`);
   const existingPosts = await loadExistingPostTexts(db);
   const results = runChecks({ draft, input, existingPosts });
   print("생성된 초안", results);
 
-  const slug = defaultDraftSlug(new Date());
+  const slug = slugSuggestion ? `${slugSuggestion}-${Date.now().toString(36)}` : defaultDraftSlug(new Date());
   const { postId } = await saveDraft(db, { draft, input, model, promptVersion, slug });
   console.log(`\n제목: ${draft.title}\n저장: posts.id=${postId} slug=${slug} status=draft`);
 
