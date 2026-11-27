@@ -2,6 +2,72 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 6단계. 독자 사이트 — 완료 (2026-11-27, 브랜치 `step-06-site`)
+
+### 한 일
+- 사이트 이름은 **캐시픽(CashPick)**. 운영자 문정일과 연락 이메일을 소개·개인정보처리방침·문의 페이지에 표시함(사용자가 제공)
+- `apps/web/src/app/(site)/`
+  - 홈, `/guide`와 `/guide/[slug]`, `/review`와 `/review/[slug]`, `/c/[category]`
+  - `/deals`와 `/deals/[date]`: 준비 중 화면. 데이터는 7단계에서 들어옴
+  - `/search`: DB 검색, noindex
+  - `/about`, `/disclosure`, `/privacy`, `/contact`
+  - 헤더(카테고리 드롭다운)와 푸터(대가성 문구 한 줄)
+- 글 템플릿 `GuideArticle`
+  - 제목 바로 아래 `DISCLOSURE_TEXT` 고정
+  - 비교표와 상품 카드의 가격 옆에 "(기준일 기준, 변동될 수 있음)"
+  - 상품 링크는 `ProductLink`(`/go/{linkId}?p={postId}`, `rel="sponsored nofollow"`, `target="_blank"`, Next `Link` 대신 일반 `<a>`)
+  - 품절 상품은 링크 없이 "품절"로 표시
+- `/go/[linkId]`(Route Handler)
+  - 링크 조회 → 쿠팡 도메인 허용 목록 확인(mock 모드에서는 `mock-deeplink.invalid`만) → 클릭 기록 → 302
+  - 봇과 HEAD 요청은 기록하지 않음
+  - `X-Robots-Tag: noindex`, `Cache-Control: no-store`, robots.txt에서 차단
+- `sitemap.xml`(발행 글과 카테고리), `robots.txt`, `rss.xml`, 메타태그(canonical, Open Graph), JSON-LD(ItemList+Product Offer KRW, FAQPage)
+- 캐시: 공개 데이터는 `"use cache"` + `cacheTag("public-site")`로 캐시하고, 어드민의 저장·승인·상태 변경 액션이 `updateTag`로 바로 갱신함
+- `@repo/content`
+  - `public-site.ts`: 발행 글만 조회. 가격·이름·재고는 products 테이블에서 읽음
+  - `outlink.ts`: 허용 도메인, referrer 정리(origin+path), 봇 판별, 클릭 기록
+  - `seo.ts`: JSON-LD, RSS
+  - `slug.ts`
+- slug 규칙: 영문 소문자, 숫자, 하이픈, 3~80자
+  - `saveDraft`는 규칙에 맞지 않으면 거부하고, `updateDraft`로 바꿀 수 있음(중복 거부)
+  - `approveDraft`는 규칙에 맞지 않는 slug를 거부함. 초안 편집기에 slug 입력칸 추가
+  - `draft:demo`는 `draft-<시각>` slug를 씀
+- 새 환경변수 `NEXT_PUBLIC_SITE_URL`(기본 http://localhost:3000)
+- 테스트: content 381, web 22, db 51, coupang 45. `test-writer`가 쓴 테스트가 먼저 실패하는 것을 확인한 뒤 구현함
+
+### 정책 검토 지적과 수정
+- 지적 1: 카테고리와 검색 페이지에서 가격을 한 번도 점검하지 않은 상품(`last_checked_at` NULL)은 기준일 없이 가격만 보임
+  - 수정: 그런 상품은 목록에서 뺌. 기준일이 없는 발행 글도 독자 화면에 보이지 않게 함(`getPublishedPost`가 null 반환)
+- 지적 2: 카테고리와 검색 페이지는 상품 링크가 있는데 대가성 문구가 푸터에만 있음
+  - 수정: 공통 `Disclosure` 컴포넌트를 만들어 h1 바로 아래에 넣음(글 템플릿도 같은 컴포넌트 사용)
+- 위 두 가지는 실패하는 테스트를 먼저 추가한 뒤 고침
+- 7단계 확인 사항으로 넘긴 것
+  - 03:00 가격 점검이 `products.price`를 바꿀 때 글의 `price_basis_date`를 같이 갱신할지, 글을 `needs_update`로 내릴지 정할 것
+  - 워커가 바꾼 상태가 공개 캐시에 반영되게 할 것
+
+### 완료 기준 확인
+- 운영 빌드(`next build && next start`)에서 `/guide/air-fryer-guide`를 Playwright로 확인
+  - 모바일(390px): 비교표는 가로 스크롤. PC(1280px)에서도 제대로 보임
+  - 스크린샷 `.playwright-mcp/step06-guide-*.png`
+- Lighthouse 12 SEO 점수
+  - 가이드 페이지: 모바일 100, PC 100
+  - 홈(모바일): 100
+  - 접근성과 권장사항도 모두 100
+- `/go`
+  - 페이지만 열면 기록 0건. 클릭하면 302와 함께 1건이 기록됨(post_id 1, referrer는 쿼리와 # 부분이 빠진 값)
+  - 봇과 HEAD 요청은 기록되지 않음. 없는 링크는 404
+- `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm --filter web build` 통과
+
+### 남은 일 / 메모
+- 발행되지 않은 글이나 없는 주소는 "찾을 수 없음" 화면과 `noindex`로 응답하지만 HTTP 상태는 200임(Partial Prerender가 먼저 화면 틀을 보내기 때문)
+  - 검색엔진에는 noindex로 빠짐. 진짜 404 상태가 필요하면 Next 16의 방법을 따로 찾아볼 것
+- 7단계
+  - 워커가 예약 글을 발행할 때 공개 캐시를 갱신해야 함. 워커는 `updateTag`를 쓸 수 없으므로 web에 보호된 revalidate 엔드포인트가 필요하거나 캐시 수명을 짧게 해야 함
+  - `/deals` 골드박스 데이터 연결
+- 상품 이미지는 쿠팡 API가 준 `image_url`만 씀(시드는 모두 null). 실제 이미지를 쓸 때 `next.config`의 이미지 도메인 설정과 쿠팡 정책을 확인할 것
+- 도메인이 정해지면 `NEXT_PUBLIC_SITE_URL`을 바꾸고 구글·네이버 서치어드바이저에 sitemap을 제출할 것
+- 다음은 7단계(워커와 스케줄러)
+
 ## 5단계. 어드민 — 완료 (2026-11-27, 브랜치 `step-05-admin`)
 
 ### 한 일

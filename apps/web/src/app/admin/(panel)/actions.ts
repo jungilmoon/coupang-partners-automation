@@ -15,9 +15,10 @@ import {
   type CheckResult,
 } from "@repo/content";
 import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, updateSettings, type PostStatus } from "@repo/db";
-import { refresh } from "next/cache";
+import { refresh, updateTag } from "next/cache";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { PUBLIC_TAG } from "@/lib/public-data";
 
 export type ActionResult = { ok?: boolean; error?: string; checks?: CheckResult[]; message?: string };
 
@@ -62,8 +63,10 @@ export async function saveDraftAction(postId: number, _prev: ActionResult, formD
     return { error: "본문 데이터를 읽지 못했습니다." };
   }
   const notes = String(formData.get("editorNotes") ?? "").trim();
+  const slug = String(formData.get("slug") ?? "").trim();
   try {
-    const view = await updateDraft(getDb(), postId, { draft, editorNotes: notes || null });
+    const view = await updateDraft(getDb(), postId, { draft, editorNotes: notes || null, ...(slug ? { slug } : {}) });
+    updateTag(PUBLIC_TAG);
     refresh();
     return { ok: true, checks: view.checks, message: "저장했습니다. 자동 점검을 다시 실행했습니다." };
   } catch (e) {
@@ -78,6 +81,7 @@ export async function approveDraftAction(postId: number): Promise<ActionResult> 
   try {
     // Checks are recomputed on the server; a client-side unlock cannot bypass them.
     const { scheduledAt } = await approveDraft(getDb(), postId, { reviewer: admin.email });
+    updateTag(PUBLIC_TAG);
     refresh();
     return { ok: true, message: `승인했습니다. ${formatKst(scheduledAt)}에 발행 예약됐습니다.` };
   } catch (e) {
@@ -92,6 +96,8 @@ export async function changePostStatusAction(postId: number, to: string): Promis
   if (!(POST_STATUSES as readonly string[]).includes(to)) return { error: "알 수 없는 상태입니다." };
   try {
     await changePostStatus(getDb(), postId, to as PostStatus);
+    // Unpublishing must take the post off the reader site right away.
+    updateTag(PUBLIC_TAG);
     refresh();
     return { ok: true };
   } catch (e) {

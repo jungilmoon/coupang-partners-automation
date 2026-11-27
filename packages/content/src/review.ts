@@ -1,12 +1,13 @@
 // Review workflow for the admin (step 5): load a draft with its checks, edit it, approve it into a
 // publish slot, and move posts between statuses. Checks always run on the server from DB values.
 import { schema, type PostStatus } from "@repo/db";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { allChecksPassed, runChecks, type CheckResult } from "./checks";
 import { loadExistingPostTexts, type ContentDb } from "./db";
 import type { GuideDraft } from "./draft-schema";
 import { DraftValidationError, validateDraft } from "./generate-draft";
 import { getSettings } from "@repo/db";
+import { isValidSlug } from "./slug";
 import type { DraftInput } from "./types";
 
 export class ReviewError extends Error {
@@ -148,12 +149,20 @@ export async function loadDraftForReview(
 export async function updateDraft(
   db: ContentDb,
   postId: number,
-  { draft, editorNotes }: { draft: unknown; editorNotes?: string | null },
+  { draft, editorNotes, slug }: { draft: unknown; editorNotes?: string | null; slug?: string },
   opts: { now?: Date } = {},
 ): Promise<ReviewView> {
   const post = await loadPost(db, postId);
   if (!post) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
   if (!EDITABLE.includes(post.status)) throw new ReviewError("예약되었거나 발행된 글은 편집할 수 없습니다. 먼저 검수로 되돌리세요.");
+  if (slug !== undefined && slug !== post.slug) {
+    if (!isValidSlug(slug)) throw new ReviewError("주소(slug)는 영문 소문자, 숫자, 하이픈만 쓸 수 있습니다(3~80자).");
+    const [taken] = await db
+      .select({ id: schema.posts.id })
+      .from(schema.posts)
+      .where(and(eq(schema.posts.slug, slug), ne(schema.posts.id, postId)));
+    if (taken) throw new ReviewError(`주소 "${slug}"는 다른 글이 이미 쓰고 있습니다.`);
+  }
   const input = await buildInput(db, post);
   const valid = validateDraft(draft, input); // throws DraftValidationError; nothing written
   await db
@@ -162,6 +171,7 @@ export async function updateDraft(
       bodyJson: valid,
       title: valid.title,
       ...(editorNotes !== undefined ? { editorNotes } : {}),
+      ...(slug !== undefined ? { slug } : {}),
     })
     .where(eq(schema.posts.id, postId));
   return (await loadDraftForReview(db, postId, opts))!;
@@ -211,6 +221,9 @@ export async function approveDraft(
   if (!view) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
   if (!APPROVABLE.includes(view.post.status)) {
     throw new ReviewError("초안 또는 검수 대기 상태의 글만 승인할 수 있습니다.");
+  }
+  if (!isValidSlug(view.post.slug)) {
+    throw new ReviewError("주소(slug)를 영문으로 정한 뒤 승인하세요.");
   }
   if (!view.canApprove) {
     const failed = view.draft

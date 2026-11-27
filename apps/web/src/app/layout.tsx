@@ -1,9 +1,19 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { SITE_DESCRIPTION, SITE_NAME, siteUrl } from "@/lib/site";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "구매 가이드",
-  description: "고르는 기준과 비교표로 정리한 구매 가이드",
+  metadataBase: new URL(siteUrl()),
+  title: { default: `${SITE_NAME} - ${SITE_DESCRIPTION}`, template: `%s | ${SITE_NAME}` },
+  description: SITE_DESCRIPTION,
+  applicationName: SITE_NAME,
+  openGraph: { siteName: SITE_NAME, locale: "ko_KR", type: "website" },
+  alternates: { types: { "application/rss+xml": "/rss.xml" } },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
