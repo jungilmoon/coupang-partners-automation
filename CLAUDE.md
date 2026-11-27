@@ -142,5 +142,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 작업 방식
 - 한 단계는 한 브랜치(예: `step-05-admin`)로 진행합니다. 단계를 마치면 `docs/progress.md`에 한 일과 남은 일을 기록합니다.
 - 테스트를 먼저 쓰고, 끝나면 `pnpm test && pnpm typecheck`를 통과시킵니다.
-- UI는 한국어로, 코드와 커밋 메시지는 영어로 씁니다.
+- **사용자와의 대화(답변, 진행 상황, 결과 보고, 계획, 질문)는 항상 한국어로 씁니다.** 작업이 길어져도 영어로 바꾸지 않고, 영어로 나온 명령 결과는 한국어로 풀어서 전합니다.
+- UI는 한국어로, 코드와 커밋 메시지·PR 본문은 영어로 씁니다.
 - 기획을 바꿀 때는 `docs/plan.md`를 먼저 고친 뒤 코드를 고칩니다.
