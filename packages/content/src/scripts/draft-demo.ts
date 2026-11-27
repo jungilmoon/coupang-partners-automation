@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { allChecksPassed, runChecks, type CheckResult } from "../checks";
 import { getActivePrompt, loadDraftInput, loadExistingPostTexts, saveDraft } from "../db";
 import { generateDraft } from "../generate-draft";
+import { defaultDraftSlug } from "../slug";
 import { createAnthropicLlm } from "../llm";
 import { formatWon } from "../text";
 
@@ -48,7 +49,7 @@ try {
   const results = runChecks({ draft, input, existingPosts });
   print("생성된 초안", results);
 
-  const slug = `${topic.keyword.replace(/\s+/g, "-")}-draft-${Date.now()}`;
+  const slug = defaultDraftSlug(new Date());
   const { postId } = await saveDraft(db, { draft, input, model, promptVersion, slug });
   console.log(`\n제목: ${draft.title}\n저장: posts.id=${postId} slug=${slug} status=draft`);
 

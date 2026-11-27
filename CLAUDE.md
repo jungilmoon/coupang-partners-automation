@@ -72,6 +72,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `cacheComponents` 때문에 세션이나 DB를 읽는 부분은 `<Suspense>` 안에 둡니다. 패널 레이아웃이 children을 감쌉니다.
 - `src/lib/db.ts`(`getDb()`)는 서버 전용입니다. 클라이언트 컴포넌트에서는 `@repo/content`와 `@repo/db`를 `import type`으로만 씁니다.
 
+## 독자 사이트 (`apps/web/src/app/(site)`)
+- 사이트 이름은 캐시픽(CashPick)입니다. 이름, 메뉴, 운영자 연락처는 `src/lib/site.ts` 한 곳에서 관리합니다.
+- 공개 데이터는 `src/lib/public-data.ts`의 캐시 함수(`"use cache"` + `cacheTag(PUBLIC_TAG)`)로만 읽습니다. 글 상태나 본문을 바꾸는 어드민 액션은 `updateTag(PUBLIC_TAG)`를 호출합니다.
+- 글 본문은 `GuideArticle` 템플릿 하나로 그립니다. 상품 링크가 있는 모든 페이지(글, 카테고리, 검색)는 h1 바로 아래에 `Disclosure` 컴포넌트를 둡니다.
+- 가격은 기준일이 있을 때만 보여 줍니다. 가격을 점검하지 않은 상품과 기준일 없는 글은 독자 화면에 나오지 않습니다.
+- 상품으로 가는 링크는 반드시 `ProductLink`(`/go/...`, `rel="sponsored nofollow"`, 새 창, 일반 `<a>`)를 씁니다. 가격은 항상 기준일과 함께 보여 줍니다.
+- `/go/[linkId]`는 쿠팡 도메인만 허용하고, 클릭(링크, 발행 글, referrer origin+path)만 기록한 뒤 302로 보냅니다. 봇과 HEAD 요청은 기록하지 않습니다.
+- slug는 `isValidSlug`(영문 소문자, 숫자, 하이픈, 3~80자)를 따릅니다. 규칙에 맞지 않으면 저장과 승인이 거부됩니다.
+
 ## 환경변수
 - 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서, db 스크립트는 `packages/db/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
 - web의 `next.config.ts`는 `process.loadEnvFile`로 루트 파일을 읽습니다. `@next/env`의 `loadEnvConfig`는 캐시 때문에 두 번째 호출이 아무것도 하지 않고, `forceReload`를 켜면 Turbopack이 죽습니다. 환경변수를 바꾸면 dev 서버를 다시 켭니다.

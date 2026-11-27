@@ -3,6 +3,7 @@ import { schema } from "@repo/db";
 import { and, asc, desc, eq, inArray, isNotNull, max, ne } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { GuideDraft } from "./draft-schema";
+import { isValidSlug } from "./slug";
 import { collectText } from "./text";
 import type { DraftInput } from "./types";
 
@@ -116,6 +117,7 @@ export async function saveDraft(
   args: { draft: GuideDraft; input: DraftInput; model: string; promptVersion: number; slug: string },
 ): Promise<{ postId: number }> {
   const { draft, input } = args;
+  if (!isValidSlug(args.slug)) throw new Error(`Invalid slug "${args.slug}": use a-z, 0-9 and single hyphens`);
   const byId = new Map(input.products.map((p) => [p.productId, p]));
   return db.transaction(async (tx) => {
     const [post] = await tx

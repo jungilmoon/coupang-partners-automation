@@ -42,6 +42,7 @@ export function DraftEditor(props: {
   initialDraft: GuideDraft | null;
   draftError: string | null;
   initialNotes: string;
+  initialSlug: string;
   products: ProductInfo[];
   checks: CheckResult[];
   canApprove: boolean;
@@ -50,6 +51,7 @@ export function DraftEditor(props: {
   const { postId, disclosure, products, editable } = props;
   const [draft, setDraft] = useState<GuideDraft | null>(props.initialDraft);
   const [notes, setNotes] = useState(props.initialNotes);
+  const [slug, setSlug] = useState(props.initialSlug);
   const [dirty, setDirty] = useState(false);
   const [saveState, saveAction, saving] = useActionState<ActionResult, FormData>(
     async (prev, formData) => {
@@ -87,6 +89,19 @@ export function DraftEditor(props: {
         <fieldset disabled={!editable} className="flex flex-col gap-5">
           <Field label="제목">
             <input className="input" value={draft.title} onChange={(e) => update({ ...draft, title: e.target.value })} />
+          </Field>
+
+          <Field label="주소(slug): 영문 소문자, 숫자, 하이픈만. 승인 전에 정합니다">
+            <input
+              name="slug"
+              className="input font-mono"
+              value={slug}
+              pattern="[a-z0-9]+(-[a-z0-9]+)*"
+              onChange={(e) => {
+                setSlug(e.target.value);
+                setDirty(true);
+              }}
+            />
           </Field>
 
           {/* Fixed by the template. Not an input: it cannot be edited or removed. */}
