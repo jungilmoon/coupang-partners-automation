@@ -7,8 +7,10 @@ LABEL app=cashpick org.opencontainers.image.source=https://github.com/jungilmoon
 RUN corepack enable
 WORKDIR /repo
 COPY . .
-# Only the worker and its workspace packages (no web/Next.js). Dev deps included: tsx runs the TS.
-RUN pnpm install --frozen-lockfile --filter "worker..." --filter "@repo/db..." --filter "@repo/alerts..." \
+# Only the worker and its workspace packages (no web/Next.js), runtime deps only (tsx is one):
+# the production server has little disk space.
+RUN pnpm install --frozen-lockfile --prod --filter "worker..." --filter "@repo/db..." --filter "@repo/alerts..." \
+ && rm -rf /root/.local/share/pnpm/store /root/.cache \
  && printf '#!/bin/sh\ncd /repo/packages/db && exec ./node_modules/.bin/tsx src/scripts/migrate.ts\n' > /usr/local/bin/db-migrate \
  && printf '#!/bin/sh\ncd /repo/packages/db && exec ./node_modules/.bin/tsx src/scripts/add-admin.ts "$@"\n' > /usr/local/bin/admin-add \
  && printf '#!/bin/sh\ncd /repo/packages/alerts && exec ./node_modules/.bin/tsx src/scripts/telegram-check.ts "$@"\n' > /usr/local/bin/telegram-check \
