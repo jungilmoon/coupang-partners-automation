@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildUserMessage, DraftValidationError, generateDraft } from "./generate-draft";
+import { buildUserMessage, DraftValidationError, FIXED_PROMPT_RULES, generateDraft } from "./generate-draft";
 import type { LlmClient } from "./llm";
 import { makeDraft, makeInput } from "./test-fixtures";
 
@@ -49,7 +49,12 @@ describe("generateDraft", () => {
     await generateDraft({ llm, prompt, input });
     expect(complete).toHaveBeenCalledTimes(1);
     const req = (complete.mock.calls[0] as unknown as [{ system: string; user: string; schema: { safeParse: (v: unknown) => { success: boolean } } }])[0];
-    expect(req.system).toBe(prompt.body);
+    // The editable prompt comes first; fixed DB-only rules are always appended so an edited
+    // prompt version cannot drop them.
+    expect(req.system.startsWith(prompt.body)).toBe(true);
+    expect(req.system).toContain(FIXED_PROMPT_RULES);
+    expect(FIXED_PROMPT_RULES).toContain("가격");
+    expect(FIXED_PROMPT_RULES).toContain("입력에 없는 숫자");
     expect(req.user).toBe(buildUserMessage(input));
     // The structured-output schema it asks for must accept a valid guide draft.
     expect(req.schema.safeParse(makeDraft()).success).toBe(true);

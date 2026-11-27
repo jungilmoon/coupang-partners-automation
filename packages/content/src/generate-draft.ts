@@ -12,6 +12,18 @@ export class DraftValidationError extends Error {
   }
 }
 
+/**
+ * Always appended to the (editable) prompt body, so a new prompt version saved in the admin can
+ * never drop the DB-only rules.
+ */
+export const FIXED_PROMPT_RULES = [
+  "## 고정 규칙 (프롬프트 버전과 관계없이 항상 적용)",
+  "- 가격과 가격 기준일은 본문에 쓰지 않습니다. 화면이 DB 값으로 따로 표시합니다.",
+  "- 입력에 없는 숫자(용량, 크기, 시간, 평점, 리뷰 수, 할인율 등)와 스펙을 만들지 않습니다.",
+  "- 대가성 문구는 템플릿이 넣으므로 직접 쓰지 않습니다.",
+  "- productId는 입력 값만 쓰고, 입력의 모든 상품을 한 번씩 다룹니다.",
+].join("\n");
+
 /** The user turn: DB facts as JSON. The prompt body (system) tells the model to use only these. */
 export function buildUserMessage(input: DraftInput): string {
   const facts = {
@@ -44,7 +56,7 @@ export async function generateDraft({
   input: DraftInput;
 }): Promise<{ draft: GuideDraft; model: string; promptVersion: number }> {
   const raw = await llm.complete({
-    system: prompt.body,
+    system: `${prompt.body.trimEnd()}\n\n${FIXED_PROMPT_RULES}`,
     user: buildUserMessage(input),
     schema: GuideDraftSchema,
   });

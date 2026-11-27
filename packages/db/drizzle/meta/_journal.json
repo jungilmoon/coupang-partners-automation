@@ -15,6 +15,13 @@
       "when": 1795632687581,
       "tag": "0001_shallow_talisman",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795771382258,
+      "tag": "0002_old_chamber",
+      "breakpoints": true
     }
   ]
 }

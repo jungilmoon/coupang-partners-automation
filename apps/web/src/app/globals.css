@@ -23,3 +23,28 @@ body {
   font-family:
     "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, -apple-system, sans-serif;
 }
+
+/* Admin form primitives (step 5). */
+@layer components {
+  .input {
+    @apply rounded border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100;
+  }
+  .btn-primary {
+    @apply rounded bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 disabled:cursor-not-allowed disabled:bg-neutral-400 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300 dark:disabled:bg-neutral-600;
+  }
+  .btn {
+    @apply rounded border border-neutral-300 px-3 py-1.5 text-sm hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800;
+  }
+  .badge {
+    @apply inline-flex items-center rounded px-2 py-0.5 text-xs font-medium;
+  }
+  .table-admin {
+    @apply w-full border-collapse text-sm;
+  }
+  .table-admin th {
+    @apply border-b border-neutral-200 px-2 py-2 text-left font-medium text-neutral-500 dark:border-neutral-800;
+  }
+  .table-admin td {
+    @apply border-b border-neutral-100 px-2 py-2 align-top dark:border-neutral-900;
+  }
+}

@@ -1,0 +1,268 @@
+"use client";
+
+import type { CheckResult, GuideDraft } from "@repo/content";
+import { useActionState, useState, useTransition } from "react";
+import { approveDraftAction, saveDraftAction, type ActionResult } from "../../actions";
+
+type ProductInfo = { productId: number; name: string; priceLabel: string; isAvailable: boolean };
+
+const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="font-medium">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Checklist({ checks }: { checks: CheckResult[] }) {
+  return (
+    <ul className="flex flex-col gap-2 text-sm">
+      {checks.map((c) => (
+        <li key={c.id} className={`rounded border p-2 ${c.passed ? "border-green-300" : "border-red-300 bg-red-50 dark:bg-red-950"}`}>
+          <p className="font-medium">
+            {c.passed ? "✔" : "✘"} {c.label}
+          </p>
+          {c.issues.map((i) => (
+            <p key={i} className="text-xs text-red-700 dark:text-red-300">
+              {i}
+            </p>
+          ))}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function DraftEditor(props: {
+  postId: number;
+  disclosure: string;
+  initialDraft: GuideDraft | null;
+  draftError: string | null;
+  initialNotes: string;
+  products: ProductInfo[];
+  checks: CheckResult[];
+  canApprove: boolean;
+  editable: boolean;
+}) {
+  const { postId, disclosure, products, editable } = props;
+  const [draft, setDraft] = useState<GuideDraft | null>(props.initialDraft);
+  const [notes, setNotes] = useState(props.initialNotes);
+  const [dirty, setDirty] = useState(false);
+  const [saveState, saveAction, saving] = useActionState<ActionResult, FormData>(
+    async (prev, formData) => {
+      const result = await saveDraftAction(postId, prev, formData);
+      if (result.ok) setDirty(false);
+      return result;
+    },
+    {},
+  );
+  const [approveState, setApproveState] = useState<ActionResult>({});
+  const [approving, startApprove] = useTransition();
+
+  const checks = approveState.checks ?? saveState.checks ?? props.checks;
+  const checksPass = checks.length > 0 && checks.every((c) => c.passed);
+  const approveLocked = !editable || dirty || !draft || !checksPass || (saveState.checks === undefined && !props.canApprove);
+
+  if (!draft) {
+    return (
+      <p className="rounded bg-red-50 p-3 text-sm text-red-700">
+        본문 형식이 초안 형식과 맞지 않아 편집할 수 없습니다: {props.draftError}
+      </p>
+    );
+  }
+
+  const update = (next: GuideDraft) => {
+    setDraft(next);
+    setDirty(true);
+  };
+  const byId = new Map(products.map((p) => [p.productId, p]));
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      <form action={saveAction} className="flex flex-col gap-5">
+        <input type="hidden" name="draft" value={JSON.stringify(draft)} />
+        <fieldset disabled={!editable} className="flex flex-col gap-5">
+          <Field label="제목">
+            <input className="input" value={draft.title} onChange={(e) => update({ ...draft, title: e.target.value })} />
+          </Field>
+
+          {/* Fixed by the template. Not an input: it cannot be edited or removed. */}
+          <div className="rounded border border-neutral-300 bg-neutral-50 p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900">
+            <p className="mb-1 text-xs text-neutral-500">대가성 문구 (제목 바로 아래 고정, 편집 불가)</p>
+            <p>{disclosure}</p>
+          </div>
+
+          <Field label="요약">
+            <textarea className="input min-h-20" value={draft.summary} onChange={(e) => update({ ...draft, summary: e.target.value })} />
+          </Field>
+
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-medium">고르는 기준</h2>
+            {draft.criteria.map((c, i) => (
+              <div key={i} className="flex flex-col gap-1 rounded border border-neutral-200 p-2 dark:border-neutral-800">
+                <input
+                  className="input"
+                  value={c.name}
+                  onChange={(e) => update({ ...draft, criteria: draft.criteria.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
+                />
+                <textarea
+                  className="input"
+                  value={c.description}
+                  onChange={(e) =>
+                    update({ ...draft, criteria: draft.criteria.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)) })
+                  }
+                />
+              </div>
+            ))}
+          </section>
+
+          <section className="flex flex-col gap-3">
+            <h2 className="text-sm font-medium">상품</h2>
+            {draft.products.map((p, i) => {
+              const info = byId.get(p.productId);
+              const set = (patch: Partial<typeof p>) =>
+                update({ ...draft, products: draft.products.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+              return (
+                <div key={p.productId} className="flex flex-col gap-2 rounded border border-neutral-200 p-3 dark:border-neutral-800">
+                  <p className="text-sm font-medium">
+                    {i + 1}. {info?.name ?? `상품 #${p.productId}`}
+                    {info && !info.isAvailable && <span className="badge ml-2 bg-red-100 text-red-800">품절</span>}
+                  </p>
+                  <p className="text-xs text-neutral-500">가격(DB 값, 편집 불가): {info?.priceLabel ?? "-"}</p>
+                  <Field label="추천 대상">
+                    <input className="input" value={p.bestFor} onChange={(e) => set({ bestFor: e.target.value })} />
+                  </Field>
+                  <Field label="장점 (한 줄에 하나)">
+                    <textarea className="input min-h-16" value={p.pros.join("\n")} onChange={(e) => set({ pros: lines(e.target.value) })} />
+                  </Field>
+                  <Field label="단점 (한 줄에 하나)">
+                    <textarea className="input min-h-16" value={p.cons.join("\n")} onChange={(e) => set({ cons: lines(e.target.value) })} />
+                  </Field>
+                </div>
+              );
+            })}
+          </section>
+
+          <section className="flex flex-col gap-2 rounded border-2 border-amber-300 p-3">
+            <h2 className="text-sm font-medium">비교표</h2>
+            <p className="text-xs text-amber-700">
+              숫자 없는 스펙 주장(예: 저소음, 스테인리스)은 자동 점검으로 잡지 못합니다. 칸마다 상세 페이지와 맞는지 확인하세요.
+            </p>
+            <div className="overflow-x-auto">
+              <table className="table-admin">
+                <thead>
+                  <tr>
+                    <th>상품</th>
+                    {draft.comparison.columns.map((col, ci) => (
+                      <th key={ci}>
+                        <input
+                          className="input w-28"
+                          value={col}
+                          onChange={(e) =>
+                            update({
+                              ...draft,
+                              comparison: { ...draft.comparison, columns: draft.comparison.columns.map((x, j) => (j === ci ? e.target.value : x)) },
+                            })
+                          }
+                        />
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {draft.comparison.rows.map((row, ri) => (
+                    <tr key={ri}>
+                      <td>{byId.get(row.productId)?.name ?? row.productId}</td>
+                      {row.cells.map((cell, ci) => (
+                        <td key={ci}>
+                          <input
+                            className="input w-28"
+                            value={cell}
+                            onChange={(e) =>
+                              update({
+                                ...draft,
+                                comparison: {
+                                  ...draft.comparison,
+                                  rows: draft.comparison.rows.map((r, j) =>
+                                    j === ri ? { ...r, cells: r.cells.map((x, k) => (k === ci ? e.target.value : x)) } : r,
+                                  ),
+                                },
+                              })
+                            }
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <h2 className="text-sm font-medium">자주 묻는 질문</h2>
+            {draft.faq.map((f, i) => (
+              <div key={i} className="flex flex-col gap-1 rounded border border-neutral-200 p-2 dark:border-neutral-800">
+                <input
+                  className="input"
+                  value={f.q}
+                  onChange={(e) => update({ ...draft, faq: draft.faq.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)) })}
+                />
+                <textarea
+                  className="input"
+                  value={f.a}
+                  onChange={(e) => update({ ...draft, faq: draft.faq.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)) })}
+                />
+              </div>
+            ))}
+          </section>
+
+          <Field label="내 경험 메모 (직접 써 본 경험, 측정값. 여기에 적은 숫자는 본문에 써도 됩니다)">
+            <textarea
+              name="editorNotes"
+              className="input min-h-20"
+              value={notes}
+              onChange={(e) => {
+                setNotes(e.target.value);
+                setDirty(true);
+              }}
+            />
+          </Field>
+        </fieldset>
+
+        {editable && (
+          <div className="flex items-center gap-3">
+            <button type="submit" disabled={saving || !dirty} className="btn-primary">
+              {saving ? "저장 중…" : "저장하고 다시 점검"}
+            </button>
+            {saveState.error && <p className="text-sm text-red-600">{saveState.error}</p>}
+            {saveState.message && !dirty && <p className="text-sm text-green-700">{saveState.message}</p>}
+          </div>
+        )}
+      </form>
+
+      <aside className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
+        <h2 className="text-sm font-semibold">자동 점검</h2>
+        <Checklist checks={checks} />
+        <button
+          type="button"
+          disabled={approveLocked || approving}
+          className="btn-primary"
+          onClick={() => startApprove(async () => setApproveState(await approveDraftAction(postId)))}
+        >
+          {approving ? "승인 중…" : "승인하고 예약"}
+        </button>
+        {dirty && <p className="text-xs text-neutral-500">수정한 내용을 저장해야 승인할 수 있습니다.</p>}
+        {!checksPass && <p className="text-xs text-red-600">점검을 모두 통과해야 승인할 수 있습니다.</p>}
+        {approveState.error && <p className="text-sm text-red-600">{approveState.error}</p>}
+        {approveState.message && <p className="text-sm text-green-700">{approveState.message}</p>}
+        <button type="button" className="btn" disabled title="LLM 호출은 워커만 합니다. 워커 연결 후(7단계) 사용합니다">
+          재생성
+        </button>
+      </aside>
+    </div>
+  );
+}

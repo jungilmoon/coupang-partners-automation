@@ -1,4 +1,4 @@
-export type CheckId = "disclosure" | "forbidden_words" | "numbers" | "similarity";
+export type CheckId = "disclosure" | "forbidden_words" | "numbers" | "similarity" | "price_basis";
 
 export interface CheckResult {
   id: CheckId;

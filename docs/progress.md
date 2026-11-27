@@ -2,6 +2,65 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 5단계. 어드민 — 완료 (2026-11-27, 브랜치 `step-05-admin`)
+
+### 한 일
+- 인증
+  - Supabase Auth(이메일·비밀번호 + TOTP 인증 앱)를 쓰고, Supabase는 인증에만 씀. 데이터는 그대로 로컬 Postgres에 둠
+  - `src/proxy.ts`: `/admin`에서만 동작. 세션 쿠키를 갱신하고, 세션이 없으면 로그인 화면으로 보냄
+  - `requireAdmin()`: 모든 어드민 페이지와 서버 액션이 맨 처음 호출. 검증된 JWT(`getClaims`), `aal2`, `admins` 등록, 역할을 확인
+  - 판정 로직은 순수 함수 `decideAccess()`로 분리하고 단위 테스트함
+  - `/admin/login`(로그인), `/admin/login/mfa`(QR 등록과 코드 입력)
+- 화면
+  - 대시보드, 주제(승인·보류·제외, 직접 추가), 상품(가격 이력, "내가 써 봄" 표시), 검수 큐(점검 배지)
+  - 초안 편집기: 대가성 문구 읽기 전용 고정, 가격은 DB 값 표시만, 비교표 "스펙 확인 필요" 강조, 내 경험 메모, 오른쪽 체크리스트
+  - 발행 글(상태 필터, 비공개, 검수로 되돌리기), 프롬프트(버전 목록, 미리보기, 새 버전), 한도
+  - 프롬프트와 한도는 운영자만 사용
+- `@repo/content`
+  - `review.ts`
+    - `loadDraftForReview`, `updateDraft`
+    - `approveDraft`: 서버에서 점검을 다시 하고, 통과하면 하루 상한 안의 가장 빠른 10:00 KST에 예약. 동시 승인은 advisory lock으로 하나씩 처리
+    - `changePostStatus`(허용 전환표), `nextPublishSlot`
+  - `admin-queries.ts`: 목록과 대시보드 집계
+  - 5번째 점검 `price_basis`: 기준일이 7일보다 오래됐거나 품절 상품이 있으면 실패
+  - `FIXED_PROMPT_RULES`: 프롬프트 버전과 관계없이 시스템 프롬프트 끝에 항상 붙는 DB 전용 규칙
+- `@repo/db`
+  - `settings` 테이블(한 행, CHECK 제약), `posts.editor_notes`, `reviewed_by`, `reviewed_at`(마이그레이션 `0002`)
+  - `getSettings`/`updateSettings`(범위 검증), `findAdminByEmail`/`upsertAdmin`/`markAdminMfa`
+  - `pnpm admin:add <email> [operator|editor]`
+  - 시드: 글 본문을 `GuideDraft` 형식으로 바꿈(검수 대기 글에는 일부러 틀린 가격), settings 기본 행 추가, admins는 지우지 않음
+- `docs/plan.md` 수정: 데이터 모델(settings, posts 컬럼), 승인 규칙, 내부 API는 서버 액션으로 처리
+- 테스트: db 51, content 209, web 13, coupang 45. 이번에는 `test-writer`가 쓴 테스트가 먼저 실패하는 것을 확인한 뒤 구현함
+
+### 고친 기존 문제
+- web이 루트 `.env.local`을 실제로는 읽지 못하고 있었음. `@next/env`의 `loadEnvConfig`는 이미 불러온 결과를 캐시해서 두 번째 호출이 아무것도 하지 않았고, `forceReload`를 켜면 Next 내부 환경변수가 지워져 Turbopack이 죽음(0xc0000142)
+  - `next.config.ts`에서 `process.loadEnvFile`로 바꿈(없는 키만 추가)
+- Supabase URL을 Data API 화면에서 복사하면 `/rest/v1/`이 붙어 인증이 404가 됨. 코드에서 origin만 쓰게 함
+- Supabase 클라이언트가 시계를 읽어 프리렌더 중 `Date.now()` 오류가 났음. `createSupabaseServerClient`에 `await connection()` 추가
+
+### 정책 검토
+- 위반 없음
+- 지적 반영: 운영자가 제약 문장을 지운 프롬프트를 저장해도 고정 규칙(`FIXED_PROMPT_RULES`)이 항상 붙게 함
+
+### 완료 기준 확인
+- 로그아웃 상태에서 `/admin`, `/admin/drafts/3`, `/admin/settings/limits`에 접근하면 307로 `/admin/login`으로 이동함(curl, Playwright)
+- 운영자가 로그인하고 TOTP를 등록한 뒤 승인
+  - "무선 이어폰" 초안: `scheduled`, 2026-11-28 10:00 KST, `reviewed_by`와 `reviewed_at` 기록
+  - "동계 캠핑" 글(틀린 가격): 숫자 점검 실패로 승인 버튼이 잠기고 `in_review` 유지
+- `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm --filter web build` 통과
+
+### 남은 일 / 메모
+- 7단계
+  - 워커가 `settings.coupang_hourly_limit`을 읽게 연결할 것. 클라이언트 안의 30 상한은 유지하고, 환경변수와 DB 값 중 작은 쪽을 씀(지금은 환경변수만 적용)
+  - 상품 수집, 재생성 버튼(지금 비활성) 연결
+  - 예약 글을 발행하는 작업
+  - 편집자 메모를 LLM 입력으로 넘기면 메모의 숫자가 본문으로 옮겨질 수 있음(숫자 점검은 메모 숫자를 허용)
+- 이번에 만들지 않은 어드민 화면: 발행 캘린더, 성과 리포트, 링크 성과, 작업 로그(`/admin/jobs`, 7단계), 연동, 계정 관리
+- 서버 액션의 인증은 `decideAccess` 단위 테스트와 코드 검토로 확인함. 로그인하지 않은 상태로 서버 액션을 직접 호출하는 E2E 테스트는 없음
+- 인증 앱을 잃어버리면 Supabase 대시보드에서 해당 사용자의 MFA 요소를 지우고 다시 등록해야 함(복구 코드 기능 없음)
+- 초안 slug 영문 규칙은 6단계 전에 정할 것
+- 다음은 6단계(독자 사이트)
+
 ## 4단계. 초안 생성과 자동 점검 — 완료 (2026-11-27, 브랜치 `step-04-content`)
 
 ### 한 일

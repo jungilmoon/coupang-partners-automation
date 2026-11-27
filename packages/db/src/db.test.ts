@@ -34,6 +34,7 @@ const EXPECTED_TABLES = [
   "products",
   "prompts",
   "report_daily",
+  "settings",
   "topics",
 ];
 
@@ -48,7 +49,7 @@ describe("migrations", () => {
     db = await createTestDb();
   });
 
-  it("create the 13 tables of the plan's data model plus api_cache", async () => {
+  it("create the 13 tables of the plan's data model plus api_cache and settings", async () => {
     const rows = await db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );
@@ -136,6 +137,58 @@ describe("seed", () => {
     expect(await tableCount(db, schema.products)).toBe(30);
     expect(await tableCount(db, schema.posts)).toBe(3);
     expect(await tableCount(db, schema.productPrices)).toBe(SEED_COUNTS.products);
+    expect(await tableCount(db, schema.settings)).toBe(1);
+  });
+
+  it("inserts the single default settings row (id 1: 3 posts/day, 20 Coupang calls/hour, 30,000 KRW LLM budget)", async () => {
+    const rows = await db.select().from(schema.settings);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: 1,
+      dailyPublishLimit: 3,
+      coupangHourlyLimit: 20,
+      llmMonthlyBudgetKrw: 30000,
+    });
+  });
+
+  it("does not delete admins (re-seeding must not lock the operator out)", async () => {
+    await db.insert(schema.admins).values({ email: "operator@example.com", role: "operator", mfaEnabled: true });
+    await seed(db);
+    const rows = await db.select().from(schema.admins);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ email: "operator@example.com", role: "operator", mfaEnabled: true });
+  });
+
+  it("gives every seed post a guide-shaped body_json with title and one entry per post product", async () => {
+    // Full validation with validateDraft/runChecks lives in packages/content/src/seed-data.test.ts.
+    const posts = await db.select().from(schema.posts);
+    for (const p of posts) {
+      const body = p.bodyJson as { title?: unknown; products?: { productId: number }[] };
+      expect(typeof body.title).toBe("string");
+      const pp = await db.select().from(schema.postProducts).where(eq(schema.postProducts.postId, p.id));
+      expect(Array.isArray(body.products)).toBe(true);
+      expect(body.products!.map((x) => x.productId).sort((a, b) => a - b)).toEqual(
+        pp.map((x) => x.productId).sort((a, b) => a - b),
+      );
+    }
+  });
+});
+
+describe("settings table", () => {
+  let db: TestDb;
+  beforeAll(async () => {
+    db = await createTestDb();
+  });
+
+  it("allows only the row with id 1", async () => {
+    await expect(db.insert(schema.settings).values({ id: 2 })).rejects.toThrow();
+  });
+
+  it("rejects out-of-range limits at the database level", async () => {
+    await expect(db.insert(schema.settings).values({ id: 1, coupangHourlyLimit: 31 })).rejects.toThrow();
+    await expect(db.insert(schema.settings).values({ id: 1, dailyPublishLimit: 0 })).rejects.toThrow();
+    await expect(db.insert(schema.settings).values({ id: 1, dailyPublishLimit: 11 })).rejects.toThrow();
+    await expect(db.insert(schema.settings).values({ id: 1, llmMonthlyBudgetKrw: -1 })).rejects.toThrow();
   });
 });
 

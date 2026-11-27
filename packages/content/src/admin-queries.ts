@@ -1,0 +1,185 @@
+// Read/write helpers for the admin screens (step 5). DB only: no Coupang or LLM calls.
+import { schema, type PostStatus, type TopicStatus } from "@repo/db";
+import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { allChecksPassed, type CheckId } from "./checks";
+import type { ContentDb, PostType } from "./db";
+import { loadDraftForReview } from "./review";
+
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+const kstDay = (d: Date) => new Date(d.getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
+
+export async function listReviewQueue(db: ContentDb, { now = new Date() }: { now?: Date } = {}) {
+  const posts = await db
+    .select({ id: schema.posts.id, title: schema.posts.title, status: schema.posts.status, updatedAt: schema.posts.updatedAt })
+    .from(schema.posts)
+    .where(inArray(schema.posts.status, ["draft", "in_review"]))
+    .orderBy(desc(schema.posts.updatedAt), desc(schema.posts.id));
+
+  const out: {
+    id: number;
+    title: string;
+    status: PostStatus;
+    updatedAt: Date;
+    passed: boolean;
+    failedChecks: CheckId[];
+    formatError: boolean;
+  }[] = [];
+  for (const p of posts) {
+    const view = await loadDraftForReview(db, p.id, { now });
+    const formatError = !view?.draft;
+    out.push({
+      ...p,
+      passed: !formatError && allChecksPassed(view!.checks),
+      failedChecks: formatError ? [] : view!.checks.filter((c) => !c.passed).map((c) => c.id),
+      formatError,
+    });
+  }
+  return out;
+}
+
+export async function listPostsByStatus(db: ContentDb, statuses: PostStatus[]) {
+  if (statuses.length === 0) return [];
+  return db
+    .select({
+      id: schema.posts.id,
+      title: schema.posts.title,
+      slug: schema.posts.slug,
+      status: schema.posts.status,
+      scheduledAt: schema.posts.scheduledAt,
+      publishedAt: schema.posts.publishedAt,
+    })
+    .from(schema.posts)
+    .where(inArray(schema.posts.status, statuses))
+    .orderBy(sql`coalesce(${schema.posts.scheduledAt}, ${schema.posts.publishedAt}) desc nulls last`, desc(schema.posts.id));
+}
+
+export async function listTopics(db: ContentDb, { status }: { status?: TopicStatus } = {}) {
+  return db
+    .select({
+      id: schema.topics.id,
+      title: schema.topics.title,
+      keyword: schema.topics.keyword,
+      source: schema.topics.source,
+      status: schema.topics.status,
+      score: schema.topics.score,
+      categoryId: schema.topics.categoryId,
+      categoryName: schema.categories.name,
+      createdAt: schema.topics.createdAt,
+    })
+    .from(schema.topics)
+    .leftJoin(schema.categories, eq(schema.categories.id, schema.topics.categoryId))
+    .where(status ? eq(schema.topics.status, status) : undefined)
+    .orderBy(desc(schema.topics.score), asc(schema.topics.id));
+}
+
+export async function setTopicStatus(db: ContentDb, topicId: number, status: TopicStatus): Promise<void> {
+  await db.update(schema.topics).set({ status }).where(eq(schema.topics.id, topicId));
+}
+
+export async function createTopic(
+  db: ContentDb,
+  { title, keyword, categoryId }: { title: string; keyword: string; categoryId: number | null },
+): Promise<number> {
+  const t = title.trim();
+  const k = keyword.trim();
+  if (!t || !k) throw new Error("title and keyword are required");
+  const [row] = await db
+    .insert(schema.topics)
+    .values({ title: t, keyword: k, categoryId, source: "manual", status: "pending" })
+    .returning({ id: schema.topics.id });
+  return row!.id;
+}
+
+export async function listProducts(db: ContentDb, { categoryId }: { categoryId?: number } = {}) {
+  const products = await db
+    .select({
+      id: schema.products.id,
+      name: schema.products.name,
+      price: schema.products.price,
+      isRocket: schema.products.isRocket,
+      isAvailable: schema.products.isAvailable,
+      triedByMe: schema.products.triedByMe,
+      lastCheckedAt: schema.products.lastCheckedAt,
+      categoryId: schema.products.categoryId,
+      categoryName: schema.categories.name,
+    })
+    .from(schema.products)
+    .leftJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))
+    .where(categoryId === undefined ? undefined : eq(schema.products.categoryId, categoryId))
+    .orderBy(asc(schema.products.id));
+  if (products.length === 0) return [];
+
+  const history = await db
+    .select({ productId: schema.productPrices.productId, price: schema.productPrices.price, checkedAt: schema.productPrices.checkedAt })
+    .from(schema.productPrices)
+    .where(inArray(schema.productPrices.productId, products.map((p) => p.id)))
+    .orderBy(desc(schema.productPrices.checkedAt), desc(schema.productPrices.id));
+  const byProduct = new Map<number, { price: number; checkedAt: Date }[]>();
+  for (const h of history) {
+    const list = byProduct.get(h.productId) ?? [];
+    if (list.length < 5) list.push({ price: h.price, checkedAt: h.checkedAt });
+    byProduct.set(h.productId, list);
+  }
+  return products.map((p) => ({ ...p, prices: byProduct.get(p.id) ?? [] }));
+}
+
+export async function setTriedByMe(db: ContentDb, productId: number, value: boolean): Promise<void> {
+  await db.update(schema.products).set({ triedByMe: value }).where(eq(schema.products.id, productId));
+}
+
+export async function listPrompts(db: ContentDb, postType: PostType) {
+  return db
+    .select()
+    .from(schema.prompts)
+    .where(eq(schema.prompts.postType, postType))
+    .orderBy(desc(schema.prompts.version));
+}
+
+export async function dashboardSummary(db: ContentDb, { now }: { now: Date }) {
+  const today = kstDay(now);
+  const yesterday = kstDay(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+  const hourAgo = new Date(now.getTime() - 60 * 60 * 1000);
+  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  const count = sql<number>`count(*)::int`;
+
+  const [[queue], [scheduled], [report], [calls], [failed]] = await Promise.all([
+    db.select({ n: count }).from(schema.posts).where(inArray(schema.posts.status, ["draft", "in_review"])),
+    db
+      .select({ n: count })
+      .from(schema.posts)
+      .where(
+        and(
+          eq(schema.posts.status, "scheduled"),
+          sql`to_char((${schema.posts.scheduledAt} at time zone 'Asia/Seoul'), 'YYYY-MM-DD') = ${today}`,
+        ),
+      ),
+    db
+      .select({
+        clicks: sql<number>`coalesce(sum(${schema.reportDaily.clicks}), 0)::int`,
+        orders: sql<number>`coalesce(sum(${schema.reportDaily.orders}), 0)::int`,
+        commission: sql<number>`coalesce(sum(${schema.reportDaily.commission}), 0)::int`,
+      })
+      .from(schema.reportDaily)
+      .where(eq(schema.reportDaily.date, yesterday)),
+    db
+      .select({ n: count })
+      .from(schema.apiUsage)
+      .where(and(eq(schema.apiUsage.provider, "coupang"), gte(schema.apiUsage.calledAt, hourAgo))),
+    db
+      .select({ n: count })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.status, "failed"), gte(schema.jobs.startedAt, dayAgo))),
+  ]);
+
+  return {
+    reviewQueue: Number(queue?.n ?? 0),
+    scheduledToday: Number(scheduled?.n ?? 0),
+    yesterday: {
+      clicks: Number(report?.clicks ?? 0),
+      orders: Number(report?.orders ?? 0),
+      commission: Number(report?.commission ?? 0),
+    },
+    coupangCallsLastHour: Number(calls?.n ?? 0),
+    failedJobs24h: Number(failed?.n ?? 0),
+  };
+}

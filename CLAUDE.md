@@ -59,8 +59,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 프롬프트 원문은 `src/prompts/*.md`이고, 시드가 이를 `prompts` 테이블 v1로 넣습니다. 새 버전은 `createPromptVersion()`으로 추가합니다.
 - `apps/web`은 `createAnthropicLlm`, `generateDraft`를 import할 수 없습니다(eslint). LLM 호출은 워커만 합니다.
 
+## 어드민 (`apps/web/src/app/admin`)
+- 인증
+  - Supabase Auth(이메일·비밀번호 + TOTP)를 쓰고, Supabase는 인증에만 씁니다.
+  - `src/proxy.ts`는 `/admin`에서만 1차로 확인합니다. 진짜 판정은 `requireAdmin()`(`src/lib/auth.ts`)이 합니다. 기준은 `getClaims()`로 검증한 JWT, `aal2`, `admins` 테이블입니다.
+  - **새 어드민 페이지와 서버 액션은 반드시 맨 처음에 `requireAdmin()`을 호출합니다**(설정 화면은 `requireAdmin("operator")`). 서버 액션은 누구나 호출할 수 있는 공개 엔드포인트입니다.
+- 관리자 등록은 `pnpm admin:add <email> [operator|editor]`로 합니다. 시드는 admins를 지우지 않습니다.
+- 데이터 변경은 서버 액션(`(panel)/actions.ts`)으로 하고, 로직은 `@repo/content`의 `review.ts`, `admin-queries.ts`에 둡니다(PGlite로 테스트).
+- 승인 규칙
+  - 승인은 `approveDraft()` 하나로만 합니다. 서버에서 점검 5종을 다시 하고, 통과하면 하루 발행 상한(`settings`) 안의 가장 빠른 10:00 KST에 예약합니다.
+  - `published`로는 수동 전환할 수 없습니다(`ALLOWED_TRANSITIONS`). 일괄 승인은 만들지 않습니다.
+- `cacheComponents` 때문에 세션이나 DB를 읽는 부분은 `<Suspense>` 안에 둡니다. 패널 레이아웃이 children을 감쌉니다.
+- `src/lib/db.ts`(`getDb()`)는 서버 전용입니다. 클라이언트 컴포넌트에서는 `@repo/content`와 `@repo/db`를 `import type`으로만 씁니다.
+
 ## 환경변수
 - 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서, db 스크립트는 `packages/db/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
+- web의 `next.config.ts`는 `process.loadEnvFile`로 루트 파일을 읽습니다. `@next/env`의 `loadEnvConfig`는 캐시 때문에 두 번째 호출이 아무것도 하지 않고, `forceReload`를 켜면 Turbopack이 죽습니다. 환경변수를 바꾸면 dev 서버를 다시 켭니다.
+- `NEXT_PUBLIC_SUPABASE_URL`은 `https://xxxx.supabase.co`까지만 씁니다(코드도 origin만 씀). 키는 publishable 키만 쓰고, secret이나 service_role 키는 쓰지 않습니다.
 - `docker-compose.yml`에는 `name:`이 꼭 있어야 합니다. 폴더 이름이 한글이라 Compose가 프로젝트 이름을 만들지 못하기 때문입니다.
 - 로컬 Docker Postgres는 호스트 포트 **5434**를 씁니다. 이 PC에서는 5432를 Windows의 PostgreSQL 16 서비스가, 5433을 다른 프로젝트 컨테이너가 쓰고 있습니다. 연결 오류가 나면 `DATABASE_URL`의 포트부터 확인합니다.
 

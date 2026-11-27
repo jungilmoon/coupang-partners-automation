@@ -1,0 +1,69 @@
+// Operator-editable limits stored in the single `settings` row (step 5).
+import { eq } from "drizzle-orm";
+import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import * as schema from "./schema";
+
+type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
+
+export type Settings = { dailyPublishLimit: number; coupangHourlyLimit: number; llmMonthlyBudgetKrw: number };
+
+export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+  dailyPublishLimit: 3,
+  coupangHourlyLimit: 20,
+  llmMonthlyBudgetKrw: 30_000,
+});
+
+/** Coupang hourly calls can never exceed 30 (policy); no bulk publishing beyond 10 a day. */
+export const SETTINGS_LIMITS = Object.freeze({
+  dailyPublishLimit: Object.freeze({ min: 1, max: 10 }),
+  coupangHourlyLimit: Object.freeze({ min: 1, max: 30 }),
+  llmMonthlyBudgetKrw: Object.freeze({ min: 0, max: 10_000_000 }),
+});
+
+const FIELD_LABELS: Record<keyof Settings, string> = {
+  dailyPublishLimit: "하루 발행 상한",
+  coupangHourlyLimit: "쿠팡 시간당 호출 상한",
+  llmMonthlyBudgetKrw: "LLM 월 예산",
+};
+
+export class SettingsValidationError extends Error {
+  constructor(readonly field: keyof Settings) {
+    const { min, max } = SETTINGS_LIMITS[field];
+    super(`${FIELD_LABELS[field]}은 ${min.toLocaleString("ko-KR")}~${max.toLocaleString("ko-KR")} 사이의 정수여야 합니다.`);
+    this.name = "SettingsValidationError";
+  }
+}
+
+export async function getSettings<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>): Promise<Settings> {
+  const [row] = await (db as unknown as AnyDb).select().from(schema.settings).where(eq(schema.settings.id, 1));
+  if (!row) return { ...DEFAULT_SETTINGS };
+  return {
+    dailyPublishLimit: row.dailyPublishLimit,
+    coupangHourlyLimit: row.coupangHourlyLimit,
+    llmMonthlyBudgetKrw: row.llmMonthlyBudgetKrw,
+  };
+}
+
+export async function updateSettings<T extends PgQueryResultHKT>(
+  db: PgDatabase<T, typeof schema>,
+  patch: Partial<Settings>,
+): Promise<Settings> {
+  const fields = Object.keys(SETTINGS_LIMITS) as (keyof Settings)[];
+  const values: Partial<Settings> = {};
+  for (const field of fields) {
+    if (!(field in patch)) continue;
+    const value = patch[field];
+    const { min, max } = SETTINGS_LIMITS[field];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+      throw new SettingsValidationError(field);
+    }
+    values[field] = value;
+  }
+  if (Object.keys(values).length > 0) {
+    await (db as unknown as AnyDb)
+      .insert(schema.settings)
+      .values({ id: 1, ...values })
+      .onConflictDoUpdate({ target: schema.settings.id, set: values });
+  }
+  return getSettings(db);
+}

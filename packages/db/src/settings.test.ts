@@ -1,0 +1,152 @@
+import { PGlite } from "@electric-sql/pglite";
+import { count } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { fileURLToPath } from "node:url";
+import { beforeEach, describe, expect, it } from "vitest";
+import * as dbIndex from "./index";
+import * as schema from "./schema";
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_LIMITS,
+  SettingsValidationError,
+  getSettings,
+  updateSettings,
+  type Settings,
+} from "./settings";
+
+const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
+
+async function createTestDb() {
+  const db = drizzle({ client: new PGlite(), schema });
+  await migrate(db, { migrationsFolder });
+  return db;
+}
+
+type TestDb = Awaited<ReturnType<typeof createTestDb>>;
+
+async function settingsRowCount(db: TestDb) {
+  const [row] = await db.select({ n: count() }).from(schema.settings);
+  return row?.n ?? 0;
+}
+
+describe("settings constants", () => {
+  it("defaults to 3 posts per day, 20 Coupang calls per hour and a 30,000 KRW LLM budget", () => {
+    expect(DEFAULT_SETTINGS).toEqual({ dailyPublishLimit: 3, coupangHourlyLimit: 20, llmMonthlyBudgetKrw: 30000 });
+  });
+
+  it("caps the Coupang hourly limit at 30 and the daily publish limit at 10", () => {
+    expect(SETTINGS_LIMITS).toEqual({
+      dailyPublishLimit: { min: 1, max: 10 },
+      coupangHourlyLimit: { min: 1, max: 30 },
+      llmMonthlyBudgetKrw: { min: 0, max: 10_000_000 },
+    });
+  });
+
+  it("is exported from the package index", () => {
+    expect(dbIndex.getSettings).toBe(getSettings);
+    expect(dbIndex.updateSettings).toBe(updateSettings);
+    expect(dbIndex.DEFAULT_SETTINGS).toBe(DEFAULT_SETTINGS);
+    expect(dbIndex.SettingsValidationError).toBe(SettingsValidationError);
+  });
+});
+
+describe("getSettings", () => {
+  let db: TestDb;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  it("returns the defaults when there is no row, without inserting one", async () => {
+    expect(await getSettings(db)).toEqual(DEFAULT_SETTINGS);
+    expect(await settingsRowCount(db)).toBe(0);
+  });
+
+  it("returns the stored row", async () => {
+    await db.insert(schema.settings).values({ id: 1, dailyPublishLimit: 5, coupangHourlyLimit: 12, llmMonthlyBudgetKrw: 1000 });
+    expect(await getSettings(db)).toEqual({ dailyPublishLimit: 5, coupangHourlyLimit: 12, llmMonthlyBudgetKrw: 1000 });
+  });
+
+  it("returns exactly the three setting fields", async () => {
+    await db.insert(schema.settings).values({ id: 1 });
+    expect(Object.keys(await getSettings(db)).sort()).toEqual(
+      ["coupangHourlyLimit", "dailyPublishLimit", "llmMonthlyBudgetKrw"],
+    );
+  });
+});
+
+describe("updateSettings", () => {
+  let db: TestDb;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  it("creates row id 1 from a partial patch, keeping defaults for the other fields", async () => {
+    const result = await updateSettings(db, { dailyPublishLimit: 5 });
+    expect(result).toEqual({ ...DEFAULT_SETTINGS, dailyPublishLimit: 5 });
+    const rows = await db.select().from(schema.settings);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 1, dailyPublishLimit: 5, coupangHourlyLimit: 20, llmMonthlyBudgetKrw: 30000 });
+  });
+
+  it("updates the existing row instead of adding another", async () => {
+    await updateSettings(db, { dailyPublishLimit: 5 });
+    const result = await updateSettings(db, { coupangHourlyLimit: 10 });
+    expect(result).toEqual({ dailyPublishLimit: 5, coupangHourlyLimit: 10, llmMonthlyBudgetKrw: 30000 });
+    expect(await settingsRowCount(db)).toBe(1);
+    expect(await getSettings(db)).toEqual(result);
+  });
+
+  it("accepts the range boundaries", async () => {
+    expect(await updateSettings(db, { dailyPublishLimit: 1, coupangHourlyLimit: 1, llmMonthlyBudgetKrw: 0 })).toEqual({
+      dailyPublishLimit: 1,
+      coupangHourlyLimit: 1,
+      llmMonthlyBudgetKrw: 0,
+    });
+    expect(
+      await updateSettings(db, { dailyPublishLimit: 10, coupangHourlyLimit: 30, llmMonthlyBudgetKrw: 10_000_000 }),
+    ).toEqual({ dailyPublishLimit: 10, coupangHourlyLimit: 30, llmMonthlyBudgetKrw: 10_000_000 });
+  });
+
+  it("with an empty patch returns the current settings", async () => {
+    expect(await updateSettings(db, {})).toEqual(DEFAULT_SETTINGS);
+  });
+
+  const invalid: [keyof Settings, number][] = [
+    ["coupangHourlyLimit", 31],
+    ["coupangHourlyLimit", 0],
+    ["dailyPublishLimit", 0],
+    ["dailyPublishLimit", 11],
+    ["dailyPublishLimit", 2.5],
+    ["dailyPublishLimit", Number.NaN],
+    ["llmMonthlyBudgetKrw", -1],
+    ["llmMonthlyBudgetKrw", 10_000_001],
+    ["llmMonthlyBudgetKrw", 100.5],
+  ];
+
+  for (const [field, value] of invalid) {
+    it(`rejects ${field} = ${value} with SettingsValidationError and writes nothing`, async () => {
+      await updateSettings(db, { dailyPublishLimit: 4 });
+      const before = await getSettings(db);
+      const err = await updateSettings(db, { [field]: value }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(SettingsValidationError);
+      expect(err).toBeInstanceOf(Error);
+      expect((err as SettingsValidationError).field).toBe(field);
+      expect(await getSettings(db)).toEqual(before);
+    });
+  }
+
+  it("writes nothing when one field of a multi-field patch is invalid", async () => {
+    const err = await updateSettings(db, { dailyPublishLimit: 5, coupangHourlyLimit: 31 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SettingsValidationError);
+    expect((err as SettingsValidationError).field).toBe("coupangHourlyLimit");
+    expect(await settingsRowCount(db)).toBe(0);
+    expect(await getSettings(db)).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("rejects a non-number value", async () => {
+    const err = await updateSettings(db, { dailyPublishLimit: "5" as unknown as number }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SettingsValidationError);
+    expect((err as SettingsValidationError).field).toBe("dailyPublishLimit");
+  });
+});
