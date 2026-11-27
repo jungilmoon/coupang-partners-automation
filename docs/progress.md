@@ -2,6 +2,68 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 9단계. 배포 — 코드 완료, 실제 배포 진행 중 (2026-11-27, 브랜치 `step-09-deploy`)
+
+### 결정 사항 (사용자와 합의)
+- 서버 비용 0원: AI콘텐츠스튜디오가 쓰는 **기존 AWS EC2(서울)에 함께** 올림
+  - Vercel Hobby는 제휴 사이트에 쓸 수 없고(비상업 전용), Oracle 무료 서버는 가입이 안 돼 제외
+- 외부 접속은 **cashpick.kr 전용 Cloudflare 터널**로만 받음. 도메인은 카페24에서 구입했고 네임서버를 Cloudflare로 옮김(`asa`/`greg.ns.cloudflare.com`, 반영 확인)
+- DB는 Supabase 무료 Postgres(로그인과 같은 프로젝트)를 쓰고, 기존 서비스의 RDS와는 분리
+- 오류 알림은 텔레그램 봇
+- `docs/plan.md`의 배포 표와 9단계 프롬프트를 이 방식으로 수정함
+
+### 한 일
+- 이미지
+  - `apps/web/Dockerfile`: Next standalone. `NEXT_PUBLIC_*`만 빌드 인자로 넣음
+  - `apps/worker/Dockerfile`: worker와 그 의존 패키지만 설치. 보조 명령 `db-migrate`, `admin-add`, `telegram-check`
+  - 두 이미지 모두 `app=cashpick` 라벨을 붙임
+  - `.dockerignore`: `.env*`, `node_modules` 등 제외
+- `docker-compose.prod.yml`(프로젝트 이름 `cashpick`)
+  - 메모리 상한: web 384MB, worker 320MB(CPU 우선순위 낮음), redis 96MB(noeviction, AOF), cloudflared 64MB
+  - 외부에 여는 포트 없음
+  - `NODE_ENV=production`을 compose에서 고정
+  - web 컨테이너에는 쿠팡·LLM·터널 비밀값을 비워서 넘김
+- `scripts/deploy.sh`
+  - 이미지 받기 → 마이그레이션 → 컨테이너 재시작 → 상태 확인 → 공개 캐시 갱신
+  - 이미지 정리는 캐시픽 라벨이 붙은 것만 함
+- GitHub Actions
+  - `ci.yml`: PR과 main에서 lint, typecheck, test 실행. 비밀값 필요 없음
+  - `images.yml`: main 병합 때 임시 Postgres로 빌드한 뒤 GHCR에 올림
+- `@repo/alerts`(새 패키지): 텔레그램 알림
+  - 설정이 없으면 꺼짐, 10분 안의 같은 알림은 생략, 실패해도 예외를 던지지 않음
+  - 비밀값 가리기: Authorization, CEA 서명, `sk-ant-`, 쿼리의 비밀값, `user:password@`의 비밀번호, 알려진 비밀 환경변수 값(봇 토큰, REVALIDATE_SECRET, 쿠팡 키, Anthropic 키, 터널 토큰, DB 비밀번호)
+  - `telegram-check` 스크립트: chat id 확인과 시험 알림
+- 워커
+  - `schedule.ts`: 운영이면서 mock 모드이면 쿠팡 작업 5개를 일정에서 빼고, 기존 일정도 지움
+  - `runJob`은 손으로 실행해도 막고 `jobs`에 "최종 승인 전"으로 기록함
+  - 재시도까지 모두 실패하면 텔레그램 알림. 한도 때문에 미뤄진 작업은 알리지 않음
+- 웹
+  - `instrumentation.ts`의 `onRequestError`로 서버 오류 알림(경로만 보내고 쿼리는 뺌)
+  - 검색엔진 소유 확인 메타태그(`siteVerification`)
+  - 보안 헤더: `nosniff`, `Referrer-Policy`, `/admin` 프레임 금지. `poweredByHeader` 끔
+- `@repo/db`: `connectionOptions`(트랜잭션 풀러면 prepare 끔, `DB_POOL_MAX`)
+- `.env.example`, `.env.production.example`, `docs/deploy.md`(설치·업데이트·되돌리기·점검·환경변수 표)
+- `pnpm-workspace.yaml`: `msgpackr-extract` 빌드 허용 여부를 명시함(BullMQ 선택 의존성)
+- 테스트: alerts 28, db 78, worker 144, web 40, content 453, coupang 56, jobs 37. `test-writer`의 테스트가 먼저 실패하는 것을 확인한 뒤 구현함
+
+### 로컬에서 확인한 것
+- web 이미지 빌드 성공
+  - 컨테이너에서 `/`, 가이드, `/sitemap.xml`, `/robots.txt`가 200이고 `/admin`은 로그인 화면으로 307
+  - 보안 헤더 확인. 메모리 약 52MB
+- worker 이미지 빌드 성공(1.17GB)
+  - 운영 + mock 설정에서 일정이 "2/7 jobs"로 등록됨(쿠팡 작업 제외)
+  - `db-migrate`, `telegram-check` 동작
+
+### 정책 검토
+- 위반 없음
+- 권고를 모두 반영함: 알림 비밀값 가리기 범위 확대(테스트 먼저 추가), web 컨테이너 비밀값 줄이기, 이미지 정리를 라벨로 제한, `NODE_ENV` 고정, GHCR 공개 범위 확인 안내
+
+### 남은 일 (완료 기준)
+- PR 병합 → Images 작업 → 서버 설치(`docs/deploy.md` 순서) → https://cashpick.kr 열림 확인 → 시험 알림 → 서치 콘솔·서치어드바이저 사이트맵 제출
+- 사용자 준비물: 텔레그램 봇 토큰, Supabase Session pooler 연결 문자열, GitHub 토큰(`read:packages`), 서버 `free -h` 결과
+- 로컬 Redis에서는 운영 모드로 시험 실행하는 동안 쿠팡 작업 일정이 지워졌음. 로컬에서 워커(`pnpm --filter worker dev`)를 다시 켜면 다시 등록됨
+- 다음: "9-2 수동 상품·링크 등록"(최종 승인 전에 글을 쓰기 위한 기능)
+
 ## 8단계. 클릭 추적과 성과 리포트 — 완료 (2026-11-27, 브랜치 `step-08-reports`)
 
 ### 한 일

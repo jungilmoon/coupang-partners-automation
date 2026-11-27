@@ -1,0 +1,71 @@
+# Build the production images and push them to GitHub Container Registry (ghcr.io).
+# The server only pulls them (scripts/deploy.sh). Runs on main and on demand.
+#
+# Repository variables (Settings → Secrets and variables → Actions → Variables), all public values:
+#   NEXT_PUBLIC_SITE_URL, NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+#   NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION, NEXT_PUBLIC_NAVER_SITE_VERIFICATION (optional)
+name: Images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+env:
+  # Throwaway build DB (empty, migrated) so Next.js can prerender. Never a real database.
+  BUILD_DATABASE_URL: postgres://postgres:postgres@localhost:5432/build
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: build
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Migrate the throwaway build DB
+        run: pnpm db:migrate
+        env:
+          DATABASE_URL: ${{ env.BUILD_DATABASE_URL }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push web
+        run: |
+          docker build -f apps/web/Dockerfile --network host \
+            --build-arg DATABASE_URL="$BUILD_DATABASE_URL" \
+            --build-arg NEXT_PUBLIC_SITE_URL="${{ vars.NEXT_PUBLIC_SITE_URL }}" \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL="${{ vars.NEXT_PUBLIC_SUPABASE_URL }}" \
+            --build-arg NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}" \
+            --build-arg NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION="${{ vars.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }}" \
+            --build-arg NEXT_PUBLIC_NAVER_SITE_VERIFICATION="${{ vars.NEXT_PUBLIC_NAVER_SITE_VERIFICATION }}" \
+            -t ghcr.io/jungilmoon/cashpick-web:latest -t ghcr.io/jungilmoon/cashpick-web:${{ github.sha }} .
+          docker push --all-tags ghcr.io/jungilmoon/cashpick-web
+      - name: Build and push worker
+        run: |
+          docker build -f apps/worker/Dockerfile \
+            -t ghcr.io/jungilmoon/cashpick-worker:latest -t ghcr.io/jungilmoon/cashpick-worker:${{ github.sha }} .
+          docker push --all-tags ghcr.io/jungilmoon/cashpick-worker

@@ -31,3 +31,17 @@ export const FOOTER_LINKS = [
 export function kstDateLabel(d: Date): string {
   return new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "long" }).format(d);
 }
+
+/**
+ * Search engine ownership tags (Google Search Console / Naver Search Advisor, "HTML tag" method).
+ * Only set codes are included; undefined when none is set.
+ */
+export function siteVerification(env: Record<string, string | undefined>) {
+  const google = env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim();
+  const naver = env.NEXT_PUBLIC_NAVER_SITE_VERIFICATION?.trim();
+  if (!google && !naver) return undefined;
+  return {
+    ...(google ? { google } : {}),
+    ...(naver ? { other: { "naver-site-verification": naver } } : {}),
+  };
+}

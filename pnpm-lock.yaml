@@ -218,6 +218,9 @@ importers:
       '@next/env':
         specifier: 16.4.6
         version: 16.4.6
+      '@repo/alerts':
+        specifier: workspace:*
+        version: link:../../packages/alerts
       '@repo/content':
         specifier: workspace:*
         version: link:../../packages/content
@@ -282,6 +285,9 @@ importers:
 
   apps/worker:
     dependencies:
+      '@repo/alerts':
+        specifier: workspace:*
+        version: link:../../packages/alerts
       '@repo/content':
         specifier: workspace:*
         version: link:../../packages/content
@@ -318,6 +324,24 @@ importers:
         version: 4.23.15
       typescript:
         specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
+  packages/alerts:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.20.5
+        version: 22.20.5
+      eslint:
+        specifier: ^9.39.5
+        version: 9.39.5(jiti@2.7.0)(supports-color@7.2.0)
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.3
         version: 5.9.3
       vitest:
         specifier: ^5.1.2
@@ -423,7 +447,7 @@ importers:
     dependencies:
       bullmq:
         specifier: ^6.7.10
-        version: 6.7.10
+        version: 6.7.10(ioredis@6.1.0(supports-color@7.2.0))
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -4751,14 +4775,6 @@ snapshots:
       update-browserslist-db: 1.4.0(browserslist@4.29.6)
 
   buffer-from@1.1.2: {}
-
-  bullmq@6.7.10:
-    dependencies:
-      cron-parser: 5.10.6
-      msgpackr: 2.1.4
-      node-abort-controller: 3.1.1
-      semver: 7.8.6
-      tslib: 2.9.1
 
   bullmq@6.7.10(ioredis@6.1.0(supports-color@7.2.0)):
     dependencies:

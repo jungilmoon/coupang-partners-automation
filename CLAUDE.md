@@ -96,6 +96,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - CSV는 `toCsv`로 만듭니다. BOM과 CRLF를 쓰고, 글자 칸의 수식은 무력화합니다.
 - 시드는 실행 시각 기준 지난 13일의 가짜 성과 데이터를 넣습니다(`seed(db, { now })`).
 
+## 운영 배포 (`docs/deploy.md`)
+- 기존 AWS EC2(AI콘텐츠스튜디오와 같은 서버)에서 `docker-compose.prod.yml`(프로젝트 이름 `cashpick`)로 돌립니다. 외부 접속은 cashpick.kr 전용 Cloudflare 터널로만 받고, 서버 포트는 열지 않습니다.
+- 이미지는 GitHub Actions(`images.yml`)가 GHCR에 올리고, 서버는 `scripts/deploy.sh`로 받아서 켜기만 합니다. **서버에서 빌드하지 않습니다**(같은 서버의 다른 서비스를 보호하기 위해서). 메모리 상한을 늘릴 때는 서버 전체 메모리부터 확인합니다.
+- 운영 DB는 Supabase Postgres입니다. 운영 DB에는 시드를 실행하지 않습니다. 마이그레이션은 `deploy.sh`가 `db-migrate`로 적용합니다.
+- 운영(`NODE_ENV=production`, compose에서 고정)이면서 `COUPANG_MOCK`이 `false`가 아니면 쿠팡 작업 5개는 등록되지 않고, 손으로 실행해도 막힙니다(`apps/worker/src/schedule.ts`).
+- 오류 알림은 `@repo/alerts`(텔레그램)로 보냅니다. 메시지는 비밀값을 가린 뒤 보내고, 새 비밀 환경변수를 추가하면 `SECRET_ENV_KEYS`에도 넣습니다.
+- CI(`ci.yml`)는 비밀값 없이 lint, typecheck, test를 실행합니다.
+
 ## 환경변수
 - 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서, db 스크립트는 `packages/db/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
 - web의 `next.config.ts`는 `process.loadEnvFile`로 루트 파일을 읽습니다. `@next/env`의 `loadEnvConfig`는 캐시 때문에 두 번째 호출이 아무것도 하지 않고, `forceReload`를 켜면 Turbopack이 죽습니다. 환경변수를 바꾸면 dev 서버를 다시 켭니다.

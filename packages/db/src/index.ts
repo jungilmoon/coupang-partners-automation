@@ -2,7 +2,7 @@
 export * as schema from "./schema";
 export * from "./schema";
 export * from "./labels";
-export { createDb, type Db } from "./client";
+export { connectionOptions, createDb, type Db } from "./client";
 export {
   DEFAULT_SETTINGS,
   SETTINGS_LIMITS,

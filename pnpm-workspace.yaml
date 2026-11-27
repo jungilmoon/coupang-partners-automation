@@ -3,6 +3,8 @@ packages:
   - "packages/*"
 
 allowBuilds:
+  # Optional native speed-up for BullMQ (msgpackr); the JS fallback is fine.
+  msgpackr-extract: false
   esbuild: true
   sharp: false
   unrs-resolver: false

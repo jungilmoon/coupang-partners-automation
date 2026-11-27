@@ -1,0 +1,15 @@
+# Keep images small and never ship secrets or local data.
+**/node_modules
+**/.next
+**/.turbo
+**/*.tsbuildinfo
+.git
+.github
+.env
+.env.*
+!.env.example
+.playwright-mcp
+coverage
+*.txt
+*.pem
+*.key

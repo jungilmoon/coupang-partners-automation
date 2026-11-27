@@ -3,7 +3,7 @@
 import { RateLimitDeferredError } from "@repo/coupang";
 import { schema } from "@repo/db";
 import { asc } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JobDeferredError, runJob, sanitizeError } from "./runner";
 import { createSeededDb, makeDeps, type TestDb } from "./test-helpers";
 
@@ -157,5 +157,85 @@ describe("runJob", () => {
     const [row] = await jobRows(db);
     expect(row).toMatchObject({ name: "sync-reports", status: "succeeded", trigger: "manual" });
     expect(row!.detail).toEqual({ rows: 2 });
+  });
+});
+
+// Step 9: production with mock Coupang data must not run Coupang jobs (until 최종 승인).
+describe("runJob in production mock mode", () => {
+  const PROD_MOCK = { NODE_ENV: "production", COUPANG_MOCK: "true" };
+  const PROD_REAL = { NODE_ENV: "production", COUPANG_MOCK: "false" };
+  let db: TestDb;
+  let deps: ReturnType<typeof makeDeps>;
+
+  beforeEach(async () => {
+    db = await createSeededDb();
+    deps = makeDeps(db);
+  });
+
+  it("records a failed row mentioning 최종 승인 and throws, without calling the Coupang job handler", async () => {
+    const handler = vi.fn(async () => ({ deals: 3 }));
+    await expect(
+      runJob({ name: "goldbox", payload: { trigger: "schedule" }, attempt: 1 }, deps, { goldbox: handler }, { env: PROD_MOCK }),
+    ).rejects.toThrow(/최종 승인/);
+
+    expect(handler).not.toHaveBeenCalled();
+    const rows = await jobRows(db);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ name: "goldbox", status: "failed", trigger: "schedule", attempt: 1 });
+    expect(rows[0]!.error).toContain("최종 승인");
+    expect(rows[0]!.finishedAt).not.toBeNull();
+  });
+
+  it("blocks every Coupang job, including manual runs", async () => {
+    for (const name of ["price-check", "topic-suggest", "collect-products", "sync-reports"] as const) {
+      const handler = vi.fn(async () => ({}));
+      await expect(
+        runJob({ name, payload: { trigger: "manual" }, attempt: 1 }, deps, { [name]: handler }, { env: PROD_MOCK }),
+      ).rejects.toThrow(/최종 승인/);
+      expect(handler).not.toHaveBeenCalled();
+    }
+    expect((await jobRows(db)).map((r) => r.status)).toEqual(["failed", "failed", "failed", "failed"]);
+  });
+
+  it("does not treat the block as a rate-limit deferral", async () => {
+    const err = await runJob(
+      { name: "price-check", payload: { trigger: "schedule" }, attempt: 1 },
+      deps,
+      { "price-check": async () => ({}) },
+      { env: PROD_MOCK },
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(JobDeferredError);
+  });
+
+  it("runs non-Coupang jobs normally in the same env", async () => {
+    const handler = vi.fn(async () => ({ published: 0 }));
+    const result = await runJob(
+      { name: "publish-scheduled", payload: { trigger: "schedule" }, attempt: 1 },
+      deps,
+      { "publish-scheduled": handler },
+      { env: PROD_MOCK },
+    );
+    expect(result).toEqual({ published: 0 });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect((await jobRows(db))[0]).toMatchObject({ name: "publish-scheduled", status: "succeeded" });
+  });
+
+  it("runs Coupang jobs in production once COUPANG_MOCK=false", async () => {
+    const handler = vi.fn(async () => ({ deals: 1 }));
+    await runJob({ name: "goldbox", payload: { trigger: "schedule" }, attempt: 1 }, deps, { goldbox: handler }, { env: PROD_REAL });
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect((await jobRows(db))[0]!.status).toBe("succeeded");
+  });
+
+  it("runs Coupang jobs with mock data outside production", async () => {
+    const handler = vi.fn(async () => ({ deals: 1 }));
+    await runJob(
+      { name: "goldbox", payload: { trigger: "schedule" }, attempt: 1 },
+      deps,
+      { goldbox: handler },
+      { env: { NODE_ENV: "development", COUPANG_MOCK: "true" } },
+    );
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });
