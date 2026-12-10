@@ -14,6 +14,7 @@ import {
   listCategoryOptions,
   parseCoupangProductId,
   recheckManualPrice,
+  setCategoryCoupangId,
 } from "./manual-products";
 import { isValidSlug } from "./slug";
 
@@ -229,6 +230,121 @@ describe("createCategory", () => {
   it("rejects a duplicate slug", async () => {
     await createCategory(db, { name: "주방", slug: "kitchen" });
     await expectFieldError(createCategory(db, { name: "주방 2", slug: "kitchen" }), "slug");
+  });
+
+  // Step 9-4: optional Coupang best-category id.
+  async function coupangIdOf(id: number) {
+    const [row] = await db.select().from(schema.categories).where(eq(schema.categories.id, id));
+    return row!.coupangCategoryId;
+  }
+
+  it("stores no Coupang category id when it is omitted", async () => {
+    const { id } = await createCategory(db, { name: "주방", slug: "kitchen" });
+    expect(await coupangIdOf(id)).toBeNull();
+  });
+
+  it("stores no Coupang category id when it is null", async () => {
+    const { id } = await createCategory(db, { name: "주방", slug: "kitchen", coupangCategoryId: null });
+    expect(await coupangIdOf(id)).toBeNull();
+  });
+
+  it("stores a Coupang best-category id as text", async () => {
+    const { id } = await createCategory(db, { name: "주방", slug: "kitchen", coupangCategoryId: 1013 });
+    expect(await coupangIdOf(id)).toBe("1013");
+  });
+
+  it.each([1003, 0, -1, 1013.5, 9999, Number.NaN])("rejects Coupang category id %s outside the best-category table", async (cid) => {
+    await expectFieldError(createCategory(db, { name: "주방", slug: "kitchen", coupangCategoryId: cid }), "coupangCategoryId");
+    expect(await db.select().from(schema.categories)).toEqual([]);
+  });
+
+  it("rejects a Coupang category id another category already uses", async () => {
+    await createCategory(db, { name: "주방", slug: "kitchen", coupangCategoryId: 1013 });
+    await expectFieldError(
+      createCategory(db, { name: "주방 2", slug: "kitchen-two", coupangCategoryId: 1013 }),
+      "coupangCategoryId",
+    );
+    expect(await db.select().from(schema.categories)).toHaveLength(1);
+  });
+
+  it("lets several categories have no Coupang category id", async () => {
+    await createCategory(db, { name: "주방", slug: "kitchen" });
+    await createCategory(db, { name: "생활", slug: "living", coupangCategoryId: null });
+    expect(await db.select().from(schema.categories)).toHaveLength(2);
+  });
+});
+
+describe("setCategoryCoupangId", () => {
+  async function coupangIdOf(id: number) {
+    const [row] = await db.select().from(schema.categories).where(eq(schema.categories.id, id));
+    return row!.coupangCategoryId;
+  }
+
+  it("links a category to a Coupang best-category id (stored as text)", async () => {
+    const cat = await makeCategory();
+    await setCategoryCoupangId(db, { categoryId: cat.id, coupangCategoryId: 1013 });
+    expect(await coupangIdOf(cat.id)).toBe("1013");
+  });
+
+  it("changes an existing link to another id", async () => {
+    const cat = await makeCategory();
+    await setCategoryCoupangId(db, { categoryId: cat.id, coupangCategoryId: 1013 });
+    await setCategoryCoupangId(db, { categoryId: cat.id, coupangCategoryId: 1014 });
+    expect(await coupangIdOf(cat.id)).toBe("1014");
+  });
+
+  it("rejects a missing category", async () => {
+    await expectFieldError(setCategoryCoupangId(db, { categoryId: 9999, coupangCategoryId: 1013 }), "categoryId");
+  });
+
+  it("rejects a non-integer category id", async () => {
+    await expectFieldError(setCategoryCoupangId(db, { categoryId: 1.5, coupangCategoryId: 1013 }), "categoryId");
+  });
+
+  it.each([1003, 0, -1, 1013.5, 9999, Number.NaN])("rejects Coupang category id %s outside the best-category table", async (cid) => {
+    const cat = await makeCategory();
+    await expectFieldError(setCategoryCoupangId(db, { categoryId: cat.id, coupangCategoryId: cid }), "coupangCategoryId");
+    expect(await coupangIdOf(cat.id)).toBeNull();
+  });
+
+  it("rejects an id already used by another category and leaves both unchanged", async () => {
+    const kitchen = await makeCategory("주방", "kitchen");
+    const living = await makeCategory("생활", "living");
+    await setCategoryCoupangId(db, { categoryId: kitchen.id, coupangCategoryId: 1013 });
+    await setCategoryCoupangId(db, { categoryId: living.id, coupangCategoryId: 1014 });
+    await expectFieldError(setCategoryCoupangId(db, { categoryId: living.id, coupangCategoryId: 1013 }), "coupangCategoryId");
+    expect(await coupangIdOf(kitchen.id)).toBe("1013");
+    expect(await coupangIdOf(living.id)).toBe("1014");
+  });
+
+  it("accepts setting the same id on the same category again", async () => {
+    const cat = await makeCategory();
+    await setCategoryCoupangId(db, { categoryId: cat.id, coupangCategoryId: 1013 });
+    await expect(setCategoryCoupangId(db, { categoryId: cat.id, coupangCategoryId: 1013 })).resolves.toBeUndefined();
+    expect(await coupangIdOf(cat.id)).toBe("1013");
+  });
+
+  it("clears the link with null, after which another category may take the id", async () => {
+    const kitchen = await makeCategory("주방", "kitchen");
+    const other = await makeCategory("주방 2", "kitchen-two");
+    await setCategoryCoupangId(db, { categoryId: kitchen.id, coupangCategoryId: 1013 });
+    await setCategoryCoupangId(db, { categoryId: kitchen.id, coupangCategoryId: null });
+    expect(await coupangIdOf(kitchen.id)).toBeNull();
+    await setCategoryCoupangId(db, { categoryId: other.id, coupangCategoryId: 1013 });
+    expect(await coupangIdOf(other.id)).toBe("1013");
+  });
+
+  it("clearing a category that has no link is fine", async () => {
+    const cat = await makeCategory();
+    await expect(setCategoryCoupangId(db, { categoryId: cat.id, coupangCategoryId: null })).resolves.toBeUndefined();
+    expect(await coupangIdOf(cat.id)).toBeNull();
+  });
+
+  it("does not touch other columns of the category", async () => {
+    const cat = await makeCategory("주방가전", "kitchen");
+    await setCategoryCoupangId(db, { categoryId: cat.id, coupangCategoryId: 1013 });
+    const [row] = await db.select().from(schema.categories).where(eq(schema.categories.id, cat.id));
+    expect(row).toMatchObject({ name: "주방가전", slug: "kitchen" });
   });
 });
 
@@ -741,9 +857,21 @@ describe("listCategoryOptions", () => {
 
     const options = await listCategoryOptions(db);
     expect(options).toEqual([
-      { id: expect.any(Number), name: "가구", slug: "furniture", productCount: 0 },
-      { id: kitchen.id, name: "주방가전", slug: "kitchen", productCount: 2 },
-      { id: camping.id, name: "캠핑", slug: "camping", productCount: 1 },
+      { id: expect.any(Number), name: "가구", slug: "furniture", coupangCategoryId: null, productCount: 0 },
+      { id: kitchen.id, name: "주방가전", slug: "kitchen", coupangCategoryId: null, productCount: 2 },
+      { id: camping.id, name: "캠핑", slug: "camping", coupangCategoryId: null, productCount: 1 },
+    ]);
+  });
+
+  it("returns each category's Coupang category id (text) or null", async () => {
+    const kitchen = await makeCategory("주방가전", "kitchen");
+    await makeCategory("캠핑", "camping");
+    await db.update(schema.categories).set({ coupangCategoryId: "1013" }).where(eq(schema.categories.id, kitchen.id));
+
+    const options = await listCategoryOptions(db);
+    expect(options).toEqual([
+      { id: kitchen.id, name: "주방가전", slug: "kitchen", coupangCategoryId: "1013", productCount: 0 },
+      { id: expect.any(Number), name: "캠핑", slug: "camping", coupangCategoryId: null, productCount: 0 },
     ]);
   });
 

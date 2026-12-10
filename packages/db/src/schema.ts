@@ -37,12 +37,18 @@ export const adminRole = pgEnum("admin_role", ADMIN_ROLES);
 export const jobStatus = pgEnum("job_status", JOB_STATUSES);
 export const productSource = pgEnum("product_source", PRODUCT_SOURCES);
 
-export const categories = pgTable("categories", {
-  id: id(),
-  name: text("name").notNull(),
-  slug: text("slug").notNull().unique(),
-  coupangCategoryId: text("coupang_category_id"),
-});
+export const categories = pgTable(
+  "categories",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    slug: text("slug").notNull().unique(),
+    // Coupang best-category id (e.g. "1013" 주방용품), used by the 08:00 topic job (step 9-4).
+    coupangCategoryId: text("coupang_category_id"),
+  },
+  // One Coupang category feeds one of ours: two would only repeat the same API call.
+  (t) => [uniqueIndex("categories_coupang_category_id_key").on(t.coupangCategoryId)],
+);
 
 export const topics = pgTable(
   "topics",

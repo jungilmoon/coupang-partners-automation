@@ -1,4 +1,5 @@
 // 08:00 KST topic suggestions: season calendar + category best sellers, at most 5 a day.
+import type { CoupangClient, CoupangProduct } from "@repo/coupang";
 import { schema } from "@repo/db";
 import { asc, eq, gt, max } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -124,6 +125,143 @@ describe("runTopicSuggest", () => {
     await runTopicSuggest(makeDeps(fresh));
     const again = (await newTopics(fresh, seedCount(fresh) + firstKeywords.length)).map((t) => t.keyword);
     expect(again.sort()).toEqual([...firstKeywords].sort());
+  });
+});
+
+describe("runTopicSuggest: categories by Coupang category id (step 9-4)", () => {
+  let db: TestDb;
+
+  beforeEach(async () => {
+    db = await seededDb();
+  });
+
+  async function categoryIdByCoupangId(coupangId: string) {
+    const [row] = await db
+      .select({ id: schema.categories.id })
+      .from(schema.categories)
+      .where(eq(schema.categories.coupangCategoryId, coupangId));
+    return row!.id;
+  }
+
+  async function seasonTopic(keyword: string, target = db) {
+    const t = (await newTopics(target)).find((x) => x.source === "season" && x.keyword === keyword);
+    expect(t, `season topic ${keyword}`).toBeDefined();
+    return t!;
+  }
+
+  it("finds the season keyword's category by Coupang category id, whatever its slug", async () => {
+    // An operator-made category: different slug, but linked to Coupang 1014 (생활용품).
+    const livingId = await categoryIdBySlug(db, "living");
+    await db.update(schema.categories).set({ slug: "home-living" }).where(eq(schema.categories.id, livingId));
+
+    await runTopicSuggest(makeDeps(db));
+
+    expect((await seasonTopic("온수매트")).categoryId).toBe(livingId);
+  });
+
+  it("maps every November season keyword through its Coupang category id", async () => {
+    // Rename every slug so only the Coupang id can match.
+    for (const c of await db.select().from(schema.categories)) {
+      await db.update(schema.categories).set({ slug: `ops-${c.slug}` }).where(eq(schema.categories.id, c.id));
+    }
+    await runTopicSuggest(makeDeps(db));
+
+    expect((await seasonTopic("전기요")).categoryId).toBe(await categoryIdByCoupangId("1016"));
+    expect((await seasonTopic("가습기")).categoryId).toBe(await categoryIdByCoupangId("1016"));
+    expect((await seasonTopic("동계 침낭")).categoryId).toBe(await categoryIdByCoupangId("1017"));
+    expect((await seasonTopic("온수매트")).categoryId).toBe(await categoryIdByCoupangId("1014"));
+  });
+
+  it("falls back to the slug when no category has the keyword's Coupang id", async () => {
+    await db.update(schema.categories).set({ coupangCategoryId: null });
+    await runTopicSuggest(makeDeps(db));
+
+    const season = (await newTopics(db)).filter((t) => t.source === "season");
+    expect(season.length).toBeGreaterThan(0);
+    for (const t of season) expect(t.categoryId, `category of ${t.keyword}`).not.toBeNull();
+    expect((await seasonTopic("온수매트")).categoryId).toBe(await categoryIdBySlug(db, "living"));
+    expect((await seasonTopic("동계 침낭")).categoryId).toBe(await categoryIdBySlug(db, "camping"));
+  });
+
+  it("leaves the category empty when neither the Coupang id nor the slug matches", async () => {
+    const livingId = await categoryIdBySlug(db, "living");
+    await db
+      .update(schema.categories)
+      .set({ slug: "home-living", coupangCategoryId: null })
+      .where(eq(schema.categories.id, livingId));
+    await runTopicSuggest(makeDeps(db));
+    expect((await seasonTopic("온수매트")).categoryId).toBeNull();
+  });
+});
+
+describe("runTopicSuggest: best-seller keywords are shortened (step 9-4)", () => {
+  let db: TestDb;
+
+  beforeEach(async () => {
+    db = await seededDb();
+  });
+
+  const bestTopics = async (target: TestDb) => (await newTopics(target)).filter((t) => t.source === "best");
+
+  it("uses the shortened product name as keyword and '<keyword> 고르는 법' as title", async () => {
+    // Fixture names: 에어프라이어 5L, 전기포트 1.7L, 무선 핸드블렌더, 스테인리스 냄비 3종, 원두 그라인더.
+    // 에어프라이어 is already a seed topic (last 30 days), so it is skipped.
+    await runTopicSuggest(makeDeps(db), { max: 20 });
+    const best = await bestTopics(db);
+    expect(best.map((t) => t.keyword).sort()).toEqual(["무선 핸드블렌더", "스테인리스 냄비", "원두 그라인더", "전기포트"].sort());
+    for (const t of best) {
+      expect(t.title).toBe(`${t.keyword} 고르는 법`);
+      expect(t.keyword).not.toMatch(/\d/);
+      expect(t.keyword.length).toBeLessThanOrEqual(30);
+    }
+  });
+
+  it("dedupes on the shortened keyword (no '에어프라이어 5L' next to the seed's 에어프라이어)", async () => {
+    await runTopicSuggest(makeDeps(db), { max: 20 });
+    const keys = (await db.select().from(schema.topics)).map((t) => norm(t.keyword));
+    expect(keys.filter((k) => k === "에어프라이어")).toHaveLength(1);
+    expect(keys).not.toContain("에어프라이어 5l");
+    expect(keys).not.toContain("전기포트 1.7l");
+  });
+
+  it("skips best sellers whose shortened keyword is empty or shorter than 2 characters", async () => {
+    // Only one category is linked, so bestCategories runs once.
+    const kitchenId = await categoryIdBySlug(db, "kitchen");
+    await db.update(schema.categories).set({ coupangCategoryId: null });
+    await db.update(schema.categories).set({ coupangCategoryId: "1013" }).where(eq(schema.categories.id, kitchenId));
+
+    const product = (productId: number, productName: string): CoupangProduct => ({
+      productId,
+      productName,
+      productPrice: 10000,
+      productImage: `https://mock-image.invalid/${productId}.jpg`,
+      productUrl: `https://mock-deeplink.invalid/p/${productId}`,
+      isRocket: true,
+    });
+    const calls: number[] = [];
+    const deps = makeDeps(db);
+    const coupang = {
+      bestCategories: async (categoryId: number) => {
+        calls.push(categoryId);
+        return [
+          product(1, "1+1 특가 4.5L"), // -> ""
+          product(2, "[정품] 컵 500ml"), // -> "컵" (1 char)
+          product(3, "신제품 델리팬 글라스팟 유리 에어프라이어 DEL-DA5 대용량 4.5L 저소음"),
+        ];
+      },
+    } as unknown as CoupangClient;
+
+    await runTopicSuggest({ ...deps, coupang }, { max: 20 });
+
+    expect(calls).toEqual([1013]);
+    const best = await bestTopics(db);
+    expect(best.map((t) => t.keyword)).toEqual(["델리팬 글라스팟 유리 에어프라이어"]);
+    expect(best[0]!.title).toBe("델리팬 글라스팟 유리 에어프라이어 고르는 법");
+    expect(best[0]!.categoryId).toBe(kitchenId);
+    for (const t of await newTopics(db)) {
+      expect(t.keyword.trim().length).toBeGreaterThanOrEqual(2);
+      expect(t.keyword).not.toBe("컵");
+    }
   });
 });
 

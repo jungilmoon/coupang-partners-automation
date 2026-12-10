@@ -43,5 +43,5 @@ describe("manual products → draft job", () => {
     expect(view?.draft).toBeTruthy();
     expect(await apiUsageCount(db, { provider: "coupang" })).toBe(0);
     expect(await apiUsageCount(db, { provider: "coupang-mock" })).toBe(0);
-  });
+  }, 30_000); // builds an unseeded PGlite DB and runs migrations inside the test
 });

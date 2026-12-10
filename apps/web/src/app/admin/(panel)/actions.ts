@@ -8,6 +8,7 @@ import {
   addManualProduct,
   createCategory,
   createManualPost,
+  setCategoryCoupangId,
   recheckManualPrice,
   ReviewError,
   approveDraft,
@@ -75,13 +76,31 @@ function manualError(e: unknown): ActionResult {
 export async function createCategoryAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
   await requireAdmin("operator");
   try {
-    await createCategory(getDb(), { name: text(formData, "name"), slug: text(formData, "slug").toLowerCase() });
+    await createCategory(getDb(), {
+      name: text(formData, "name"),
+      slug: text(formData, "slug").toLowerCase(),
+      coupangCategoryId: toCoupangId(text(formData, "coupangCategoryId")),
+    });
   } catch (e) {
     return manualError(e);
   }
   updateTag(PUBLIC_TAG);
   refresh();
   return { ok: true, message: "카테고리를 추가했습니다." };
+}
+
+/** "" → null (no link); anything else must be a number, validated against the table in @repo/content. */
+const toCoupangId = (v: string) => (v === "" ? null : Number(v));
+
+export async function setCategoryCoupangIdAction(categoryId: number, _prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin("operator");
+  try {
+    await setCategoryCoupangId(getDb(), { categoryId, coupangCategoryId: toCoupangId(text(formData, "coupangCategoryId")) });
+  } catch (e) {
+    return manualError(e);
+  }
+  refresh();
+  return { ok: true, message: "저장했습니다." };
 }
 
 export async function addManualProductAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {

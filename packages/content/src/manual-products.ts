@@ -2,7 +2,8 @@
 // The admin reads the Coupang page and pastes a link made on the Partners site. Nothing here
 // fetches Coupang pages (no scraping) and manual products have no image.
 import { schema } from "@repo/db";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { isCoupangBestCategoryId } from "./coupang-categories";
 import type { ContentDb } from "./db";
 import { defaultDraftSlug, isValidSlug } from "./slug";
 
@@ -75,14 +76,50 @@ async function categoryExists(db: ContentDb, id: number): Promise<boolean> {
   return Boolean(row);
 }
 
-export async function createCategory(db: ContentDb, { name, slug }: { name: string; slug: string }): Promise<{ id: number }> {
+/** Validates a Coupang best-category id and that no OTHER category already uses it. */
+async function checkCoupangId(db: ContentDb, coupangCategoryId: number | null | undefined, exceptCategoryId?: number): Promise<string | null> {
+  if (coupangCategoryId === null || coupangCategoryId === undefined) return null;
+  if (!isCoupangBestCategoryId(coupangCategoryId)) {
+    throw new ManualInputError("coupangCategoryId", "쿠팡 카테고리 목록에 있는 번호를 골라 주세요.");
+  }
+  const value = String(coupangCategoryId);
+  const [taken] = await db
+    .select({ id: schema.categories.id, name: schema.categories.name })
+    .from(schema.categories)
+    .where(
+      exceptCategoryId === undefined
+        ? eq(schema.categories.coupangCategoryId, value)
+        : and(eq(schema.categories.coupangCategoryId, value), ne(schema.categories.id, exceptCategoryId)),
+    );
+  if (taken) throw new ManualInputError("coupangCategoryId", `이 쿠팡 카테고리는 이미 "${taken.name}"에 연결돼 있습니다.`);
+  return value;
+}
+
+export async function createCategory(
+  db: ContentDb,
+  { name, slug, coupangCategoryId }: { name: string; slug: string; coupangCategoryId?: number | null },
+): Promise<{ id: number }> {
   const n = name.trim();
   if (n.length < 1 || n.length > 30) throw new ManualInputError("name", "카테고리 이름은 1~30자로 입력하세요.");
   if (!isValidSlug(slug)) throw new ManualInputError("slug", "주소는 영문 소문자, 숫자, 하이픈으로 3~80자여야 합니다.");
   const [taken] = await db.select({ id: schema.categories.id }).from(schema.categories).where(eq(schema.categories.slug, slug));
   if (taken) throw new ManualInputError("slug", "이미 쓰고 있는 주소입니다.");
-  const [row] = await db.insert(schema.categories).values({ name: n, slug }).returning({ id: schema.categories.id });
+  const coupang = await checkCoupangId(db, coupangCategoryId);
+  const [row] = await db
+    .insert(schema.categories)
+    .values({ name: n, slug, coupangCategoryId: coupang })
+    .returning({ id: schema.categories.id });
   return { id: row!.id };
+}
+
+/** Links (or with null, unlinks) one of our categories to a Coupang best category. */
+export async function setCategoryCoupangId(
+  db: ContentDb,
+  { categoryId, coupangCategoryId }: { categoryId: number; coupangCategoryId: number | null },
+): Promise<void> {
+  if (!(await categoryExists(db, categoryId))) throw new ManualInputError("categoryId", "카테고리를 찾을 수 없습니다.");
+  const coupang = await checkCoupangId(db, coupangCategoryId, categoryId);
+  await db.update(schema.categories).set({ coupangCategoryId: coupang }).where(eq(schema.categories.id, categoryId));
 }
 
 export async function listCategoryOptions(db: ContentDb) {
@@ -91,6 +128,7 @@ export async function listCategoryOptions(db: ContentDb) {
       id: schema.categories.id,
       name: schema.categories.name,
       slug: schema.categories.slug,
+      coupangCategoryId: schema.categories.coupangCategoryId,
       productCount: sql<number>`(select count(*)::int from "products" p where p."category_id" = "categories"."id")`,
     })
     .from(schema.categories)

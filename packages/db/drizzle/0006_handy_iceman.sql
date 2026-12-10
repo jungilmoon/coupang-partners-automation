@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "categories_coupang_category_id_key" ON "categories" USING btree ("coupang_category_id");
