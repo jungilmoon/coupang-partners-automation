@@ -2,6 +2,22 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 9-3. 쿠팡 최종 승인 후 실제 API 전환 — 진행 중 (2026-12-11, 브랜치 `step-09-3-coupang-live`)
+
+### 한 일
+- 2026-12-11 쿠팡 파트너스 최종 승인. 사용자가 `.env.local`에 Open API 키를 넣고 `COUPANG_SUB_ID=cashpick`으로 설정함
+- `pnpm --filter worker coupang:verify`(`apps/worker/src/scripts/coupang-verify.ts`)를 추가함
+  - CoupangClient로 검색 1회와 딥링크 1회만 호출함. 로컬 DB에서만 실행되고, 키는 출력하지 않음
+- 실제 응답이 `src/schemas.ts`의 zod 검증을 그대로 통과함. 타입과 fixture는 고치지 않음
+  - 검색: productId·가격은 number, isRocket은 boolean, 이미지는 ads-partners.coupang.com, 링크는 link.coupang.com
+  - 딥링크: www.coupang.com → link.coupang.com 단축 링크
+- 로컬 `api_usage`에 coupang 호출 2건이 기록됨. 다시 실행하면 캐시에서 읽어서 호출이 늘지 않음
+
+### 남은 일
+- 운영 `.env.production`에 키, `COUPANG_SUB_ID`, `COUPANG_MOCK=false`를 넣고 web·worker를 다시 시작함 → 워커 일정 7/7
+- 호출 한도: 파트너스 도움말의 값을 확인한 뒤 `COUPANG_HOURLY_LIMIT` 조정(지금 20, 상한 30)
+- 운영 카테고리에는 쿠팡 카테고리 번호(`coupang_category_id`)가 없어서 베스트 상품 기반 주제 추천이 돌지 않고, 시즌 키워드의 카테고리 slug(living, kitchen 등)도 운영 카테고리와 맞지 않음. 어드민에서 카테고리 번호를 넣는 기능이 필요함
+
 ## 9-2단계. 수동 상품·링크 등록 — 코드 완료, 운영 확인 남음 (2026-11-28, 브랜치 `step-09-2-manual`)
 
 ### 한 일
