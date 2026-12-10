@@ -80,6 +80,8 @@ describe("generateDraft", () => {
     expect(req.system).toContain(FIXED_PROMPT_RULES);
     expect(FIXED_PROMPT_RULES).toContain("가격");
     expect(FIXED_PROMPT_RULES).toContain("입력에 없는 숫자");
+    // Products are named in prose, never by their internal id ("5번 상품").
+    expect(FIXED_PROMPT_RULES).toContain("번 상품");
     expect(req.user).toBe(buildUserMessage(input));
     // The structured-output schema it asks for must accept a valid guide draft.
     expect(req.schema.safeParse(makeDraft()).success).toBe(true);
