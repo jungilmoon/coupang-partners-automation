@@ -15,12 +15,13 @@ const MAX_PRICE = 100_000_000;
 /** Same rule as the price-check job: a change this large sends live posts back to review. */
 const BIG_CHANGE = 0.1;
 const LIVE: ("published" | "scheduled")[] = ["published", "scheduled"];
-const BASIS_STATUSES: ("published" | "scheduled" | "products_collected" | "draft" | "in_review")[] = [
+const BASIS_STATUSES: ("published" | "scheduled" | "products_collected" | "draft" | "in_review" | "needs_update")[] = [
   "published",
   "scheduled",
   "products_collected",
   "draft",
   "in_review",
+  "needs_update",
 ];
 
 export class ManualInputError extends Error {

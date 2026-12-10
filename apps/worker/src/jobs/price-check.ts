@@ -74,6 +74,17 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
     }
   }
 
+  // Posts to re-date: live posts showing a checked product, taken BEFORE flagging so a post sent
+  // to needs_update still gets the new basis date (else review stays locked on an old date).
+  const redate =
+    checkedIds.length > 0
+      ? await db
+          .selectDistinct({ id: schema.posts.id })
+          .from(schema.posts)
+          .innerJoin(schema.postProducts, eq(schema.postProducts.postId, schema.posts.id))
+          .where(and(inArray(schema.posts.status, LIVE), inArray(schema.postProducts.productId, checkedIds)))
+      : [];
+
   let flagged = 0;
   if (bigChangeIds.length > 0) {
     const affected = await db
@@ -90,14 +101,7 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
     }
   }
 
-  if (checkedIds.length > 0) {
-    const live = await db
-      .selectDistinct({ id: schema.posts.id })
-      .from(schema.posts)
-      .innerJoin(schema.postProducts, eq(schema.postProducts.postId, schema.posts.id))
-      .where(and(inArray(schema.posts.status, LIVE), inArray(schema.postProducts.productId, checkedIds)));
-    await refreshBasisDates(db, live.map((p) => p.id));
-  }
+  await refreshBasisDates(db, redate.map((p) => p.id));
 
   if (checkedIds.length > 0 || flagged > 0) await deps.revalidate();
   return { checked: candidates.length, updated, notFound, flagged, ...(failed > 0 ? { failed } : {}) };

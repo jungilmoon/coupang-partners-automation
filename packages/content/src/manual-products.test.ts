@@ -637,6 +637,15 @@ describe("recheckManualPrice", () => {
     expect((await postRow(published.id)).priceBasisDate).toBe("2026-11-28");
     expect((await postRow(unpublished.id)).priceBasisDate).toBe("2026-11-01");
   });
+
+  // 2026-12-11: a post sent to needs_update must be re-datable, or its review stays locked.
+  it("also refreshes the basis date of a needs_update post", async () => {
+    const cat = await makeCategory();
+    const a = await makeManualProduct(cat.id, { price: 40000, now: EARLIER });
+    const flagged = await insertPostWith([a.productId], "needs_update", { priceBasisDate: "2026-11-01" });
+    await recheckManualPrice(db, { productId: a.productId, price: 40000, now: NOW_KST_NEXT_DAY });
+    expect(await postRow(flagged.id)).toMatchObject({ status: "needs_update", priceBasisDate: "2026-11-28" });
+  });
 });
 
 describe("createManualPost", () => {

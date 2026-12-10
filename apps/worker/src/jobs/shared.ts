@@ -87,6 +87,6 @@ export async function refreshBasisDates(db: ContentDb, postIds: number[]): Promi
     await db
       .update(schema.posts)
       .set({ priceBasisDate: kstDate(r.oldest) })
-      .where(and(eq(schema.posts.id, r.postId), inArray(schema.posts.status, ["published", "scheduled", "products_collected", "draft", "in_review"])));
+      .where(and(eq(schema.posts.id, r.postId), inArray(schema.posts.status, ["published", "scheduled", "products_collected", "draft", "in_review", "needs_update"])));
   }
 }

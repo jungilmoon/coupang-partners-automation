@@ -143,6 +143,15 @@ describe("runPriceCheck", () => {
     expect(deps.revalidate).toHaveBeenCalledTimes(1);
   });
 
+  // 2026-12-11 production: a flagged post kept its old basis date, so the review screen locked approval.
+  it("also moves the basis date of a post it sends to needs_update", async () => {
+    await matchAll([15000, 54900, 129000, 74500, 239000]); // 15,000 → 89,000: big change
+    await runPriceCheck(makeDeps(db));
+    const post = await postById(db, postId);
+    expect(post.status).toBe("needs_update");
+    expect(post.priceBasisDate).toBe(NOW_KST_DATE);
+  });
+
   // The fixture price is 89,000. Old 80,900 → +10.01 % (big); old 80,910 → +9.99 % (small).
   it("treats a change of 10 % or more as big", async () => {
     await matchAll([80900, 54900, 129000, 74500, 239000]);
