@@ -8,6 +8,8 @@ const FIELDS: { name: keyof Settings; label: string }[] = [
   { name: "dailyPublishLimit", label: "하루 발행 상한 (건)" },
   { name: "coupangHourlyLimit", label: "쿠팡 API 시간당 호출 상한 (회)" },
   { name: "llmMonthlyBudgetKrw", label: "LLM 월 예산 (원)" },
+  { name: "topicAutoApproveDaily", label: "주제 자동 승인: 하루 최대 개수 (0이면 끔)" },
+  { name: "topicAutoApproveMinScorePct", label: "주제 자동 승인: 최소 점수 (%, 70 = 점수 0.7 이상)" },
 ];
 
 export function LimitsForm({ settings, limits }: { settings: Settings; limits: typeof SETTINGS_LIMITS }) {

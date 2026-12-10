@@ -2,6 +2,23 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 9-9단계. 주제 자동 승인 설정 — 코드 완료, 운영 확인 남음 (2026-12-11, 브랜치 `step-09-9-topic-auto-approve`)
+
+### 한 일
+- `docs/plan.md`: 데이터 모델(settings 두 칸, topics.auto_approved_at), 배치 규칙, 9-9단계 추가
+- DB 마이그레이션 `0007`
+  - `settings.topic_auto_approve_daily`(0~3, 기본 0=끔)
+  - `settings.topic_auto_approve_min_score_pct`(50~100, 기본 70)
+  - `topics.auto_approved_at`
+- `getSettings`/`updateSettings`에 두 설정 추가(범위 검사 포함)
+- 워커 `topic-suggest`: 점수 재계산 뒤, 설정이 켜져 있으면 카테고리가 있고 점수가 기준 이상인 대기 주제를 점수 순으로 승인함. 하루 개수는 KST 하루 동안의 `auto_approved_at`으로 셈. 결과에 `autoApproved` 건수
+- 어드민: 한도 화면에 두 칸과 설명, 주제 목록의 상태 옆에 "자동" 표시
+- 초안 승인(발행 전 검수)은 바뀌지 않음
+- 테스트: settings 갱신·5개 추가, topic-suggest 6개 추가(먼저 실패 확인). 전체 통과, typecheck, lint, web build 통과
+
+### 남은 일 (완료 기준)
+- 배포(마이그레이션 0007) → 한도 화면에서 켜기 → 다음 08:00(또는 주제 추천 "지금 실행") 뒤 자동 승인과 08:30 상품 수집·09:00 초안 확인
+
 ## 9-8. 본문에 내부 상품 번호가 나오지 않게 (2026-12-11, 브랜치 `step-09-8-product-refs`)
 
 ### 원인

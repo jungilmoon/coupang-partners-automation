@@ -230,6 +230,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 
 - 쿠팡을 부르는 작업은 동시에 하나만 실행합니다. 시간당 상한은 환경변수와 어드민 설정값 중 작은 값입니다(최대 30). 한도 때문에 기다려야 하면 실패로 세지 않고 그 시각으로 미룹니다(`deferred`).
 - 실패하면 3회까지 재시도합니다(지수 간격). 모든 실행은 `jobs`에 남기고, 오류 메시지에서 키·서명은 지웁니다.
+- 주제 자동 승인(선택, 기본 꺼짐): 08:00 주제 추천이 끝나면 카테고리가 있고 점수가 설정값 이상인 대기 주제를 점수 순으로 하루 최대 설정 개수(0~3)까지 승인합니다. 하루 개수는 `auto_approved_at`으로 세므로 다시 실행해도 늘지 않습니다. 초안 승인(발행 전 검수)은 그대로 사람이 합니다.
 - 한 번 실행당 생성량 상한: 주제 추천 5개, 상품 수집 2개 주제, 초안 생성 3개. 정해진 일정으로는 하루 한 번씩 돕니다. 어드민에서 손으로 다시 실행하면 그만큼 더 만들어지지만, 모두 사람 검수를 거칩니다. LLM 월 예산 자동 중지는 15단계에서 합니다.
 - 하루 발행 상한은 그날 발행한 글을 모두 셉니다. 발행 뒤 비공개로 돌린 글도 포함하므로 비공개로 자리를 비울 수 없습니다.
 - 가격 점검: 발행·예약 글의 상품을 오래 점검하지 않은 순으로 한 번에 10개까지 검색해 확인합니다. 가격이 10% 이상 바뀐 상품이 있는 글은 `업데이트 필요`로 내리고, 그보다 작은 변동은 새 가격과 새 기준일로 반영합니다. 검색 결과에 없다는 이유만으로 품절 처리하지 않습니다.
@@ -259,7 +260,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | 테이블 | 주요 컬럼 |
 | --- | --- |
 | `categories` | id, name, slug, coupang\_category\_id |
-| `topics` | id, title, keyword, category\_id, source(시즌/베스트/성과/수동), status, score, base\_score(추천 때 원래 점수), score\_reason(점수 설명) |
+| `topics` | id, title, keyword, category\_id, source(시즌/베스트/성과/수동), status, score, base\_score(추천 때 원래 점수), score\_reason(점수 설명), auto\_approved\_at(자동 승인 시각, 사람이 승인하면 비어 있음) |
 | `products` | id, coupang\_product\_id, name, price, image\_url, is\_rocket, category\_id, last\_checked\_at, is\_available, tried\_by\_me, source(api/manual: API로 받았는지, 관리자가 직접 넣었는지) |
 | `product_prices` | product\_id, price, checked\_at (가격 이력) |
 | `links` | id, product\_id, deeplink\_url, sub\_id, created\_at |
@@ -273,7 +274,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | `jobs` | name, started\_at, finished\_at, status(running/succeeded/failed/deferred), error, trigger(schedule/manual), attempt, detail(처리 건수) |
 | `deals` | deal\_date, product\_id, rank, collected\_at (골드박스 특가, `/deals`용) |
 | `admins` | id, email, role, mfa\_enabled |
-| `settings` | daily\_publish\_limit(기본 3, 1\~10), coupang\_hourly\_limit(기본 20, 30 이하), llm\_monthly\_budget\_krw (한 행, 어드민 한도 화면에서 수정) |
+| `settings` | daily\_publish\_limit(기본 3, 1\~10), coupang\_hourly\_limit(기본 20, 30 이하), llm\_monthly\_budget\_krw, topic\_auto\_approve\_daily(하루 자동 승인 주제 수, 기본 0=끔, 0\~3), topic\_auto\_approve\_min\_score\_pct(자동 승인 최소 점수 %, 기본 70, 50\~100) (한 행, 어드민 한도 화면에서 수정) |
 
 쿠팡 리포트는 Sub ID 단위로만 집계되므로, 글별 성과는 `/go` 클릭 로그와 합쳐서 추정합니다. 구체적으로는 주문 리포트의 상품 ID를 우리 상품과 맞춘 뒤, 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 주문·수수료를 나눕니다. 우리 클릭이 없는 상품의 주문은 "글 밖에서 발생"으로 따로 보여 줍니다. 주제 추천 점수는 `원래 점수 + 0.3 × 카테고리 성과 지수`(최대 1)이고, 지수는 지난 14일 카테고리 수수료(없으면 클릭)를 1위 대비 비율로 계산합니다. Sub ID를 카테고리별로 나눠 등록하면 정확도가 올라갑니다(등록 가능 개수는 최종 승인 후 확인 필요).
 
@@ -733,6 +734,17 @@ GitHub Actions로 PR마다 lint·typecheck·test 실행. 오류 알림은 텔레
 ```
 
 **완료 기준:** 운영 어드민에서 카테고리에 쿠팡 번호를 연결하고 주제 추천을 실행하면, 출처 "베스트" 주제와 시즌 주제가 그 카테고리로 만들어진다.
+
+### 9-9단계. 주제 자동 승인 설정
+
+```text
+어드민 한도 화면에 "주제 자동 승인"(하루 개수 0~3, 기본 0=끔)과 "최소 점수 %"(50~100, 기본 70)를 추가해줘.
+켜져 있으면 08:00 주제 추천이 끝난 뒤, 카테고리가 있고 점수가 기준 이상인 대기 주제를 점수 순으로 승인해.
+하루 개수는 topics.auto_approved_at으로 세서 다시 실행해도 넘지 않게 하고, 주제 화면에 "자동 승인" 표시를 붙여줘.
+초안 승인은 계속 사람이 해.
+```
+
+**완료 기준:** 설정을 켜면 다음 주제 추천 실행 뒤 기준을 넘는 주제가 하루 개수만큼 승인되고, 상품 수집과 초안 작성이 이어진다.
 
 ## 작업 순서 2부: 숏폼과 완전 자동화 (10~15단계)
 

@@ -50,6 +50,13 @@
       "when": 1796923847854,
       "tag": "0006_handy_iceman",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796935026114,
+      "tag": "0007_dusty_ultimates",
+      "breakpoints": true
     }
   ]
 }

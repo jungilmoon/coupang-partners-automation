@@ -61,7 +61,14 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
                 {t.score.toFixed(2)}
                 {t.scoreReason && <span className="block text-xs text-neutral-500">{t.scoreReason}</span>}
               </td>
-              <td>{TOPIC_STATUS_LABELS[t.status]}</td>
+              <td>
+                {TOPIC_STATUS_LABELS[t.status]}
+                {t.autoApprovedAt && (
+                  <span className="badge ml-1 bg-purple-100 text-purple-800" title="08:00 주제 추천이 한도 설정에 따라 자동으로 승인했습니다">
+                    자동
+                  </span>
+                )}
+              </td>
               <td className="flex flex-wrap gap-1">
                 {ACTIONS.filter((a) => a.to !== t.status).map((a) => (
                   <form key={a.to} action={setTopicStatusAction.bind(null, t.id, a.to)}>

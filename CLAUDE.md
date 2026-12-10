@@ -107,6 +107,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 성과 리포트 (`@repo/content/src/reports.ts`, `/admin/reports`)
 - 클릭은 `/go` 기록(`clicks`)을, 주문과 수수료는 쿠팡 주문 리포트 원본(`report_orders`, 상품 단위)을 씁니다. 주문은 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 나누고, 클릭이 없으면 "글 밖에서 발생"으로 둡니다.
+- 주제 자동 승인(9-9단계, 기본 꺼짐): `settings.topic_auto_approve_daily`(0~3)와 최소 점수 %를 한도 화면에서 정합니다. 08:00 주제 추천이 끝난 뒤 카테고리가 있고 점수가 기준 이상인 대기 주제를 하루 개수만큼 승인하고 `topics.auto_approved_at`을 남깁니다. 초안 승인은 항상 사람이 합니다.
 - 주제 점수는 `score = min(1, base_score + 0.3 × 카테고리 성과 지수)`입니다(지난 14일, `rescoreTopics`). 대기 주제만 다시 계산하며, 승인이나 발행은 하지 않습니다.
 - CSV는 `toCsv`로 만듭니다. BOM과 CRLF를 쓰고, 글자 칸의 수식은 무력화합니다.
 - 시드는 실행 시각 기준 지난 13일의 가짜 성과 데이터를 넣습니다(`seed(db, { now })`).

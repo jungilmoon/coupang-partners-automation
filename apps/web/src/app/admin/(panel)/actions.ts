@@ -232,6 +232,8 @@ export async function saveLimitsAction(_prev: ActionResult, formData: FormData):
       dailyPublishLimit: toInt(formData.get("dailyPublishLimit")),
       coupangHourlyLimit: toInt(formData.get("coupangHourlyLimit")),
       llmMonthlyBudgetKrw: toInt(formData.get("llmMonthlyBudgetKrw")),
+      topicAutoApproveDaily: toInt(formData.get("topicAutoApproveDaily")),
+      topicAutoApproveMinScorePct: toInt(formData.get("topicAutoApproveMinScorePct")),
     });
   } catch (e) {
     if (e instanceof SettingsValidationError) return { error: e.message };

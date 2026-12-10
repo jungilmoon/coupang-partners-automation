@@ -5,12 +5,22 @@ import * as schema from "./schema";
 
 type AnyDb = PgDatabase<PgQueryResultHKT, typeof schema>;
 
-export type Settings = { dailyPublishLimit: number; coupangHourlyLimit: number; llmMonthlyBudgetKrw: number };
+export type Settings = {
+  dailyPublishLimit: number;
+  coupangHourlyLimit: number;
+  llmMonthlyBudgetKrw: number;
+  /** Topics the 08:00 job may approve per KST day; 0 = off (step 9-9). */
+  topicAutoApproveDaily: number;
+  /** Minimum topic score, in percent, for auto-approval. */
+  topicAutoApproveMinScorePct: number;
+};
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   dailyPublishLimit: 3,
   coupangHourlyLimit: 20,
   llmMonthlyBudgetKrw: 30_000,
+  topicAutoApproveDaily: 0,
+  topicAutoApproveMinScorePct: 70,
 });
 
 /** Coupang hourly calls can never exceed 30 (policy); no bulk publishing beyond 10 a day. */
@@ -18,12 +28,16 @@ export const SETTINGS_LIMITS = Object.freeze({
   dailyPublishLimit: Object.freeze({ min: 1, max: 10 }),
   coupangHourlyLimit: Object.freeze({ min: 1, max: 30 }),
   llmMonthlyBudgetKrw: Object.freeze({ min: 0, max: 10_000_000 }),
+  topicAutoApproveDaily: Object.freeze({ min: 0, max: 3 }),
+  topicAutoApproveMinScorePct: Object.freeze({ min: 50, max: 100 }),
 });
 
 const FIELD_LABELS: Record<keyof Settings, string> = {
   dailyPublishLimit: "하루 발행 상한",
   coupangHourlyLimit: "쿠팡 시간당 호출 상한",
   llmMonthlyBudgetKrw: "LLM 월 예산",
+  topicAutoApproveDaily: "하루 자동 승인 주제 수",
+  topicAutoApproveMinScorePct: "자동 승인 최소 점수",
 };
 
 export class SettingsValidationError extends Error {
@@ -41,6 +55,8 @@ export async function getSettings<T extends PgQueryResultHKT>(db: PgDatabase<T, 
     dailyPublishLimit: row.dailyPublishLimit,
     coupangHourlyLimit: row.coupangHourlyLimit,
     llmMonthlyBudgetKrw: row.llmMonthlyBudgetKrw,
+    topicAutoApproveDaily: row.topicAutoApproveDaily,
+    topicAutoApproveMinScorePct: row.topicAutoApproveMinScorePct,
   };
 }
 
