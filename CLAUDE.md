@@ -88,6 +88,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 사이트 이름은 캐시픽(CashPick)입니다. 이름, 메뉴, 운영자 연락처는 `src/lib/site.ts` 한 곳에서 관리합니다.
 - 공개 데이터는 `src/lib/public-data.ts`의 캐시 함수(`"use cache"` + `cacheTag(PUBLIC_TAG)`)로만 읽습니다. 글 상태나 본문을 바꾸는 어드민 액션은 `updateTag(PUBLIC_TAG)`를 호출합니다.
 - 글 본문은 `GuideArticle` 템플릿 하나로 그립니다. 상품 링크가 있는 모든 페이지(글, 카테고리, 검색)는 h1 바로 아래에 `Disclosure` 컴포넌트를 둡니다.
+- 메뉴와 첫 화면의 카테고리는 발행 글이 있는 것만 보여 줍니다(`listCategories`). 글이 없는 카테고리 페이지는 열리지만 noindex입니다(`indexable`).
 - 가격은 기준일이 있을 때만 보여 줍니다. 가격을 점검하지 않은 상품과 기준일 없는 글은 독자 화면에 나오지 않습니다.
 - 상품으로 가는 링크는 반드시 `ProductLink`(`/go/...`, `rel="sponsored nofollow"`, 새 창, 일반 `<a>`)를 씁니다. 가격은 항상 기준일과 함께 보여 줍니다.
 - `/go/[linkId]`는 쿠팡 도메인만 허용하고, 클릭(링크, 발행 글, referrer origin+path)만 기록한 뒤 302로 보냅니다. 봇과 HEAD 요청은 기록하지 않습니다.
