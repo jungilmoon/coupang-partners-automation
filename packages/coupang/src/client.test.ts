@@ -124,6 +124,34 @@ describe("CoupangClient", () => {
     await expect(client.goldbox()).rejects.toBeInstanceOf(CoupangApiError);
   });
 
+  it("refuses a search keyword over 50 characters without sending it", async () => {
+    const { client, transport } = setup();
+    await expect(client.search("가".repeat(51))).rejects.toThrow(/50/);
+    expect(transport).not.toHaveBeenCalled();
+    await expect(client.search("가".repeat(50))).resolves.toBeTruthy();
+  });
+
+  it("reads rCode and rMessage of an error body that has no data field", async () => {
+    const { client } = setup({
+      transport: async () => ({ status: 200, json: { rCode: "400", rMessage: "keyword maximum length is 50" } }),
+    });
+    const err = (await client.search("텐트").catch((e: unknown) => e)) as CoupangApiError;
+    expect(err).toBeInstanceOf(CoupangApiError);
+    expect(err.rCode).toBe("400");
+    expect(err.message).toContain("keyword maximum length is 50");
+  });
+
+  it("keeps the gateway's code and message when the body is not the rCode envelope", async () => {
+    const { client } = setup({
+      transport: async () => ({ status: 200, json: { code: "ERROR", message: "keyword is too long", transactionId: "t-1" } }),
+    });
+    const err = (await client.search("텐트").catch((e: unknown) => e)) as CoupangApiError;
+    expect(err).toBeInstanceOf(CoupangApiError);
+    expect(err.rCode).toBe("unknown");
+    expect(err.message).toContain("ERROR: keyword is too long");
+    expect(err.message).not.toContain("t-1");
+  });
+
   it("rejects responses whose shape does not match the schema", async () => {
     const { client } = setup({
       transport: async () => ({ status: 200, json: { rCode: "0", rMessage: "", data: { unexpected: true } } }),

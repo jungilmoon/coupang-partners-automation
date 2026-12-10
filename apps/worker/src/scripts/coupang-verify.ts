@@ -1,7 +1,8 @@
 // One-time check after Coupang Partners final approval (docs/plan.md "최종 승인 전후"):
 // exactly 1 search + 1 deeplink through CoupangClient (limits, api_usage, cache all apply),
 // against the LOCAL database only. Prints the shape of the answers, never the keys.
-//   pnpm --filter worker coupang:verify
+//   pnpm --filter worker coupang:verify            (search "에어프라이어" + 1 deeplink)
+//   pnpm --filter worker coupang:verify -- "검색어"  (that search only, to diagnose a keyword)
 import { createCoupangClientWithDb } from "@repo/coupang";
 import { createDb } from "@repo/db";
 import { loadRootEnv } from "../env";
@@ -39,10 +40,13 @@ const { db, close } = createDb(url);
 const coupang = createCoupangClientWithDb(db);
 let ok = true;
 try {
-  const result = await coupang.search("에어프라이어", { limit: 3 });
+  const keyword = process.argv.slice(2).find((a) => a !== "--")?.trim();
+  const result = await coupang.search(keyword || "에어프라이어", { limit: 3 });
   const first = result.productData[0];
   console.log(`[search] OK · 상품 ${result.productData.length}개`);
-  if (first) {
+  if (keyword) {
+    console.log(`[search] 검색어 ${keyword.length}자: 딥링크는 건너뜀`);
+  } else if (first) {
     console.log(
       `  첫 상품: productId=${first.productId} (${typeof first.productId}), 가격=${first.productPrice} (${typeof first.productPrice}), ` +
         `로켓=${first.isRocket}, 이미지=${hostOf(first.productImage)}, 링크=${hostOf(first.productUrl)}`,
