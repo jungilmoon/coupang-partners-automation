@@ -2,6 +2,19 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 9-6단계. 빈 카테고리 숨기기 — 코드 완료, 운영 확인 남음 (2026-12-11, 브랜치 `step-09-6-empty-categories`)
+
+### 한 일
+- 운영 카테고리 20개 생성(쿠팡 연결 13개, 연결 없음 7개). 서버에서 `createCategory`·`setCategoryCoupangId`로 만들고, 주방가전의 1013은 새 "주방용품"으로 옮김
+- `docs/plan.md` 글 화면 규칙: 발행 글이 없는 카테고리는 메뉴·첫 화면에서 숨기고 noindex
+- `listCategories`: 발행 글이 1편 이상인 카테고리만 돌려줌(초안·예약·비공개는 세지 않음)
+- `getCategoryPage`: `indexable`(발행 글 여부). `/c/[category]`는 글이 없으면 `robots: noindex, follow`. 페이지는 계속 열림(대가성 문구 그대로)
+- 사이트맵은 이미 글이 있는 카테고리만 넣고 있어 그대로 둠
+- 테스트: public-site 6개 추가(먼저 실패 확인), 전체 통과. 로컬 `next start`로 확인: 빈 카테고리 noindex, 메뉴에는 글 있는 카테고리만
+
+### 남은 일 (완료 기준)
+- 배포 후 cashpick.kr 메뉴·첫 화면에 주방가전만 보이고, `/c/beauty`에 noindex가 붙는지 확인
+
 ## 9-5. 가격 점검 검색어 길이 오류 수정 (2026-12-11, 브랜치 `step-09-5-price-check`)
 
 ### 원인

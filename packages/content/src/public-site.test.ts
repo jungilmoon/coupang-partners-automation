@@ -238,26 +238,42 @@ describe("public-site", () => {
   });
 
   describe("listCategories", () => {
-    it("returns every category by id with published-only post counts", async () => {
-      expect(await listCategories(db)).toEqual([
-        { slug: "kitchen", name: "주방", postCount: 1 },
-        { slug: "baby", name: "육아", postCount: 0 },
-        { slug: "digital", name: "디지털", postCount: 0 },
-        { slug: "camping", name: "캠핑", postCount: 0 },
-        { slug: "living", name: "생활", postCount: 0 },
-      ]);
+    it("returns only categories with at least one published post, by id (step 9-6)", async () => {
+      expect(await listCategories(db)).toEqual([{ slug: "kitchen", name: "주방", postCount: 1 }]);
     });
 
-    it("counts a newly published post", async () => {
+    it("shows a category once a post in it is published", async () => {
       await setStatus(db, IN_REVIEW_SLUG, "published", new Date("2026-11-26T01:00:00Z"));
+      expect((await listCategories(db)).map((c) => c.slug)).toEqual(["kitchen", "camping"]);
       const camping = (await listCategories(db)).find((c) => c.slug === "camping")!;
       expect(camping.postCount).toBe(1);
+    });
+
+    it("hides a category again when its only published post is unpublished", async () => {
+      await setStatus(db, PUBLISHED_SLUG, "unpublished");
+      expect(await listCategories(db)).toEqual([]);
+    });
+
+    it("does not count draft, in-review or scheduled posts", async () => {
+      await setStatus(db, IN_REVIEW_SLUG, "scheduled");
+      expect((await listCategories(db)).map((c) => c.slug)).toEqual(["kitchen"]);
     });
   });
 
   describe("getCategoryPage", () => {
     it("returns null for an unknown category", async () => {
       expect(await getCategoryPage(db, "no-such-category")).toBeNull();
+    });
+
+    it("marks a category with published posts as indexable", async () => {
+      expect((await getCategoryPage(db, "kitchen"))!.indexable).toBe(true);
+    });
+
+    it("still returns a category without published posts, marked not indexable (noindex)", async () => {
+      const page = (await getCategoryPage(db, "baby"))!;
+      expect(page.category).toEqual({ slug: "baby", name: "육아" });
+      expect(page.posts).toEqual([]);
+      expect(page.indexable).toBe(false);
     });
 
     it("returns the kitchen category with its published posts and available products", async () => {

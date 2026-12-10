@@ -21,6 +21,8 @@ export async function generateMetadata({ params }: PageProps<"/c/[category]">): 
     title: `${page.category.name} 구매 가이드`,
     description: `${page.category.name} 카테고리의 구매 가이드와 상품 모음`,
     alternates: { canonical: `/c/${page.category.slug}` },
+    // No published guide yet: keep the page out of search results until one is published.
+    ...(page.indexable ? {} : { robots: { index: false, follow: true } }),
   };
 }
 

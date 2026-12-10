@@ -153,6 +153,7 @@ export async function listPublishedPosts(
   );
 }
 
+/** Categories for the menu and home page: only those with a published post (empty ones stay hidden, step 9-6). */
 export async function listCategories(db: ContentDb) {
   return db
     .select({
@@ -161,7 +162,7 @@ export async function listCategories(db: ContentDb) {
       postCount: sql<number>`count(${schema.posts.id})::int`,
     })
     .from(schema.categories)
-    .leftJoin(schema.posts, and(eq(schema.posts.categoryId, schema.categories.id), published))
+    .innerJoin(schema.posts, and(eq(schema.posts.categoryId, schema.categories.id), published))
     .groupBy(schema.categories.id)
     .orderBy(asc(schema.categories.id));
 }
@@ -202,6 +203,8 @@ export async function getCategoryPage(db: ContentDb, slug: string) {
   return {
     category: { slug: category.slug, name: category.name },
     posts,
+    // A category without published guides is thin content: the page stays reachable but noindex.
+    indexable: posts.length > 0,
     products: products.map((p) => ({
       productId: p.id,
       name: p.name,
