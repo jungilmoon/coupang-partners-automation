@@ -77,4 +77,6 @@ export {
   listCategoryOptions,
   parseCoupangProductId,
   recheckManualPrice,
+  setCategoryCoupangId,
 } from "./manual-products";
+export { COUPANG_BEST_CATEGORIES, isCoupangBestCategoryId, shortenProductKeyword } from "./coupang-categories";

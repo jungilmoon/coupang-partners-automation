@@ -9,11 +9,11 @@ const PRICE_BASIS_DATE = "2026-11-25";
 const MOCK_SUB_ID = "mock";
 
 const CATEGORIES = [
-  { slug: "kitchen", name: "주방", products: ["에어프라이어 5L", "전기포트 1.7L", "무선 핸드블렌더", "스테인리스 냄비 3종", "실리콘 조리도구 세트", "원두 그라인더"] },
-  { slug: "baby", name: "육아", products: ["휴대용 유모차", "젖병 소독기", "아기 체온계", "기저귀 정리함", "아기 욕조", "수유 쿠션"] },
-  { slug: "digital", name: "디지털", products: ["무선 이어폰", "보조배터리 20000mAh", "기계식 키보드", "USB-C 멀티허브", "웹캠 FHD", "모니터 받침대"] },
-  { slug: "camping", name: "캠핑", products: ["원터치 텐트 4인용", "캠핑 의자", "LED 랜턴", "아이스박스 25L", "캠핑 테이블", "침낭 동계용"] },
-  { slug: "living", name: "생활", products: ["무선 청소기", "제습기 10L", "가습기 4L", "전기요", "빨래 건조대", "멀티탭 6구"] },
+  { slug: "kitchen", coupang: 1013, name: "주방", products: ["에어프라이어 5L", "전기포트 1.7L", "무선 핸드블렌더", "스테인리스 냄비 3종", "실리콘 조리도구 세트", "원두 그라인더"] },
+  { slug: "baby", coupang: 1011, name: "육아", products: ["휴대용 유모차", "젖병 소독기", "아기 체온계", "기저귀 정리함", "아기 욕조", "수유 쿠션"] },
+  { slug: "digital", coupang: 1016, name: "디지털", products: ["무선 이어폰", "보조배터리 20000mAh", "기계식 키보드", "USB-C 멀티허브", "웹캠 FHD", "모니터 받침대"] },
+  { slug: "camping", coupang: 1017, name: "캠핑", products: ["원터치 텐트 4인용", "캠핑 의자", "LED 랜턴", "아이스박스 25L", "캠핑 테이블", "침낭 동계용"] },
+  { slug: "living", coupang: 1014, name: "생활", products: ["무선 청소기", "제습기 10L", "가습기 4L", "전기요", "빨래 건조대", "멀티탭 6구"] },
 ] as const;
 
 export const SEED_COUNTS = {
@@ -51,7 +51,7 @@ export async function seed<T extends PgQueryResultHKT>(
     const categoryRows = await tx
       .insert(schema.categories)
       // Fake Coupang category ids (mock mode serves the same best-category fixture for any id).
-      .values(CATEGORIES.map(({ slug, name }, i) => ({ slug, name, coupangCategoryId: String(1001 + i) })))
+      .values(CATEGORIES.map(({ slug, name, coupang }) => ({ slug, name, coupangCategoryId: String(coupang) })))
       .returning();
     const categoryIdBySlug = new Map(categoryRows.map((c) => [c.slug, c.id]));
 
