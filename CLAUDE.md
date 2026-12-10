@@ -81,6 +81,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 승인 규칙
   - 승인은 `approveDraft()` 하나로만 합니다. 서버에서 점검 5종을 다시 하고, 통과하면 하루 발행 상한(`settings`) 안의 가장 빠른 10:00 KST에 예약합니다.
   - `published`로는 수동 전환할 수 없습니다(`ALLOWED_TRANSITIONS`). 일괄 승인은 만들지 않습니다.
+  - "업데이트 필요" 글은 검수 큐 맨 위에 보이고, "검토 시작"으로 검수 대기로 옮긴 뒤 다시 승인합니다. 가격 점검은 이런 글의 기준일도 갱신합니다.
 - `cacheComponents` 때문에 세션이나 DB를 읽는 부분은 `<Suspense>` 안에 둡니다. 패널 레이아웃이 children을 감쌉니다.
 - `src/lib/db.ts`(`getDb()`)는 서버 전용입니다. 클라이언트 컴포넌트에서는 `@repo/content`와 `@repo/db`를 `import type`으로만 씁니다.
 
@@ -126,6 +127,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Claude Code 설정 (`.claude/`)
 - 훅: Edit/Write 후 `.claude/hooks/lint.mjs`가 `pnpm lint`를 실행합니다. 실패하면 오류가 Claude에게 전달되니 바로 고칩니다.
+- 훅: 사용자가 메시지를 보낼 때마다 `.claude/hooks/korean-reminder.mjs`가 "사용자에게 쓰는 글은 모두 한국어" 규칙을 Claude에게 붙입니다(UserPromptSubmit).
 - `/next-step`: progress.md를 읽고 다음 단계 계획을 세웁니다.
 - 서브에이전트: 커밋 전에는 `policy-reviewer`로 절대 규칙 위반을 검토합니다. 기능 구현 전에는 `test-writer`로 실패하는 테스트부터 씁니다.
 - Playwright MCP(`.mcp.json`): 브라우저로 화면을 열어 확인합니다. 스크린샷은 `.playwright-mcp/`에 저장되고, 이 폴더는 git에서 제외됩니다.

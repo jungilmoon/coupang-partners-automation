@@ -11,6 +11,17 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/korean-reminder.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
