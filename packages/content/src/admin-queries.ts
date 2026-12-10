@@ -64,6 +64,7 @@ export async function listTopics(db: ContentDb, { status }: { status?: TopicStat
       score: schema.topics.score,
       baseScore: schema.topics.baseScore,
       scoreReason: schema.topics.scoreReason,
+      autoApprovedAt: schema.topics.autoApprovedAt,
       categoryId: schema.topics.categoryId,
       categoryName: schema.categories.name,
       createdAt: schema.topics.createdAt,

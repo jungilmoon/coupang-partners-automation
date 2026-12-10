@@ -1,8 +1,8 @@
 // 08:00 KST — suggest topic candidates (pending; a person approves them in /admin/topics).
 // Sources: a season keyword calendar and each category's Coupang best sellers.
 import { rescoreTopics, shortenProductKeyword } from "@repo/content";
-import { schema } from "@repo/db";
-import { gte } from "drizzle-orm";
+import { getSettings, schema } from "@repo/db";
+import { and, asc, count, desc, eq, gte, isNotNull } from "drizzle-orm";
 import { kstDate } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
@@ -90,5 +90,33 @@ export async function runTopicSuggest(deps: JobDeps, { max = 5 }: { max?: number
   }
   // Re-rank every pending topic with the last 14 days of category performance (step 8).
   await rescoreTopics(db, { now });
-  return { created: out.length };
+  const autoApproved = await autoApproveTopics(deps, now);
+  return { created: out.length, ...(autoApproved > 0 ? { autoApproved } : {}) };
+}
+
+/**
+ * Step 9-9 (off by default): approve the best pending topics that have a category and reach the
+ * minimum score, at most `topicAutoApproveDaily` per KST day (counted by auto_approved_at, so a
+ * second run the same day adds nothing). Collection and drafting follow; drafts still need a person.
+ */
+async function autoApproveTopics({ db }: JobDeps, now: Date): Promise<number> {
+  const { topicAutoApproveDaily: daily, topicAutoApproveMinScorePct: minPct } = await getSettings(db);
+  if (daily <= 0) return 0;
+  const dayStart = new Date(`${kstDate(now)}T00:00:00+09:00`);
+  const [done] = await db.select({ n: count() }).from(schema.topics).where(gte(schema.topics.autoApprovedAt, dayStart));
+  const remaining = daily - Number(done?.n ?? 0);
+  if (remaining <= 0) return 0;
+  const picks = await db
+    .select({ id: schema.topics.id })
+    .from(schema.topics)
+    .where(and(eq(schema.topics.status, "pending"), isNotNull(schema.topics.categoryId), gte(schema.topics.score, minPct / 100)))
+    .orderBy(desc(schema.topics.score), asc(schema.topics.id))
+    .limit(remaining);
+  for (const p of picks) {
+    await db
+      .update(schema.topics)
+      .set({ status: "approved", autoApprovedAt: now })
+      .where(and(eq(schema.topics.id, p.id), eq(schema.topics.status, "pending")));
+  }
+  return picks.length;
 }

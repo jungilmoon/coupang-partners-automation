@@ -1,7 +1,7 @@
 // 08:00 KST topic suggestions: season calendar + category best sellers, at most 5 a day.
 import type { CoupangClient, CoupangProduct } from "@repo/coupang";
-import { schema } from "@repo/db";
-import { asc, eq, gt, max } from "drizzle-orm";
+import { schema, updateSettings } from "@repo/db";
+import { and, asc, desc, eq, gt, gte, isNotNull, max } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NOW, apiUsageCount, categoryIdBySlug, createSeededDb, makeDeps, type TestDb } from "../test-helpers";
 import { runTopicSuggest } from "./index";
@@ -365,5 +365,90 @@ describe("runTopicSuggest: base score and category performance (step 8)", () => 
     const nonPending = before.filter((t) => t.status !== "pending");
     await runTopicSuggest(makeDeps(db));
     for (const t of nonPending) expect(await topic(t.id)).toEqual(t);
+  });
+});
+
+// Step 9-9: optional auto-approval of the best pending topics (drafts are still approved by a person).
+describe("runTopicSuggest: topic auto-approval", () => {
+  let db: TestDb;
+
+  beforeEach(async () => {
+    db = await seededDb();
+  });
+
+  async function setAuto(daily: number, minPct = 70) {
+    await updateSettings(db, { topicAutoApproveDaily: daily, topicAutoApproveMinScorePct: minPct });
+  }
+
+  const autoApproved = async () =>
+    db.select().from(schema.topics).where(isNotNull(schema.topics.autoApprovedAt)).orderBy(desc(schema.topics.score));
+
+  it("is off by default: nothing is approved", async () => {
+    const detail = await runTopicSuggest(makeDeps(db));
+    expect(detail.autoApproved ?? 0).toBe(0);
+    expect(await autoApproved()).toEqual([]);
+  });
+
+  it("approves the highest-scoring pending topics that have a category and reach the minimum score", async () => {
+    await setAuto(2, 70);
+    const detail = await runTopicSuggest(makeDeps(db));
+    const approved = await autoApproved();
+    expect(detail.autoApproved).toBe(approved.length);
+    expect(approved.length).toBeLessThanOrEqual(2);
+    expect(approved.length).toBeGreaterThan(0);
+    for (const t of approved) {
+      expect(t.status).toBe("approved");
+      expect(t.categoryId).not.toBeNull();
+      expect(t.score).toBeGreaterThanOrEqual(0.7);
+      expect(t.autoApprovedAt?.toISOString()).toBe(NOW.toISOString());
+    }
+    // No eligible pending topic scores higher than the lowest one approved.
+    const lowest = Math.min(...approved.map((t) => t.score));
+    const leftover = await db
+      .select()
+      .from(schema.topics)
+      .where(and(eq(schema.topics.status, "pending"), isNotNull(schema.topics.categoryId), gte(schema.topics.score, 0.7)));
+    if (approved.length === 2) for (const t of leftover) expect(t.score).toBeLessThanOrEqual(lowest);
+  });
+
+  it("never approves a topic without a category or below the minimum score", async () => {
+    await db.update(schema.topics).set({ categoryId: null }).where(eq(schema.topics.status, "pending"));
+    await setAuto(3, 70);
+    await runTopicSuggest(makeDeps(db));
+    for (const t of await autoApproved()) {
+      expect(t.categoryId).not.toBeNull();
+      expect(t.score).toBeGreaterThanOrEqual(0.7);
+    }
+    // With a 100 % minimum only topics whose (rescored) score is exactly 1 may pass.
+    const db2 = await seededDb();
+    await updateSettings(db2, { topicAutoApproveDaily: 3, topicAutoApproveMinScorePct: 100 });
+    await runTopicSuggest(makeDeps(db2));
+    const approved2 = await db2.select().from(schema.topics).where(isNotNull(schema.topics.autoApprovedAt));
+    for (const t of approved2) expect(t.score).toBeGreaterThanOrEqual(1);
+  });
+
+  it("counts the day's auto-approvals, so running again the same KST day does not exceed the limit", async () => {
+    await setAuto(1, 50);
+    await runTopicSuggest(makeDeps(db));
+    expect(await autoApproved()).toHaveLength(1);
+    const again = await runTopicSuggest(makeDeps(db));
+    expect(again.autoApproved ?? 0).toBe(0);
+    expect(await autoApproved()).toHaveLength(1);
+  });
+
+  it("allows new auto-approvals on the next KST day", async () => {
+    await setAuto(1, 50);
+    await runTopicSuggest(makeDeps(db));
+    await runTopicSuggest(makeDeps(db, { now: new Date(NOW.getTime() + DAY) }));
+    expect(await autoApproved()).toHaveLength(2);
+  });
+
+  it("never touches held or rejected topics", async () => {
+    await db.update(schema.topics).set({ status: "held", score: 0.99 }).where(eq(schema.topics.status, "pending"));
+    const before = await db.select().from(schema.topics).where(eq(schema.topics.status, "held"));
+    await setAuto(3, 50);
+    await runTopicSuggest(makeDeps(db));
+    const after = await db.select().from(schema.topics).where(eq(schema.topics.status, "held"));
+    expect(after.map((t) => t.id).sort()).toEqual(before.map((t) => t.id).sort());
   });
 });

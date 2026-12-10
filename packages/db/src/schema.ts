@@ -64,6 +64,8 @@ export const topics = pgTable(
     baseScore: real("base_score").notNull().default(0),
     // Why the score is what it is, shown in /admin/topics.
     scoreReason: text("score_reason"),
+    // Set when the 08:00 job approved the topic itself (step 9-9); null when a person approved it.
+    autoApprovedAt: timestamp("auto_approved_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [index("topics_status_score_idx").on(t.status, t.score)],
@@ -295,6 +297,9 @@ export const settings = pgTable(
     dailyPublishLimit: integer("daily_publish_limit").notNull().default(3),
     coupangHourlyLimit: integer("coupang_hourly_limit").notNull().default(20),
     llmMonthlyBudgetKrw: integer("llm_monthly_budget_krw").notNull().default(30000),
+    // Topic auto-approval (step 9-9): 0 = off. Drafts are still approved by a person.
+    topicAutoApproveDaily: integer("topic_auto_approve_daily").notNull().default(0),
+    topicAutoApproveMinScorePct: integer("topic_auto_approve_min_score_pct").notNull().default(70),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow()
@@ -305,5 +310,7 @@ export const settings = pgTable(
     check("settings_daily_publish_limit_range", sql`${t.dailyPublishLimit} between 1 and 10`),
     check("settings_coupang_hourly_limit_range", sql`${t.coupangHourlyLimit} between 1 and 30`),
     check("settings_llm_budget_nonnegative", sql`${t.llmMonthlyBudgetKrw} >= 0`),
+    check("settings_topic_auto_approve_daily_range", sql`${t.topicAutoApproveDaily} between 0 and 3`),
+    check("settings_topic_auto_approve_min_score_range", sql`${t.topicAutoApproveMinScorePct} between 50 and 100`),
   ],
 );

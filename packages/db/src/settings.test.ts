@@ -32,7 +32,7 @@ async function settingsRowCount(db: TestDb) {
 
 describe("settings constants", () => {
   it("defaults to 3 posts per day, 20 Coupang calls per hour and a 30,000 KRW LLM budget", () => {
-    expect(DEFAULT_SETTINGS).toEqual({ dailyPublishLimit: 3, coupangHourlyLimit: 20, llmMonthlyBudgetKrw: 30000 });
+    expect(DEFAULT_SETTINGS).toEqual({ dailyPublishLimit: 3, coupangHourlyLimit: 20, llmMonthlyBudgetKrw: 30000, topicAutoApproveDaily: 0, topicAutoApproveMinScorePct: 70 });
   });
 
   it("caps the Coupang hourly limit at 30 and the daily publish limit at 10", () => {
@@ -40,6 +40,8 @@ describe("settings constants", () => {
       dailyPublishLimit: { min: 1, max: 10 },
       coupangHourlyLimit: { min: 1, max: 30 },
       llmMonthlyBudgetKrw: { min: 0, max: 10_000_000 },
+      topicAutoApproveDaily: { min: 0, max: 3 },
+      topicAutoApproveMinScorePct: { min: 50, max: 100 },
     });
   });
 
@@ -64,13 +66,13 @@ describe("getSettings", () => {
 
   it("returns the stored row", async () => {
     await db.insert(schema.settings).values({ id: 1, dailyPublishLimit: 5, coupangHourlyLimit: 12, llmMonthlyBudgetKrw: 1000 });
-    expect(await getSettings(db)).toEqual({ dailyPublishLimit: 5, coupangHourlyLimit: 12, llmMonthlyBudgetKrw: 1000 });
+    expect(await getSettings(db)).toEqual({ dailyPublishLimit: 5, coupangHourlyLimit: 12, llmMonthlyBudgetKrw: 1000, topicAutoApproveDaily: 0, topicAutoApproveMinScorePct: 70 });
   });
 
-  it("returns exactly the three setting fields", async () => {
+  it("returns exactly the setting fields", async () => {
     await db.insert(schema.settings).values({ id: 1 });
     expect(Object.keys(await getSettings(db)).sort()).toEqual(
-      ["coupangHourlyLimit", "dailyPublishLimit", "llmMonthlyBudgetKrw"],
+      ["coupangHourlyLimit", "dailyPublishLimit", "llmMonthlyBudgetKrw", "topicAutoApproveDaily", "topicAutoApproveMinScorePct"],
     );
   });
 });
@@ -92,20 +94,16 @@ describe("updateSettings", () => {
   it("updates the existing row instead of adding another", async () => {
     await updateSettings(db, { dailyPublishLimit: 5 });
     const result = await updateSettings(db, { coupangHourlyLimit: 10 });
-    expect(result).toEqual({ dailyPublishLimit: 5, coupangHourlyLimit: 10, llmMonthlyBudgetKrw: 30000 });
+    expect(result).toEqual({ dailyPublishLimit: 5, coupangHourlyLimit: 10, llmMonthlyBudgetKrw: 30000, topicAutoApproveDaily: 0, topicAutoApproveMinScorePct: 70 });
     expect(await settingsRowCount(db)).toBe(1);
     expect(await getSettings(db)).toEqual(result);
   });
 
   it("accepts the range boundaries", async () => {
-    expect(await updateSettings(db, { dailyPublishLimit: 1, coupangHourlyLimit: 1, llmMonthlyBudgetKrw: 0 })).toEqual({
-      dailyPublishLimit: 1,
-      coupangHourlyLimit: 1,
-      llmMonthlyBudgetKrw: 0,
-    });
-    expect(
-      await updateSettings(db, { dailyPublishLimit: 10, coupangHourlyLimit: 30, llmMonthlyBudgetKrw: 10_000_000 }),
-    ).toEqual({ dailyPublishLimit: 10, coupangHourlyLimit: 30, llmMonthlyBudgetKrw: 10_000_000 });
+    const low = { dailyPublishLimit: 1, coupangHourlyLimit: 1, llmMonthlyBudgetKrw: 0, topicAutoApproveDaily: 0, topicAutoApproveMinScorePct: 50 };
+    expect(await updateSettings(db, low)).toEqual(low);
+    const high = { dailyPublishLimit: 10, coupangHourlyLimit: 30, llmMonthlyBudgetKrw: 10_000_000, topicAutoApproveDaily: 3, topicAutoApproveMinScorePct: 100 };
+    expect(await updateSettings(db, high)).toEqual(high);
   });
 
   it("with an empty patch returns the current settings", async () => {
@@ -122,6 +120,11 @@ describe("updateSettings", () => {
     ["llmMonthlyBudgetKrw", -1],
     ["llmMonthlyBudgetKrw", 10_000_001],
     ["llmMonthlyBudgetKrw", 100.5],
+    ["topicAutoApproveDaily", -1],
+    ["topicAutoApproveDaily", 4],
+    ["topicAutoApproveDaily", 1.5],
+    ["topicAutoApproveMinScorePct", 49],
+    ["topicAutoApproveMinScorePct", 101],
   ];
 
   for (const [field, value] of invalid) {
