@@ -22,12 +22,17 @@ export const FORBIDDEN_WORDS: readonly string[] = Object.freeze([
 
 const squash = (s: string) => s.replace(/\s+/g, "");
 
+/**
+ * Internal product ids must never reach readers ("5번 상품", "상품 ID 7", "productId"): the draft
+ * names products by their names. "3번 세탁" or "1위 상품" are ordinary wording and pass.
+ */
+const INTERNAL_PRODUCT_REF = [/\d+\s*번\s*상품/, /상품\s*(?:ID|아이디|번호)/i, /product\s*id/i];
+
 export function checkForbiddenWords(text: string, words: readonly string[] = FORBIDDEN_WORDS): CheckResult {
   const haystack = squash(text);
   const found = words.filter((w) => haystack.includes(squash(w)));
-  return result(
-    "forbidden_words",
-    "금지어",
-    found.map((w) => `금지어 "${w}"가 들어 있습니다.`),
-  );
+  const issues = found.map((w) => `금지어 "${w}"가 들어 있습니다.`);
+  const ref = INTERNAL_PRODUCT_REF.map((re) => re.exec(text)?.[0]).find(Boolean);
+  if (ref) issues.push(`내부 상품 번호를 가리키는 표현 "${ref}"가 들어 있습니다. 상품 번호 대신 상품 이름으로 쓰세요.`);
+  return result("forbidden_words", "금지어", issues);
 }

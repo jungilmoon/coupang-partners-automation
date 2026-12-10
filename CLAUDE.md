@@ -55,6 +55,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 초안과 자동 점검 (`@repo/content`)
 - LLM 출력 스키마(`src/draft-schema.ts`)에는 가격 필드가 없습니다. 상품은 `productId`로만 가리키고, 가격과 기준일은 렌더링할 때 DB 값으로 넣습니다. 스키마에 숫자 필드를 추가하지 않습니다.
 - 가격 기준일은 고른 상품들의 `last_checked_at` 중 가장 오래된 날(KST)입니다. 한 번도 가격을 점검하지 않은 상품은 초안에 넣지 않습니다.
+- 본문에 내부 상품 번호("5번 상품", "상품 ID", productId)를 쓰지 않습니다. 고정 규칙에 있고, 금지어 점검이 잡습니다.
 - 자동 점검은 `runChecks()`(대가성 문구, 금지어, 숫자와 DB 값 일치, 유사도 0.5) 하나로 실행하고, 하나라도 실패하면 승인을 잠급니다. 숫자 점검은 금액이 DB 가격과 같은지, 다른 숫자가 입력(상품명, 주제, 메모)에 있는지 봅니다.
 - 테스트는 가짜 `LlmClient`를 씁니다. 실제 호출 확인은 `pnpm --filter @repo/content draft:demo`(로컬 DB 전용, 1회 호출)로 합니다.
 - 프롬프트 원문은 `src/prompts/*.md`이고, 시드가 이를 `prompts` 테이블 v1로 넣습니다. 새 버전은 `createPromptVersion()`으로 추가합니다.

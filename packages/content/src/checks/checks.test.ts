@@ -44,6 +44,26 @@ describe("checkDisclosure", () => {
 });
 
 describe("checkForbiddenWords", () => {
+  // 2026-12-11 production: a draft said "5번 상품과 이름이 같아…", exposing an internal product id.
+  it.each([
+    "5번 상품과 이름이 같아 차이를 알기 어렵습니다.",
+    "12 번 상품은 로켓배송입니다.",
+    "상품 ID 7을 보세요.",
+    "상품번호 3 확인",
+    "productId 5의 장점",
+  ])("rejects an internal product reference: %s", (text) => {
+    const r = checkForbiddenWords(text);
+    expect(r.passed).toBe(false);
+    expect(r.issues.join(" ")).toContain("상품 번호");
+  });
+
+  it.each(["첫 번째 상품은 용량이 큽니다.", "두 상품 모두 로켓배송입니다.", "1위 상품", "3번 세탁해도 괜찮습니다."])(
+    "allows ordinary wording: %s",
+    (text) => {
+      expect(checkForbiddenWords(text).passed).toBe(true);
+    },
+  );
+
   it("includes the required forbidden phrases", () => {
     for (const w of ["최저가 보장", "무조건", "부작용 없", "100% 효과"]) {
       expect(FORBIDDEN_WORDS).toContain(w);
