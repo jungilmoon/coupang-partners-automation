@@ -5,7 +5,8 @@ import { z } from "zod";
 export const envelopeSchema = z.object({
   rCode: z.union([z.string(), z.number()]).transform(String),
   rMessage: z.string().nullish(),
-  data: z.unknown(),
+  // Error answers may leave data out (e.g. { rCode: "400", rMessage: "keyword maximum length is 50" }).
+  data: z.unknown().optional(),
 });
 
 export const productSchema = z.looseObject({

@@ -55,6 +55,9 @@ interface RequestSpec<S extends z.ZodType> {
  * There is intentionally no option to bypass the limit or the cache.
  * Internals use ES #private fields so they cannot be swapped at runtime.
  */
+/** Longest search keyword Coupang accepts (confirmed against the real API, 2026-12-11). */
+export const SEARCH_KEYWORD_MAX = 50;
+
 export class CoupangClient {
   readonly isMock: boolean;
   readonly hourlyLimit: number;
@@ -79,6 +82,10 @@ export class CoupangClient {
   }
 
   search(keyword: string, { limit = 10 }: { limit?: number } = {}): Promise<SearchResult> {
+    // Coupang answers rCode 400 "keyword maximum length is 50": refuse before spending a call.
+    if (keyword.length > SEARCH_KEYWORD_MAX) {
+      return Promise.reject(new Error(`Coupang search keyword must be at most ${SEARCH_KEYWORD_MAX} characters (got ${keyword.length})`));
+    }
     return this.#request({
       endpoint: "search",
       req: this.#get("/products/search", { keyword, limit: String(limit), subId: this.#opts.subId }),
@@ -157,7 +164,9 @@ export class CoupangClient {
 
     const envelope = envelopeSchema.safeParse(res.json);
     const rCode = envelope.success ? envelope.data.rCode : "unknown";
-    const rMessage = envelope.success ? envelope.data.rMessage : null;
+    // Not the { rCode, rMessage, data } envelope: keep the gateway's own short error text (e.g.
+    // { code: "ERROR", message: "..." }) so failures can be diagnosed. It never holds our keys.
+    const rMessage = envelope.success ? envelope.data.rMessage : gatewayMessage(res.json);
     if (res.status < 200 || res.status >= 300 || !envelope.success || rCode !== "0") {
       throw new CoupangApiError({ endpoint: spec.endpoint, httpStatus: res.status, rCode, rMessage });
     }
@@ -174,4 +183,16 @@ export class CoupangClient {
     this.#queue = run.catch(() => undefined);
     return run;
   }
+}
+
+/** "code: message" from a non-envelope JSON body, at most 200 characters; null if there is none. */
+function gatewayMessage(json: unknown): string | null {
+  if (!json || typeof json !== "object") return null;
+  const body = json as Record<string, unknown>;
+  const text = (v: unknown) => (v === null || v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
+  const parts = [body.code, body.message, body.rCode, body.rMessage].map(text).filter((v) => v.length > 0);
+  if (parts.length > 0) return parts.join(": ").slice(0, 200);
+  // Unknown shape: name its fields (not their values) so the log still says what came back.
+  const keys = Object.keys(body).slice(0, 10);
+  return keys.length > 0 ? `unexpected body (fields: ${keys.join(", ")})` : null;
 }

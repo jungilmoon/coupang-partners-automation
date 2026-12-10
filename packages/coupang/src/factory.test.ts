@@ -127,7 +127,7 @@ describe("package entry point", () => {
   it("exposes only the DB-backed factory, not test helpers or swappable constructors", async () => {
     const api = await import("./index");
     expect(Object.keys(api).sort()).toEqual(
-      ["CACHE_TTL_MS", "CoupangApiError", "RateLimitDeferredError", "createCoupangClientWithDb"].sort(),
+      ["CACHE_TTL_MS", "CoupangApiError", "RateLimitDeferredError", "SEARCH_KEYWORD_MAX", "createCoupangClientWithDb"].sort(),
     );
   });
 });

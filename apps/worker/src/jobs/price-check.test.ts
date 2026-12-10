@@ -1,7 +1,8 @@
 // 03:00 KST price check (docs/plan.md "배치 작업" 세부 규칙).
 import { schema } from "@repo/db";
 import { eq, inArray } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { CoupangApiError, RateLimitDeferredError } from "@repo/coupang";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   NOW,
   NOW_KST_DATE,
@@ -17,6 +18,7 @@ import {
   type TestDb,
 } from "../test-helpers";
 import { runPriceCheck } from "./index";
+import { priceCheckKeyword } from "./price-check";
 
 // Mock search returns these for any keyword (fixtures/coupang/search.json).
 const FIXTURE = [
@@ -191,5 +193,58 @@ describe("runPriceCheck", () => {
     const detail = await runPriceCheck(makeDeps(db));
     expect(detail.checked).toBe(10);
     expect(await apiUsageCount(db, { endpoint: "search" })).toBe(10);
+  });
+
+  // 2026-12-11 production: names over 50 chars were rejected ("keyword maximum length is 50").
+  it("searches with at most 50 characters, cut at a word boundary", async () => {
+    const long = "신제품 델리팬 글라스팟 유리 에어프라이어 DEL-DA5 대용량 4.5L 저소음 최대12시간 투명 바스켓형";
+    await setProduct(db, productIds[0]!, { name: long });
+    const deps = makeDeps(db);
+    const search = vi.spyOn(deps.coupang, "search");
+    await runPriceCheck(deps);
+    const keywords = search.mock.calls.map((c) => c[0]);
+    expect(keywords).toHaveLength(5);
+    for (const k of keywords) expect(k.length).toBeLessThanOrEqual(50);
+    const cut = keywords.find((k) => long.startsWith(k))!;
+    expect(cut).toBe("신제품 델리팬 글라스팟 유리 에어프라이어 DEL-DA5 대용량 4.5L 저소음 최대12시간"); // exactly 50
+  });
+
+  it("keeps checking the other products when one search fails with a Coupang error", async () => {
+    await matchAll();
+    const deps = makeDeps(db);
+    const real = deps.coupang.search.bind(deps.coupang);
+    let n = 0;
+    vi.spyOn(deps.coupang, "search").mockImplementation(async (k, o) => {
+      if (n++ === 0) throw new CoupangApiError({ endpoint: "search", httpStatus: 200, rCode: "400", rMessage: "bad keyword" });
+      return real(k, o);
+    });
+    const detail = await runPriceCheck(deps);
+    expect(detail).toMatchObject({ checked: 5, failed: 1 });
+    expect((detail.updated as number) + (detail.notFound as number)).toBeLessThanOrEqual(4);
+  });
+
+  it("still stops on a rate-limit deferral so the job is rescheduled", async () => {
+    const deps = makeDeps(db);
+    vi.spyOn(deps.coupang, "search").mockRejectedValue(new RateLimitDeferredError(new Date(NOW.getTime() + 3_600_000)));
+    await expect(runPriceCheck(deps)).rejects.toBeInstanceOf(RateLimitDeferredError);
+  });
+});
+
+describe("priceCheckKeyword", () => {
+  it("keeps names of 50 characters or less (spaces collapsed)", () => {
+    expect(priceCheckKeyword("  전기포트   1.7L  ")).toBe("전기포트 1.7L");
+    const fifty = "가".repeat(50);
+    expect(priceCheckKeyword(fifty)).toBe(fifty);
+  });
+
+  it("cuts longer names at the last space within 50 characters", () => {
+    const k = priceCheckKeyword("OYEAH 저소음 에어프라이어 4.5L 가정용 AF- 4501 즉시발열 간편세척 대용량 투명창 바스켓");
+    expect(k.length).toBeLessThanOrEqual(50);
+    expect(k.endsWith(" ")).toBe(false);
+    expect("OYEAH 저소음 에어프라이어 4.5L 가정용 AF- 4501 즉시발열 간편세척 대용량 투명창 바스켓".startsWith(k)).toBe(true);
+  });
+
+  it("hard-cuts a single word longer than 50 characters", () => {
+    expect(priceCheckKeyword("가".repeat(60))).toBe("가".repeat(50));
   });
 });

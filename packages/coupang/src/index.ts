@@ -3,6 +3,6 @@
 // in-memory stores, a fake clock or a custom transport and bypass the limit, usage log or cache.
 // Tests import internals by relative path.
 export { createCoupangClientWithDb } from "./factory";
-export { CACHE_TTL_MS, type CoupangClient, type ReportKind } from "./client";
+export { CACHE_TTL_MS, SEARCH_KEYWORD_MAX, type CoupangClient, type ReportKind } from "./client";
 export { CoupangApiError, RateLimitDeferredError } from "./errors";
 export type { CoupangProduct, Deeplink, ReportRow, SearchResult } from "./schemas";

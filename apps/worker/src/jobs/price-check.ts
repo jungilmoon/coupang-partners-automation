@@ -1,12 +1,23 @@
 // 03:00 KST — re-check prices of products shown in published/scheduled posts (search, cached 24h).
+import { CoupangApiError, SEARCH_KEYWORD_MAX } from "@repo/coupang";
 import { schema } from "@repo/db";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { sanitizeError } from "../sanitize";
 import { refreshBasisDates } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
 const LIVE: ("published" | "scheduled")[] = ["published", "scheduled"];
 /** A change this large sends the post back to review (docs/plan.md 배치 작업 세부 규칙). */
 const BIG_CHANGE = 0.1;
+
+/** Product names can be long; Coupang accepts at most 50 characters. Cut at a word boundary, keeping model numbers. */
+export function priceCheckKeyword(name: string): string {
+  const k = name.trim().replace(/\s+/g, " ");
+  if (k.length <= SEARCH_KEYWORD_MAX) return k;
+  const head = k.slice(0, SEARCH_KEYWORD_MAX + 1);
+  const space = head.lastIndexOf(" ");
+  return space > 0 ? head.slice(0, space) : k.slice(0, SEARCH_KEYWORD_MAX);
+}
 
 export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxProducts?: number } = {}): Promise<JobDetail> {
   const { db, coupang } = deps;
@@ -29,11 +40,22 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
 
   let updated = 0;
   let notFound = 0;
+  let failed = 0;
   const checkedIds: number[] = [];
   const bigChangeIds: number[] = [];
 
   for (const product of candidates) {
-    const result = await coupang.search(product.name, { limit: 10 });
+    let result;
+    try {
+      result = await coupang.search(priceCheckKeyword(product.name), { limit: 10 });
+    } catch (e) {
+      // One bad answer must not stop the others (and retrying the whole job wastes calls).
+      // A rate-limit deferral still propagates so the job is rescheduled.
+      if (!(e instanceof CoupangApiError)) throw e;
+      failed++;
+      console.warn(`[price-check] product ${product.id}: ${sanitizeError(e)}`);
+      continue;
+    }
     const hit = result.productData.find((p) => String(p.productId) === product.coupangProductId);
     if (!hit) {
       // Not in the search results is not proof of "sold out": change nothing.
@@ -78,5 +100,5 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
   }
 
   if (checkedIds.length > 0 || flagged > 0) await deps.revalidate();
-  return { checked: candidates.length, updated, notFound, flagged };
+  return { checked: candidates.length, updated, notFound, flagged, ...(failed > 0 ? { failed } : {}) };
 }
