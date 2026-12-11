@@ -11,6 +11,7 @@ import {
 } from "@repo/jobs";
 import { eq } from "drizzle-orm";
 import { HANDLERS, type JobDeps, type JobDetail, type JobHandler } from "./jobs";
+import { describeReferenceError } from "@repo/video";
 import { runReferenceAnalyze, runReferenceSearch, type ReferenceDeps } from "./jobs/references";
 import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
@@ -87,7 +88,7 @@ export async function runReferenceJob(
     await finish({ status: "succeeded", detail });
     return detail;
   } catch (e) {
-    await finish({ status: "failed", error: sanitizeError(e) });
+    await finish({ status: "failed", error: sanitizeError(describeReferenceError(e)) });
     throw e;
   }
 }

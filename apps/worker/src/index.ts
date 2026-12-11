@@ -19,7 +19,7 @@ import {
   type JobName,
   type ReferenceJobName,
 } from "@repo/jobs";
-import { createReferenceClients, isReferenceMock } from "@repo/video";
+import { createReferenceClients, describeReferenceError, isReferenceMock } from "@repo/video";
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { loadRootEnv } from "./env";
@@ -148,7 +148,7 @@ for (const w of workers) {
       void alerter.notify({
         title: `작업 실패: ${jobLabel(job.name)}`,
         detail: `${job.attemptsMade}회 시도 모두 실패했습니다.
-${sanitizeError(err)}
+${sanitizeError(job && isReferenceJobName(job.name) ? describeReferenceError(err) : err)}
 /admin/jobs에서 기록을 확인하세요.`,
         key: `job-failed:${job.name}`,
       });

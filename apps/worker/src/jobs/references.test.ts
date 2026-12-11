@@ -1,5 +1,5 @@
 // Step 10: reference search + analysis jobs (mock YouTube and analyzer; no network).
-import { addManualReference, getReference, listReferences, type ReferenceAnalysis, type YoutubeVideoMeta } from "@repo/content";
+import { ReferenceAnalysisSchema, addManualReference, getReference, listReferences, type ReferenceAnalysis, type YoutubeVideoMeta } from "@repo/content";
 import { schema } from "@repo/db";
 import { MOCK_ANALYSIS, mockVideos, type ReferenceAnalyzer, type YoutubeClient } from "@repo/video";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -142,5 +142,17 @@ describe("runReferenceAnalyze", () => {
 
   it("fails for an unknown reference id", async () => {
     await expect(runReferenceAnalyze(deps(db), { referenceId: 999 })).rejects.toThrow();
+  });
+
+  it("stores a Korean explanation, not raw schema JSON, when the analysis is rejected", async () => {
+    const { id } = await addManualReference(db, { url: "https://youtu.be/aaaaaaaaaaa" });
+    const analyzer = fakeAnalyzer();
+    analyzer.analyze.mockImplementation(async () =>
+      ReferenceAnalysisSchema.parse({ ...MOCK_ANALYSIS, takeaways: ["\"이거 하나면 주방 정리가 끝납니다 여러분\" 그대로"] }),
+    );
+    await expect(runReferenceAnalyze(deps(db, { analyzer }), { referenceId: id })).rejects.toThrow(/형식에 맞지 않아/);
+    const row = await getReference(db, id);
+    expect(row!.error).toContain("적용할 점 1번: 대사를 따옴표로 옮겨 적음");
+    expect(row!.error).not.toContain('"code"');
   });
 });

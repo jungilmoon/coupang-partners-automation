@@ -7,6 +7,7 @@ import { createYoutubeClient, type YoutubeClient } from "./youtube";
 
 export { DEFAULT_GEMINI_MODEL, GEMINI_DAILY_ANALYSIS_LIMIT, GeminiApiError, type ReferenceAnalyzer } from "./gemini";
 export { MOCK_ANALYSIS, mockVideos } from "./mock";
+export { describeReferenceError } from "./errors";
 export { DailyLimitError, kstDayStart } from "./usage";
 export { YOUTUBE_DAILY_SEARCH_LIMIT, YoutubeApiError, parseIsoDuration, type YoutubeClient } from "./youtube";
 

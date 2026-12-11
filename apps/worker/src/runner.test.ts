@@ -6,7 +6,7 @@ import { asc } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JobDeferredError, runJob, runReferenceJob, sanitizeError } from "./runner";
 import type { ReferenceDeps } from "./jobs/references";
-import { MOCK_ANALYSIS, mockVideos } from "@repo/video";
+import { MOCK_ANALYSIS, YoutubeApiError, mockVideos } from "@repo/video";
 import { createSeededDb, makeDeps, type TestDb } from "./test-helpers";
 
 async function jobRows(db: TestDb) {
@@ -286,6 +286,18 @@ describe("runReferenceJob", () => {
     const [row] = await jobRows(db);
     expect(row!.status).toBe("failed");
     expect(row!.error).not.toContain("AIzaSy");
+  });
+
+  it("stores YouTube failures of the job in Korean", async () => {
+    const deps = refDeps();
+    deps.youtube.searchShorts = async () => {
+      throw new YoutubeApiError("YouTube API search failed: HTTP 403 quotaExceeded The request cannot be completed");
+    };
+    await expect(
+      runReferenceJob({ name: "reference-search", payload: { keyword: "텐트", trigger: "manual" }, attempt: 1 }, deps, { env: {} }),
+    ).rejects.toThrow();
+    const [row] = await jobRows(db);
+    expect(row!.error).toContain("유튜브 API 할당량");
   });
 
   it("is blocked in production while REFERENCE_MOCK is not false (no fake analyses in the real DB)", async () => {

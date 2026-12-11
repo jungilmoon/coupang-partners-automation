@@ -8,7 +8,7 @@ import {
   saveReferenceMetadata,
   type ContentDb,
 } from "@repo/content";
-import type { ReferenceAnalyzer, YoutubeClient } from "@repo/video";
+import { describeReferenceError, type ReferenceAnalyzer, type YoutubeClient } from "@repo/video";
 import { sanitizeError } from "../sanitize";
 import type { JobDetail } from "./types";
 
@@ -33,7 +33,7 @@ async function analyzeOne(deps: ReferenceDeps, id: number, videoId: string): Pro
     await markReferenceAnalyzed(deps.db, id, { analysis, model: deps.analyzer.model, now: deps.now() });
     return null;
   } catch (e) {
-    const error = sanitizeError(e);
+    const error = sanitizeError(describeReferenceError(e));
     await markReferenceFailed(deps.db, id, error);
     return error;
   }
