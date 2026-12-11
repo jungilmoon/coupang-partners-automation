@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - pnpm(12) + Turborepo 모노레포, TypeScript strict(`tsconfig.base.json`), Node.js 22 이상
 - `apps/web`: Next.js 16 App Router + Tailwind 4(Turbopack). 독자 사이트, `/admin`, `/api`를 한 앱에 둡니다. 인증은 Supabase Auth(5단계).
 - `apps/worker`: Node + tsx + BullMQ(Redis). 배치 작업 7개를 KST cron으로 돌립니다(아래 "워커" 참고).
-- `packages/*`: `@repo/db`, `@repo/coupang`, `@repo/content`, `@repo/jobs`, `@repo/video`, `@repo/qa`, `@repo/social`. 빌드 없이 TypeScript 소스를 바로 export합니다(`"exports": "./src/index.ts"`). 그래서 web에서 쓰려면 `next.config.ts`의 `transpilePackages`에 추가해야 합니다.
+- `packages/*`: `@repo/db`, `@repo/coupang`, `@repo/content`, `@repo/jobs`, `@repo/video`(10단계 레퍼런스 클라이언트, 11단계 영상), `@repo/qa`, `@repo/social`. 빌드 없이 TypeScript 소스를 바로 export합니다(`"exports": "./src/index.ts"`). 그래서 web에서 쓰려면 `next.config.ts`의 `transpilePackages`에 추가해야 합니다.
 - DB: PostgreSQL(운영은 Supabase/Neon) + Drizzle ORM(2단계)
 - LLM: Anthropic SDK 구조화 출력(JSON), 기본 모델은 Sonnet 5.5
 - 영상: Remotion + TTS, 파일은 Cloudflare R2
@@ -71,6 +71,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 카테고리와 쿠팡 카테고리 (9-4단계)
 - 우리 카테고리는 `categories.coupang_category_id`로 쿠팡 베스트 카테고리 하나에 연결합니다(unique). 번호표는 `@repo/content`의 `COUPANG_BEST_CATEGORIES` 한 곳에서 관리하고, 연결은 `setCategoryCoupangId`로만 합니다.
 - 08:00 주제 추천은 연결된 카테고리마다 베스트를 한 번 조회합니다. 시즌 키워드는 쿠팡 번호로 카테고리를 찾고, 없으면 slug로 찾습니다. 베스트 주제 키워드는 `shortenProductKeyword`로 줄입니다.
+
+## 레퍼런스 분석 (10단계, `@repo/video/src/references`, `/admin/references`)
+- 인기 쇼츠의 **형식**(훅, 장면 수, 컷 길이, 자막, CTA)만 텍스트로 저장합니다(`video_references`). 영상·썸네일·자막을 내려받거나 저장하는 코드와 컬럼을 만들지 않습니다.
+- 검색은 YouTube Data API(공식), 분석은 Gemini `generateContent`에 유튜브 주소(`file_data.file_uri`)만 넘깁니다. 키는 URL이 아니라 `x-goog-api-key` 헤더로 보냅니다.
+- 하루 상한(KST): 검색 20회, 분석 30개(`REFERENCE_DAILY_*`, `@repo/content`). 호출은 보내기 전에 `api_usage`(provider `youtube`/`gemini`)에 기록하고, 검색은 `api_cache`에 24시간 둡니다.
+- 분석서는 `ReferenceAnalysisSchema`로 검증합니다. 다른 키는 거부하고, 따옴표로 묶인 15자 넘는 문장(대사 인용)이 있으면 저장하지 않습니다.
+- 작업 `reference-search`/`reference-analyze`는 `references` 큐에서 어드민이 눌렀을 때만 실행되고 재시도하지 않습니다. 운영에서 `REFERENCE_MOCK`이 정확히 `false`가 아니면 막힙니다.
+- 유튜브에서 받은 제목·채널·길이·조회수·게시일은 30일이 지나면 지웁니다(워커가 6시간마다 `purgeStaleReferenceMetadata`). 만료된 유튜브 검색 캐시(`api_cache`의 `youtube:*`)도 같이 지우고(`purgeExpiredYoutubeCache`), 30일은 캐시가 아니라 실제로 받은 시각(`fetchedAt`)부터 셉니다.
+- `apps/web`은 `@repo/video`를 import할 수 없습니다(eslint). 화면은 `@repo/content`의 DB 함수만 씁니다.
 
 ## 어드민 (`apps/web/src/app/admin`)
 - 인증

@@ -57,6 +57,13 @@
       "when": 1796935026114,
       "tag": "0007_dusty_ultimates",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796985242453,
+      "tag": "0008_famous_colonel_america",
+      "breakpoints": true
     }
   ]
 }

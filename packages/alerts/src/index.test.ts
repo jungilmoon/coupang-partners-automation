@@ -111,16 +111,18 @@ describe("createAlerter: secrets never reach Telegram", () => {
       COUPANG_ACCESS_KEY: "cp-access-yyyy",
       ANTHROPIC_API_KEY: "plainkey-without-prefix",
       CLOUDFLARE_TUNNEL_TOKEN: "eyJtunneltoken",
+      YOUTUBE_API_KEY: "yt-key-123456",
+      GEMINI_API_KEY: "gm-key-123456",
       DATABASE_URL: "postgresql://postgres.abc:SuperS3cretPw@aws-0.pooler.supabase.com:5432/postgres",
     };
     const fetchMock = okFetch();
     const alerter = createAlerter({ env, fetch: fetchMock as unknown as typeof fetch });
     await alerter.notify({
       title: "오류",
-      detail: "rv-0123456789abcdef cp-secret-zzzz cp-access-yyyy plainkey-without-prefix eyJtunneltoken SuperS3cretPw",
+      detail: "rv-0123456789abcdef cp-secret-zzzz cp-access-yyyy plainkey-without-prefix eyJtunneltoken SuperS3cretPw yt-key-123456 gm-key-123456",
     });
     const body = rawBody(fetchMock);
-    for (const v of ["rv-0123456789abcdef", "cp-secret-zzzz", "cp-access-yyyy", "plainkey-without-prefix", "eyJtunneltoken", "SuperS3cretPw"]) {
+    for (const v of ["rv-0123456789abcdef", "cp-secret-zzzz", "cp-access-yyyy", "plainkey-without-prefix", "eyJtunneltoken", "SuperS3cretPw", "yt-key-123456", "gm-key-123456"]) {
       expect(body).not.toContain(v);
     }
   });

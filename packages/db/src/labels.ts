@@ -80,3 +80,21 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   failed: "실패",
   deferred: "미룸(호출 한도)",
 };
+
+/** Step 10: where a reference video came from (keyword search or a pasted URL). */
+export const REFERENCE_SOURCES = ["search", "manual"] as const;
+export type ReferenceSource = (typeof REFERENCE_SOURCES)[number];
+
+export const REFERENCE_SOURCE_LABELS: Record<ReferenceSource, string> = {
+  search: "검색",
+  manual: "직접 입력",
+};
+
+export const REFERENCE_STATUSES = ["pending", "analyzed", "failed"] as const;
+export type ReferenceStatus = (typeof REFERENCE_STATUSES)[number];
+
+export const REFERENCE_STATUS_LABELS: Record<ReferenceStatus, string> = {
+  pending: "분석 대기",
+  analyzed: "분석됨",
+  failed: "실패",
+};

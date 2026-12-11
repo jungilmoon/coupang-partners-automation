@@ -2,16 +2,31 @@
 // Only this process calls Coupang and the LLM. Coupang jobs run one at a time (rate limit is
 // enforced per process inside CoupangClient).
 import { createAlerter } from "@repo/alerts";
+import { purgeExpiredYoutubeCache, purgeStaleReferenceMetadata } from "@repo/content";
 import { createCoupangClientWithDb } from "@repo/coupang";
 import { createDb, getSettings } from "@repo/db";
-import { JOB_NAMES, JOB_OPTIONS, JOB_SCHEDULES, JOB_TIMEZONE, parseJobPayload, queueFor, type JobName } from "@repo/jobs";
+import {
+  JOB_NAMES,
+  JOB_OPTIONS,
+  JOB_SCHEDULES,
+  JOB_TIMEZONE,
+  REFERENCE_JOB_LABELS,
+  REFERENCE_QUEUE,
+  isReferenceJobName,
+  parseJobPayload,
+  parseReferenceJobPayload,
+  queueFor,
+  type JobName,
+  type ReferenceJobName,
+} from "@repo/jobs";
+import { createReferenceClients, isReferenceMock } from "@repo/video";
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { loadRootEnv } from "./env";
 import type { JobDeps } from "./jobs";
 import { createWorkerLlm } from "./llm";
 import { ensureDefaultPrompts } from "./prompts";
-import { JobDeferredError, runJob } from "./runner";
+import { JobDeferredError, runJob, runReferenceJob } from "./runner";
 import { sanitizeError } from "./sanitize";
 import { isMockInProduction, schedulableJobs, shouldAlertFailure } from "./schedule";
 
@@ -72,6 +87,28 @@ async function process_(job: Job, token?: string) {
   }
 }
 
+/** Step 10: admin-triggered reference jobs (YouTube Data API + Gemini). Never retried. */
+async function processReference(job: Job) {
+  const name = job.name as ReferenceJobName;
+  const payload = parseReferenceJobPayload(name, job.data);
+  const { youtube, analyzer } = createReferenceClients(db, process.env);
+  return runReferenceJob({ name, payload, attempt: job.attemptsMade + 1 }, { db, now: () => new Date(), youtube, analyzer });
+}
+
+/** YouTube API policy: clear API metadata older than 30 days (startup, then every 6 hours). */
+async function purgeReferences() {
+  try {
+    const now = new Date();
+    const n = await purgeStaleReferenceMetadata(db, now);
+    const c = await purgeExpiredYoutubeCache(db, now);
+    if (n + c > 0) console.log(`[worker] cleared YouTube data: ${n} old references, ${c} expired search caches`);
+  } catch (e) {
+    console.warn(`[worker] reference metadata purge failed: ${sanitizeError(e)}`);
+  }
+}
+await purgeReferences();
+const purgeTimer = setInterval(() => void purgeReferences(), 6 * 3_600_000);
+
 const queues = {
   coupang: new Queue("coupang", { connection }),
   general: new Queue("general", { connection }),
@@ -99,14 +136,17 @@ if (isMockInProduction(process.env)) {
 const workers = [
   new Worker("coupang", process_, { connection, concurrency: 1 }),
   new Worker("general", process_, { connection, concurrency: 1 }),
+  new Worker(REFERENCE_QUEUE, processReference, { connection, concurrency: 1 }),
 ];
+const jobLabel = (name: string) =>
+  isReferenceJobName(name) ? REFERENCE_JOB_LABELS[name] : (JOB_SCHEDULES[name as JobName]?.label ?? name);
 for (const w of workers) {
   w.on("failed", (job, err) => {
     console.error(`[worker] ${job?.name} failed (attempt ${job?.attemptsMade}): ${sanitizeError(err)}`);
     const attempts = job?.opts.attempts ?? JOB_OPTIONS.attempts;
     if (job && shouldAlertFailure({ attemptsMade: job.attemptsMade, attempts, deferred: err instanceof DelayedError })) {
       void alerter.notify({
-        title: `작업 실패: ${JOB_SCHEDULES[job.name as JobName]?.label ?? job.name}`,
+        title: `작업 실패: ${jobLabel(job.name)}`,
         detail: `${job.attemptsMade}회 시도 모두 실패했습니다.
 ${sanitizeError(err)}
 /admin/jobs에서 기록을 확인하세요.`,
@@ -117,10 +157,11 @@ ${sanitizeError(err)}
   w.on("completed", (job, result) => console.log(`[worker] ${job.name} done ${JSON.stringify(result)}`));
 }
 
-console.log(`[worker] started (COUPANG_MOCK=${mock}, LLM=${llm.model}). Schedules: ${scheduled.length}/${JOB_NAMES.length} jobs, tz ${JOB_TIMEZONE}`);
+console.log(`[worker] started (COUPANG_MOCK=${mock}, REFERENCE_MOCK=${isReferenceMock(process.env)}, LLM=${llm.model}). Schedules: ${scheduled.length}/${JOB_NAMES.length} jobs, tz ${JOB_TIMEZONE}`);
 
 async function shutdown() {
   console.log("[worker] shutting down");
+  clearInterval(purgeTimer);
   await Promise.all(workers.map((w) => w.close()));
   await Promise.all(Object.values(queues).map((q) => q.close()));
   await connection.quit();

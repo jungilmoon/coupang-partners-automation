@@ -9,7 +9,14 @@ import {
   enqueueJob,
   parseJobPayload,
   queueFor,
+  REFERENCE_JOB_LABELS,
+  REFERENCE_JOB_NAMES,
+  REFERENCE_JOB_OPTIONS,
+  REFERENCE_QUEUE,
+  enqueueReferenceJob,
+  parseReferenceJobPayload,
   type JobName,
+  type ReferenceJobName,
 } from "./index";
 
 // docs/plan.md "배치 작업" (KST)
@@ -185,6 +192,54 @@ describe("enqueueJob", () => {
     await expect(
       enqueueJob("goldbox", { trigger: "manual", topicId: 1 } as never, { connection: connection as never }),
     ).rejects.toThrow();
+    expect(state.touched).toBe(false);
+  });
+});
+
+// Step 10: reference jobs run only when an admin asks (no cron), on their own queue, without retries.
+describe("reference jobs", () => {
+  function trapConnection() {
+    const state = { touched: false };
+    const fail = () => {
+      state.touched = true;
+      throw new Error("Redis connection must not be used");
+    };
+    return { state, connection: new Proxy({}, { get: fail, has: fail }) };
+  }
+
+  it("are separate from the scheduled jobs and have labels", () => {
+    expect([...REFERENCE_JOB_NAMES]).toEqual(["reference-search", "reference-analyze"]);
+    for (const name of REFERENCE_JOB_NAMES) {
+      expect((JOB_NAMES as readonly string[]).includes(name)).toBe(false);
+      expect(REFERENCE_JOB_LABELS[name]).toBeTruthy();
+    }
+    expect(REFERENCE_QUEUE).toBe("references");
+  });
+
+  it("never retry (each attempt may cost a paid analysis)", () => {
+    expect(REFERENCE_JOB_OPTIONS.attempts).toBe(1);
+  });
+
+  it("reference-search takes a trimmed keyword of 1..50 characters and nothing else", () => {
+    expect(parseReferenceJobPayload("reference-search", { keyword: "  주방 정리 " })).toEqual({ keyword: "주방 정리", trigger: "manual" });
+    expect(() => parseReferenceJobPayload("reference-search", {})).toThrow();
+    expect(() => parseReferenceJobPayload("reference-search", { keyword: "" })).toThrow();
+    expect(() => parseReferenceJobPayload("reference-search", { keyword: "가".repeat(51) })).toThrow();
+    expect(() => parseReferenceJobPayload("reference-search", { keyword: "a", referenceId: 1 })).toThrow();
+  });
+
+  it("reference-analyze takes a referenceId and nothing else", () => {
+    expect(parseReferenceJobPayload("reference-analyze", { referenceId: 3 })).toEqual({ referenceId: 3, trigger: "manual" });
+    expect(() => parseReferenceJobPayload("reference-analyze", {})).toThrow();
+    expect(() => parseReferenceJobPayload("reference-analyze", { referenceId: 0 })).toThrow();
+    expect(() => parseReferenceJobPayload("reference-analyze", { referenceId: 1, keyword: "a" })).toThrow();
+    expect(() => parseReferenceJobPayload("reference-analyze", { referenceId: 1, extra: true })).toThrow();
+  });
+
+  it("rejects unknown reference job names and bad payloads before touching Redis", async () => {
+    const { state, connection } = trapConnection();
+    await expect(enqueueReferenceJob("reference-all" as ReferenceJobName, {}, { connection: connection as never })).rejects.toThrow();
+    await expect(enqueueReferenceJob("reference-analyze", {}, { connection: connection as never })).rejects.toThrow();
     expect(state.touched).toBe(false);
   });
 });

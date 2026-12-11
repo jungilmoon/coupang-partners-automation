@@ -1,6 +1,7 @@
 // Data model from docs/plan.md "데이터 모델". Money is stored as integer KRW.
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -22,6 +23,8 @@ import {
   POST_STATUSES,
   POST_TYPES,
   PRODUCT_SOURCES,
+  REFERENCE_SOURCES,
+  REFERENCE_STATUSES,
   TOPIC_SOURCES,
   TOPIC_STATUSES,
 } from "./labels";
@@ -36,6 +39,8 @@ export const topicSource = pgEnum("topic_source", TOPIC_SOURCES);
 export const adminRole = pgEnum("admin_role", ADMIN_ROLES);
 export const jobStatus = pgEnum("job_status", JOB_STATUSES);
 export const productSource = pgEnum("product_source", PRODUCT_SOURCES);
+export const referenceSource = pgEnum("reference_source", REFERENCE_SOURCES);
+export const referenceStatus = pgEnum("reference_status", REFERENCE_STATUSES);
 
 export const categories = pgTable(
   "categories",
@@ -313,4 +318,30 @@ export const settings = pgTable(
     check("settings_topic_auto_approve_daily_range", sql`${t.topicAutoApproveDaily} between 0 and 3`),
     check("settings_topic_auto_approve_min_score_range", sql`${t.topicAutoApproveMinScorePct} between 50 and 100`),
   ],
+);
+
+// Step 10: structure analyses of popular YouTube Shorts (text only). There is deliberately no
+// column for video files, thumbnails, frames or transcripts. title/channel/views/published_at come
+// from the YouTube Data API and are cleared 30 days after metadata_fetched_at (API policy).
+export const videoReferences = pgTable(
+  "video_references",
+  {
+    id: id(),
+    youtubeVideoId: text("youtube_video_id").notNull(),
+    source: referenceSource("source").notNull(),
+    keyword: text("keyword"),
+    title: text("title"),
+    channelTitle: text("channel_title"),
+    durationSec: integer("duration_sec"),
+    viewCount: bigint("view_count", { mode: "number" }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    metadataFetchedAt: timestamp("metadata_fetched_at", { withTimezone: true }),
+    status: referenceStatus("status").notNull().default("pending"),
+    analysis: jsonb("analysis"),
+    model: text("model"),
+    error: text("error"),
+    createdAt: createdAt(),
+    analyzedAt: timestamp("analyzed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("video_references_video_uq").on(t.youtubeVideoId), index("video_references_created_idx").on(t.createdAt)],
 );
