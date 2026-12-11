@@ -2,7 +2,7 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
-## 10단계. 레퍼런스 분석 — 코드 완료, 운영 확인 남음 (2026-12-11, 브랜치 `step-10-references`)
+## 10단계. 레퍼런스 분석 — 완료 (2026-12-11, 브랜치 `step-10-references`, PR #23)
 
 ### 기획 변경
 - 10단계는 가이드 20편 조건 없이 바로 시작(11단계부터 20편·색인 조건). `docs/plan.md` 2부 머리말과 10단계 "구현 결정"에 기록
@@ -17,10 +17,18 @@
 - 비밀값 가리기: 텔레그램 알림 목록에 `YOUTUBE_API_KEY`, `GEMINI_API_KEY`, 오류 저장 시 `AIza…` 키 패턴
 - 테스트(먼저 실패 확인): content 46, video 22, jobs 5, worker 레퍼런스 작업 12·실행기 4·운영 차단 2, db 2, alerts 갱신, web 서버 액션 `requireAdmin` 검사 3. 전체 test·typecheck·lint 통과, web 컴파일 통과
 
-### 남은 일 (완료 기준)
-- YouTube Data API 키와 Gemini API 키 발급 → 서버 `.env.production`에 `YOUTUBE_API_KEY`, `GEMINI_API_KEY`, `REFERENCE_MOCK=false` 입력 → 배포
-- 운영에서 키워드 하나로 분석서 5개 생성 확인, `video_references`에 파일 관련 데이터가 없는지 확인
-- Gemini 모델 이름(`gemini-3.8-flash`)이 실제로 동작하는지 첫 분석에서 확인. 안 되면 `GEMINI_MODEL`로 바꿈
+### 운영 확인 (완료 기준 충족)
+- 운영 `.env.production`에 `YOUTUBE_API_KEY`, `GEMINI_API_KEY`, `REFERENCE_MOCK=false` 입력(운영자가 직접). 키 확인 호출: 유튜브 videos.list 200, Gemini `gemini-3.8-flash` 모델 조회 200
+- 키워드 "주방 정리"로 60초 이하 조회수 상위 5개(290만~920만 회)를 찾아 분석서 5개 생성(`gemini-3.8-flash`). 유튜브 호출은 검색 1회 + videos 1회
+- 첫 실행은 Gemini 결제 계정의 선불 잔액이 0원이라 HTTP 402로 5개 모두 실패 → 운영자가 최소 금액 충전(사용료는 GCP 크레딧에서 먼저 차감) → 다시 분석
+- 다시 분석 중 1개는 Gemini가 따옴표로 긴 문장을 넣어 인용 차단에 걸려 저장 거부됨(의도한 동작). 한 번 더 분석해서 통과
+- `video_references`에 파일·썸네일·자막·URL 관련 컬럼 없음 확인
+
+### 남은 일 / 메모
+- 분석 실패 오류가 zod 원문(JSON)으로 저장되어 어드민에서 읽기 어려움. 다음에 한국어 요약으로 바꿀 것
+- 인용 차단에 걸린 분석은 사람이 "다시 분석"을 눌러야 함. 자주 걸리면 프롬프트를 보강하거나 1회 자동 재시도를 검토
+- Gemini 결제 계정은 다른 프로젝트(veo3 등)와 공유. AI Studio "비용 제한"에 월 한도를 걸어 두길 권장
+- 다음은 11단계(영상 생성). 시작 조건: 가이드 20편 + 색인 확인
 
 ## 9-9단계. 주제 자동 승인 설정 — 코드 완료, 운영 확인 남음 (2026-12-11, 브랜치 `step-09-9-topic-auto-approve`)
 
