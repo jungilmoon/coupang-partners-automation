@@ -2,7 +2,7 @@
 import { schema } from "@repo/db";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createSeededDb, type TestDb } from "../test-helpers";
-import { createLinks } from "./shared";
+import { createLinks, isTrackedPartnerUrl } from "./shared";
 
 function fakeDeeplink() {
   const calls: string[][] = [];
@@ -41,5 +41,45 @@ describe("createLinks", () => {
     const coupang = fakeDeeplink();
     expect((await createLinks(db, coupang, [], "sub")).size).toBe(0);
     expect(coupang.calls).toHaveLength(0);
+  });
+
+  it("stores API partner links tagged with our Sub ID as they are, without a deeplink call", async () => {
+    const products = await db
+      .insert(schema.products)
+      .values([0, 1, 2].map((i) => ({ coupangProductId: `88000${i}`, name: `상품 ${i}`, price: 1000 })))
+      .returning({ id: schema.products.id });
+    const tracked = (i: number) =>
+      `https://link.coupang.com/re/AFFSDP?lptag=AF1&subid=sub&pageKey=${i}&itemId=${i}&traceid=t&pt=0&slot=${i}`;
+    const items = [
+      { productId: products[0]!.id, url: tracked(0) },
+      { productId: products[1]!.id, url: "https://www.coupang.com/vp/products/880001" },
+      { productId: products[2]!.id, url: tracked(2) },
+    ];
+    const coupang = fakeDeeplink();
+
+    const out = await createLinks(db, coupang, items, "sub");
+
+    expect(coupang.calls).toEqual([["https://www.coupang.com/vp/products/880001"]]);
+    expect(out.size).toBe(3);
+    const rows = await db.select().from(schema.links);
+    const byProduct = new Map(rows.map((r) => [r.productId, r]));
+    expect(byProduct.get(products[0]!.id)!.deeplinkUrl).toBe(tracked(0));
+    expect(byProduct.get(products[2]!.id)!.deeplinkUrl).toBe(tracked(2));
+    expect(byProduct.get(products[0]!.id)!.subId).toBe("sub");
+  });
+});
+
+describe("isTrackedPartnerUrl", () => {
+  it.each([
+    ["https://link.coupang.com/re/AFFSDP?lptag=AF1&subid=sub&itemId=1", true],
+    ["https://link.coupang.com/re/AFFSDP?lptag=AF1&subid=other&itemId=1", false],
+    ["https://link.coupang.com/re/AFFSDP?lptag=AF1&itemId=1", false],
+    ["https://link.coupang.com/re/AFFSDP?subid=sub&itemId=1", false],
+    ["http://link.coupang.com/re/AFFSDP?lptag=AF1&subid=sub", false],
+    ["https://link.coupang.com.evil.kr/re/AFFSDP?lptag=AF1&subid=sub", false],
+    ["https://www.coupang.com/vp/products/1", false],
+    ["not a url", false],
+  ])("%s → %s", (url, expected) => {
+    expect(isTrackedPartnerUrl(url, "sub")).toBe(expected);
   });
 });

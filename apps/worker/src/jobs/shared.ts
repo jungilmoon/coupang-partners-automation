@@ -43,7 +43,31 @@ export async function upsertApiProduct(
   return row!.id;
 }
 
-/** Deeplink calls in batches of DEEPLINK_URL_MAX; inserts a links row per product. Returns productId → linkId. */
+/**
+ * True for a product URL the Coupang API already returned as our tracked partner link
+ * (https://link.coupang.com/re/... with lptag and our subid). The deeplink API refuses to convert
+ * these ("url convert failed"), and they need no conversion.
+ */
+export function isTrackedPartnerUrl(url: string, subId: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  return (
+    u.protocol === "https:" &&
+    u.hostname === "link.coupang.com" &&
+    u.pathname.startsWith("/re/") &&
+    !!u.searchParams.get("lptag") &&
+    u.searchParams.get("subid") === subId
+  );
+}
+
+/**
+ * Inserts a links row per product and returns productId → linkId. API partner links tagged with
+ * our Sub ID are stored as they are; other URLs go through deeplink calls of DEEPLINK_URL_MAX.
+ */
 export async function createLinks(
   db: ContentDb,
   coupang: { deeplink(urls: string[]): Promise<{ originalUrl: string; shortenUrl: string }[]> },
@@ -51,19 +75,23 @@ export async function createLinks(
   subId: string,
 ): Promise<Map<number, number>> {
   const out = new Map<number, number>();
-  if (items.length === 0) return out;
-  for (let start = 0; start < items.length; start += DEEPLINK_URL_MAX) {
-    const batch = items.slice(start, start + DEEPLINK_URL_MAX);
+  const insert = async (productId: number, deeplinkUrl: string) => {
+    const [row] = await db.insert(schema.links).values({ productId, deeplinkUrl, subId }).returning({ id: schema.links.id });
+    out.set(productId, row!.id);
+  };
+
+  const toConvert: typeof items = [];
+  for (const item of items) {
+    if (isTrackedPartnerUrl(item.url, subId)) await insert(item.productId, item.url);
+    else toConvert.push(item);
+  }
+  for (let start = 0; start < toConvert.length; start += DEEPLINK_URL_MAX) {
+    const batch = toConvert.slice(start, start + DEEPLINK_URL_MAX);
     const links = await coupang.deeplink(batch.map((i) => i.url));
     const byOriginal = new Map(links.map((l) => [l.originalUrl, l.shortenUrl]));
     for (const [i, item] of batch.entries()) {
       const deeplinkUrl = byOriginal.get(item.url) ?? links[i]?.shortenUrl;
-      if (!deeplinkUrl) continue;
-      const [row] = await db
-        .insert(schema.links)
-        .values({ productId: item.productId, deeplinkUrl, subId })
-        .returning({ id: schema.links.id });
-      out.set(item.productId, row!.id);
+      if (deeplinkUrl) await insert(item.productId, deeplinkUrl);
     }
   }
   return out;
