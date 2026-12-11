@@ -78,6 +78,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 하루 상한(KST): 검색 20회, 분석 30개(`REFERENCE_DAILY_*`, `@repo/content`). 호출은 보내기 전에 `api_usage`(provider `youtube`/`gemini`)에 기록하고, 검색은 `api_cache`에 24시간 둡니다.
 - 분석서는 `ReferenceAnalysisSchema`로 검증합니다. 다른 키는 거부하고, 따옴표로 묶인 15자 넘는 문장(대사 인용)이 있으면 저장하지 않습니다.
 - 작업 `reference-search`/`reference-analyze`는 `references` 큐에서 어드민이 눌렀을 때만 실행되고 재시도하지 않습니다. 운영에서 `REFERENCE_MOCK`이 정확히 `false`가 아니면 막힙니다.
+- 실패 사유는 `describeReferenceError`가 한국어로 바꿔서 레퍼런스 행, `jobs`, 텔레그램 알림에 남깁니다(형식 검사 실패는 항목 이름과 이유, 402·429·비공개 영상·하루 한도는 안내 문장).
 - 유튜브에서 받은 제목·채널·길이·조회수·게시일은 30일이 지나면 지웁니다(워커가 6시간마다 `purgeStaleReferenceMetadata`). 만료된 유튜브 검색 캐시(`api_cache`의 `youtube:*`)도 같이 지우고(`purgeExpiredYoutubeCache`), 30일은 캐시가 아니라 실제로 받은 시각(`fetchedAt`)부터 셉니다.
 - `apps/web`은 `@repo/video`를 import할 수 없습니다(eslint). 화면은 `@repo/content`의 DB 함수만 씁니다.
 
