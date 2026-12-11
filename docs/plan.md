@@ -274,6 +274,7 @@ Claude API (초안 생성 · 자동 점검)            Next.js 웹앱 (독자 �
 | `jobs` | name, started\_at, finished\_at, status(running/succeeded/failed/deferred), error, trigger(schedule/manual), attempt, detail(처리 건수) |
 | `deals` | deal\_date, product\_id, rank, collected\_at (골드박스 특가, `/deals`용) |
 | `admins` | id, email, role, mfa\_enabled |
+| `video_references` | id, youtube\_video\_id(unique), source(search/manual), keyword, title, channel\_title, duration\_sec, view\_count, published\_at, metadata\_fetched\_at, status(pending/analyzed/failed), analysis(JSON 분석서), model, error, analyzed\_at (10단계 레퍼런스 분석서. 영상 파일·썸네일·자막 원문 칸은 두지 않음. 유튜브에서 받은 제목·채널·길이·조회수·게시일은 30일이 지나면 지움) |
 | `settings` | daily\_publish\_limit(기본 3, 1\~10), coupang\_hourly\_limit(기본 20, 30 이하), llm\_monthly\_budget\_krw, topic\_auto\_approve\_daily(하루 자동 승인 주제 수, 기본 0=끔, 0\~3), topic\_auto\_approve\_min\_score\_pct(자동 승인 최소 점수 %, 기본 70, 50\~100) (한 행, 어드민 한도 화면에서 수정) |
 
 쿠팡 리포트는 Sub ID 단위로만 집계되므로, 글별 성과는 `/go` 클릭 로그와 합쳐서 추정합니다. 구체적으로는 주문 리포트의 상품 ID를 우리 상품과 맞춘 뒤, 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 주문·수수료를 나눕니다. 우리 클릭이 없는 상품의 주문은 "글 밖에서 발생"으로 따로 보여 줍니다. 주제 추천 점수는 `원래 점수 + 0.3 × 카테고리 성과 지수`(최대 1)이고, 지수는 지난 14일 카테고리 수수료(없으면 클릭)를 1위 대비 비율로 계산합니다. Sub ID를 카테고리별로 나눠 등록하면 정확도가 올라갑니다(등록 가능 개수는 최종 승인 후 확인 필요).
@@ -748,7 +749,7 @@ GitHub Actions로 PR마다 lint·typecheck·test 실행. 오류 알림은 텔레
 
 ## 작업 순서 2부: 숏폼과 완전 자동화 (10~15단계)
 
-사이트에 가이드가 20편쯤 쌓이고 색인이 확인된 뒤 시작합니다. 영상이 보낼 랜딩 페이지가 있어야 하기 때문입니다.
+10단계(레퍼런스 분석)는 글 수와 관계없이 바로 시작합니다(2026-12-11 변경). 영상을 실제로 만드는 11단계부터는 사이트에 가이드가 20편쯤 쌓이고 색인이 확인된 뒤 시작합니다. 영상이 보낼 랜딩 페이지가 있어야 하기 때문입니다.
 
 ### 10단계. 레퍼런스 분석
 
@@ -760,6 +761,15 @@ GitHub Actions로 PR마다 lint·typecheck·test 실행. 오류 알림은 텔레
 ```
 
 **완료 기준:** 키워드 하나로 분석서 5개가 만들어지고, DB에 영상 파일이 없다.
+
+**구현 결정(2026-12-11 승인):**
+- 영상 분석은 Gemini API(`generateContent`, 유튜브 주소를 `file_data.file_uri`로 전달)를 씁니다. 우리 서버는 영상 데이터를 받지 않습니다. 모델은 `GEMINI_MODEL`(기본 `gemini-3.8-flash`)로 바꿀 수 있습니다. 공개 영상만 분석됩니다.
+- 검색은 YouTube Data API `search.list`(type=video, videoDuration=short, order=viewCount, regionCode=KR, relevanceLanguage=ko, 최근 1년)와 `videos.list`(길이·조회수)를 씁니다. 키워드 검색은 60초 이하 영상 중 조회수 상위 5개를 고릅니다. 붙여넣은 주소는 3분 이하만 받습니다.
+- 우리 상한: 유튜브 검색 하루 20회(공식 할당량 하루 10,000단위, 검색 1회 100단위), Gemini 분석 하루 30개. 하루는 KST 기준입니다. 호출은 모두 `api_usage`(provider `youtube`, `gemini`)에 기록하고, 검색 결과는 `api_cache`에 24시간 보관합니다.
+- 분석서에는 대사를 옮겨 적지 않습니다. 항목마다 글자 수 상한이 있고, 따옴표로 묶인 긴 문장이 있으면 저장하지 않습니다.
+- 작업은 어드민에서 눌렀을 때만 실행합니다(cron 없음, `references` 큐). 키워드 작업 하나가 검색과 분석 5개를 차례로 하고, 붙여넣은 주소와 "다시 분석"은 영상 하나만 분석합니다. 재시도는 하지 않습니다(비용 보호).
+- 운영(`NODE_ENV=production`)에서 `REFERENCE_MOCK`이 `false`가 아니면 레퍼런스 작업을 막습니다(가짜 분석서가 운영 DB에 들어가지 않게).
+- 유튜브 API 정책에 맞춰, 유튜브에서 받은 제목·채널·길이·조회수·게시일은 받은 지 30일이 지나면 지웁니다(워커가 6시간마다 정리). 만료된 유튜브 검색 캐시도 함께 지우고, 30일은 실제로 받은 시각부터 셉니다. 영상 ID와 우리 분석서는 남깁니다.
 
 ### 11단계. 영상 생성
 

@@ -2,7 +2,7 @@
 // "최종 승인" (COUPANG_MOCK=false), only the non-Coupang jobs are scheduled or allowed to run.
 import { COUPANG_JOBS, JOB_NAMES } from "@repo/jobs";
 import { describe, expect, it } from "vitest";
-import { assertJobAllowed, isMockInProduction, schedulableJobs, shouldAlertFailure } from "./schedule";
+import { assertJobAllowed, assertReferenceJobAllowed, isMockInProduction, schedulableJobs, shouldAlertFailure } from "./schedule";
 
 const PROD_MOCK = { NODE_ENV: "production", COUPANG_MOCK: "true" };
 const PROD_REAL = { NODE_ENV: "production", COUPANG_MOCK: "false" };
@@ -94,5 +94,19 @@ describe("shouldAlertFailure", () => {
 
   it("alerts on the only attempt when a job has attempts: 1", () => {
     expect(shouldAlertFailure({ attemptsMade: 1, attempts: 1, deferred: false })).toBe(true);
+  });
+});
+
+describe("assertReferenceJobAllowed", () => {
+  it("blocks production unless REFERENCE_MOCK is exactly false", () => {
+    expect(() => assertReferenceJobAllowed({ NODE_ENV: "production" })).toThrow(/REFERENCE_MOCK/);
+    expect(() => assertReferenceJobAllowed({ NODE_ENV: "production", REFERENCE_MOCK: "true" })).toThrow();
+    expect(() => assertReferenceJobAllowed({ NODE_ENV: "production", REFERENCE_MOCK: "FALSE" })).toThrow();
+    expect(() => assertReferenceJobAllowed({ NODE_ENV: "production", REFERENCE_MOCK: "false" })).not.toThrow();
+  });
+
+  it("allows mock analyses outside production", () => {
+    expect(() => assertReferenceJobAllowed({ NODE_ENV: "development" })).not.toThrow();
+    expect(() => assertReferenceJobAllowed({})).not.toThrow();
   });
 });

@@ -3,6 +3,7 @@ const REDACTIONS: [RegExp, string][] = [
   [/Authorization:\s*[^\n]*/gi, "Authorization: [redacted]"],
   [/CEA\s+algorithm=[^\n]*/gi, "CEA [redacted]"],
   [/sk-ant-[A-Za-z0-9_-]+/g, "[redacted]"],
+  [/AIza[0-9A-Za-z_-]{20,}/g, "[redacted]"],
   [/([?&](?:secret|key|signature|access[-_]?key|token)=)[^&\s]*/gi, "$1[redacted]"],
 ];
 

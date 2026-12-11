@@ -12,6 +12,8 @@ const SECRET_ENV_KEYS = [
   "COUPANG_SECRET_KEY",
   "ANTHROPIC_API_KEY",
   "CLOUDFLARE_TUNNEL_TOKEN",
+  "YOUTUBE_API_KEY",
+  "GEMINI_API_KEY",
 ] as const;
 
 function envSecrets(env: Record<string, string | undefined>): string[] {

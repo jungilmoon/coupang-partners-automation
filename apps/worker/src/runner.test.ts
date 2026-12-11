@@ -4,7 +4,9 @@ import { RateLimitDeferredError } from "@repo/coupang";
 import { schema } from "@repo/db";
 import { asc } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { JobDeferredError, runJob, sanitizeError } from "./runner";
+import { JobDeferredError, runJob, runReferenceJob, sanitizeError } from "./runner";
+import type { ReferenceDeps } from "./jobs/references";
+import { MOCK_ANALYSIS, mockVideos } from "@repo/video";
 import { createSeededDb, makeDeps, type TestDb } from "./test-helpers";
 
 async function jobRows(db: TestDb) {
@@ -36,6 +38,13 @@ describe("sanitizeError", () => {
     const out = sanitizeError(new Error("invalid x-api-key sk-ant-api03-AbCdEf_123-xyz"));
     expect(out).not.toContain("sk-ant-api03-AbCdEf_123-xyz");
     expect(out).not.toContain("AbCdEf");
+    expect(out).toContain("[redacted]");
+  });
+
+  it("removes Google API keys (YouTube, Gemini)", () => {
+    const key = "AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q";
+    const out = sanitizeError(new Error(`API key not valid: ${key}`));
+    expect(out).not.toContain(key);
     expect(out).toContain("[redacted]");
   });
 
@@ -237,5 +246,56 @@ describe("runJob in production mock mode", () => {
       { env: { NODE_ENV: "development", COUPANG_MOCK: "true" } },
     );
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("runReferenceJob", () => {
+  let db: TestDb;
+  beforeEach(async () => {
+    db = await createSeededDb();
+  });
+
+  const refDeps = (fail = false): ReferenceDeps => ({
+    db,
+    now: () => new Date("2026-12-11T00:00:00Z"),
+    youtube: { searchShorts: async (k) => mockVideos(k), getVideos: async () => [] },
+    analyzer: {
+      model: "fake",
+      analyze: async () => {
+        if (fail) throw new Error("API key not valid: AIzaSyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q");
+        return structuredClone(MOCK_ANALYSIS);
+      },
+    },
+  });
+
+  it("records a manual run with its detail in jobs", async () => {
+    const detail = await runReferenceJob(
+      { name: "reference-search", payload: { keyword: "텐트", trigger: "manual" }, attempt: 1 },
+      refDeps(),
+      { env: {} },
+    );
+    expect(detail).toMatchObject({ added: 5, analyzed: 5 });
+    const [row] = await jobRows(db);
+    expect(row).toMatchObject({ name: "reference-search", status: "succeeded", trigger: "manual", detail });
+  });
+
+  it("records a failure with a sanitized error", async () => {
+    await expect(
+      runReferenceJob({ name: "reference-search", payload: { keyword: "텐트", trigger: "manual" }, attempt: 1 }, refDeps(true), { env: {} }),
+    ).rejects.toThrow();
+    const [row] = await jobRows(db);
+    expect(row!.status).toBe("failed");
+    expect(row!.error).not.toContain("AIzaSy");
+  });
+
+  it("is blocked in production while REFERENCE_MOCK is not false (no fake analyses in the real DB)", async () => {
+    await expect(
+      runReferenceJob({ name: "reference-search", payload: { keyword: "텐트", trigger: "manual" }, attempt: 1 }, refDeps(), {
+        env: { NODE_ENV: "production" },
+      }),
+    ).rejects.toThrow(/REFERENCE_MOCK/);
+    const [row] = await jobRows(db);
+    expect(row!.status).toBe("failed");
+    expect(await db.select().from(schema.videoReferences)).toHaveLength(0);
   });
 });

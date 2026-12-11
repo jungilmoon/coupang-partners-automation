@@ -1,10 +1,18 @@
 // Runs one job and records it in the jobs table (start, finish, status, sanitized error).
 import { RateLimitDeferredError } from "@repo/coupang";
 import { schema } from "@repo/db";
-import { isJobName, type JobName, type JobPayload } from "@repo/jobs";
+import {
+  isJobName,
+  isReferenceJobName,
+  type JobName,
+  type JobPayload,
+  type ReferenceJobName,
+  type ReferenceJobPayload,
+} from "@repo/jobs";
 import { eq } from "drizzle-orm";
 import { HANDLERS, type JobDeps, type JobDetail, type JobHandler } from "./jobs";
-import { assertJobAllowed } from "./schedule";
+import { runReferenceAnalyze, runReferenceSearch, type ReferenceDeps } from "./jobs/references";
+import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
 
 export { sanitizeError };
@@ -50,6 +58,35 @@ export async function runJob(
       await finish({ status: "deferred", error: `Coupang hourly limit; retry at ${e.retryAt.toISOString()}` });
       throw new JobDeferredError(e.retryAt);
     }
+    await finish({ status: "failed", error: sanitizeError(e) });
+    throw e;
+  }
+}
+
+/** Step 10: runs a reference job (admin-triggered) and records it in the jobs table. */
+export async function runReferenceJob(
+  { name, payload, attempt }: { name: ReferenceJobName; payload: ReferenceJobPayload; attempt: number },
+  deps: ReferenceDeps,
+  { env = process.env }: { env?: Record<string, string | undefined> } = {},
+): Promise<JobDetail> {
+  if (!isReferenceJobName(name)) throw new Error(`Unknown reference job "${String(name)}"`);
+  const { db } = deps;
+  const [row] = await db
+    .insert(schema.jobs)
+    .values({ name, status: "running", trigger: payload.trigger, attempt, startedAt: deps.now() })
+    .returning({ id: schema.jobs.id });
+  const finish = (values: Partial<typeof schema.jobs.$inferInsert>) =>
+    db.update(schema.jobs).set({ finishedAt: new Date(), ...values }).where(eq(schema.jobs.id, row!.id));
+
+  try {
+    assertReferenceJobAllowed(env);
+    const detail =
+      name === "reference-search"
+        ? await runReferenceSearch(deps, { keyword: payload.keyword! })
+        : await runReferenceAnalyze(deps, { referenceId: payload.referenceId! });
+    await finish({ status: "succeeded", detail });
+    return detail;
+  } catch (e) {
     await finish({ status: "failed", error: sanitizeError(e) });
     throw e;
   }

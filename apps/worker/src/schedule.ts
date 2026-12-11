@@ -34,3 +34,10 @@ export function shouldAlertFailure({
 }): boolean {
   return !deferred && attemptsMade >= attempts;
 }
+
+/** Step 10: production with mock YouTube/Gemini would store fake analyses, so it is blocked. */
+export function assertReferenceJobAllowed(env: Env): void {
+  if (env.NODE_ENV === "production" && env.REFERENCE_MOCK !== "false") {
+    throw new Error("운영 서버에서는 REFERENCE_MOCK=false와 YouTube·Gemini 키를 넣은 뒤에 레퍼런스 작업을 실행합니다.");
+  }
+}

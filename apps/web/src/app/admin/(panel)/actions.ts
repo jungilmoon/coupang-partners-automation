@@ -5,7 +5,11 @@ import {
   ApprovalBlockedError,
   DraftValidationError,
   ManualInputError,
+  ReferenceInputError,
   addManualProduct,
+  addManualReference,
+  getReference,
+  resetReferenceForRetry,
   createCategory,
   createManualPost,
   setCategoryCoupangId,
@@ -28,7 +32,7 @@ import { JOB_NAMES, type JobName } from "@repo/jobs";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { PUBLIC_TAG } from "@/lib/cache-tags";
-import { enqueue } from "@/lib/queue";
+import { enqueue, enqueueReference } from "@/lib/queue";
 
 export type ActionResult = { ok?: boolean; error?: string; checks?: CheckResult[]; message?: string };
 
@@ -312,4 +316,58 @@ export async function rescoreTopicsAction(): Promise<ActionResult> {
   const { updated } = await rescoreTopics(getDb(), { now: new Date() });
   refresh();
   return { ok: true, message: `대기 주제 ${updated}개의 점수를 다시 계산했습니다.` };
+}
+
+// --- References (step 10): the worker calls YouTube and Gemini; these only queue jobs. ---
+
+const QUEUE_ERROR = "작업 큐(Redis)에 연결하지 못했습니다. 워커가 켜져 있는지 확인하세요.";
+
+export async function searchReferencesAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const keyword = String(formData.get("keyword") ?? "").trim();
+  if (keyword.length < 1 || keyword.length > 50) return { error: "키워드를 1~50자로 입력하세요." };
+  try {
+    await enqueueReference("reference-search", { keyword });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  return { ok: true, message: `"${keyword}" 검색과 분석을 시작했습니다. 1~3분 뒤 새로고침하세요.` };
+}
+
+export async function addReferenceUrlAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin("operator");
+  let result;
+  try {
+    result = await addManualReference(getDb(), { url: String(formData.get("url") ?? "") });
+  } catch (e) {
+    if (e instanceof ReferenceInputError) return { error: e.message };
+    throw e;
+  }
+  if (!result.created) {
+    refresh();
+    return { ok: true, message: "이미 등록된 영상입니다. 목록에서 확인하세요." };
+  }
+  try {
+    await enqueueReference("reference-analyze", { referenceId: result.id });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  refresh();
+  return { ok: true, message: "영상을 등록하고 분석을 시작했습니다. 1분쯤 뒤 새로고침하세요." };
+}
+
+export async function retryReferenceAction(referenceId: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const db = getDb();
+  const row = await getReference(db, referenceId);
+  if (!row) return { error: "레퍼런스를 찾을 수 없습니다." };
+  if (row.status === "pending") return { error: "이미 분석을 기다리는 중입니다." };
+  await resetReferenceForRetry(db, referenceId);
+  try {
+    await enqueueReference("reference-analyze", { referenceId });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  refresh();
+  return { ok: true, message: "다시 분석을 요청했습니다." };
 }

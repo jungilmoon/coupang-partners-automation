@@ -2,6 +2,26 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 10단계. 레퍼런스 분석 — 코드 완료, 운영 확인 남음 (2026-12-11, 브랜치 `step-10-references`)
+
+### 기획 변경
+- 10단계는 가이드 20편 조건 없이 바로 시작(11단계부터 20편·색인 조건). `docs/plan.md` 2부 머리말과 10단계 "구현 결정"에 기록
+
+### 한 일
+- DB 마이그레이션 `0008`: `video_references`(영상 ID unique, 출처, 키워드, 유튜브 메타데이터, 상태, 분석서 JSON, 모델, 오류). 영상 파일·썸네일·자막 칸 없음(테스트가 컬럼 목록 고정)
+- `@repo/content/src/references.ts`: 유튜브 주소 판별(shorts, youtu.be, watch?v=만), 분석서 스키마(항목별 글자 수 상한, 따옴표로 묶인 15자 넘는 인용 거부, 다른 키 거부), DB 함수, 30일 지난 메타데이터 삭제, 오늘 사용량
+- `@repo/video/src/references`: YouTube Data API 클라이언트(search.list + videos.list, 키는 헤더로, 키워드별 24시간 캐시, 하루 검색 20회), Gemini 분석기(유튜브 주소를 file_uri로만 전달, JSON 검증, 하루 30개), mock 클라이언트. 호출은 모두 `api_usage`에 보내기 전에 기록
+- `@repo/jobs`: `reference-search`, `reference-analyze`(별도 `references` 큐, cron 없음, 재시도 없음)
+- 워커: 키워드 작업은 60초 이하 조회수 상위 5개를 저장하고 하나씩 분석(실패한 것은 실패로 남기고 계속). 주소 작업은 메타데이터를 받고 3분 넘으면 거부. 실행은 `jobs`에 기록, 실패 시 텔레그램 알림. 운영에서 `REFERENCE_MOCK`이 false가 아니면 차단. 6시간마다 오래된 메타데이터와 만료된 유튜브 검색 캐시 정리(정책 검토 지적 반영, 30일은 실제로 받은 시각부터)
+- 어드민 `/admin/references`(키워드 검색, 주소 붙여넣기, 오늘 사용량, 목록)와 `/admin/references/[id]`(분석서, 다시 분석). 운영자 권한. web은 `@repo/video`를 import할 수 없음(eslint)
+- 비밀값 가리기: 텔레그램 알림 목록에 `YOUTUBE_API_KEY`, `GEMINI_API_KEY`, 오류 저장 시 `AIza…` 키 패턴
+- 테스트(먼저 실패 확인): content 46, video 22, jobs 5, worker 레퍼런스 작업 12·실행기 4·운영 차단 2, db 2, alerts 갱신, web 서버 액션 `requireAdmin` 검사 3. 전체 test·typecheck·lint 통과, web 컴파일 통과
+
+### 남은 일 (완료 기준)
+- YouTube Data API 키와 Gemini API 키 발급 → 서버 `.env.production`에 `YOUTUBE_API_KEY`, `GEMINI_API_KEY`, `REFERENCE_MOCK=false` 입력 → 배포
+- 운영에서 키워드 하나로 분석서 5개 생성 확인, `video_references`에 파일 관련 데이터가 없는지 확인
+- Gemini 모델 이름(`gemini-3.8-flash`)이 실제로 동작하는지 첫 분석에서 확인. 안 되면 `GEMINI_MODEL`로 바꿈
+
 ## 9-9단계. 주제 자동 승인 설정 — 코드 완료, 운영 확인 남음 (2026-12-11, 브랜치 `step-09-9-topic-auto-approve`)
 
 ### 한 일

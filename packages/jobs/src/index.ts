@@ -94,3 +94,56 @@ export async function enqueueJob(
     await queue.close();
   }
 }
+
+// --- Step 10: reference analysis jobs ---
+// Run only when an admin asks (no cron), on their own queue, one at a time, never retried
+// (each attempt may cost a paid Gemini analysis). The worker records them in the jobs table too.
+
+export const REFERENCE_JOB_NAMES = ["reference-search", "reference-analyze"] as const;
+export type ReferenceJobName = (typeof REFERENCE_JOB_NAMES)[number];
+export const REFERENCE_QUEUE = "references";
+
+export const REFERENCE_JOB_LABELS: Readonly<Record<ReferenceJobName, string>> = Object.freeze({
+  "reference-search": "레퍼런스 검색·분석",
+  "reference-analyze": "레퍼런스 분석",
+});
+
+export const REFERENCE_JOB_OPTIONS = Object.freeze({ attempts: 1, removeOnComplete: 200, removeOnFail: 500 });
+
+export const ReferenceJobPayloadSchema = z.strictObject({
+  keyword: z.string().trim().min(1).max(50).optional(),
+  referenceId: z.number().int().positive().optional(),
+  trigger: z.literal("manual").default("manual"),
+});
+export type ReferenceJobPayload = z.infer<typeof ReferenceJobPayloadSchema>;
+
+export function isReferenceJobName(name: string): name is ReferenceJobName {
+  return (REFERENCE_JOB_NAMES as readonly string[]).includes(name);
+}
+
+/** reference-search needs exactly a keyword; reference-analyze needs exactly a referenceId. */
+export function parseReferenceJobPayload(name: ReferenceJobName, raw: unknown): ReferenceJobPayload {
+  if (!isReferenceJobName(name)) throw new Error(`Unknown reference job "${String(name)}"`);
+  const payload = ReferenceJobPayloadSchema.parse(raw ?? {});
+  if (name === "reference-search" && (payload.keyword === undefined || payload.referenceId !== undefined)) {
+    throw new Error("reference-search takes only a keyword");
+  }
+  if (name === "reference-analyze" && (payload.referenceId === undefined || payload.keyword !== undefined)) {
+    throw new Error("reference-analyze takes only a referenceId");
+  }
+  return payload;
+}
+
+export async function enqueueReferenceJob(
+  name: ReferenceJobName,
+  payload: unknown,
+  { connection }: { connection: ConnectionOptions },
+): Promise<void> {
+  const data = parseReferenceJobPayload(name, payload);
+  const queue = new Queue(REFERENCE_QUEUE, { connection });
+  try {
+    await queue.add(name, data, { ...REFERENCE_JOB_OPTIONS });
+  } finally {
+    await queue.close();
+  }
+}

@@ -38,6 +38,7 @@ const EXPECTED_TABLES = [
   "report_orders",
   "settings",
   "topics",
+  "video_references",
 ];
 
 async function tableCount(db: TestDb, table: PgTable) {
@@ -51,7 +52,7 @@ describe("migrations", () => {
     db = await createTestDb();
   });
 
-  it("create the 15 tables of the plan's data model (incl. deals, report_orders) plus api_cache and settings", async () => {
+  it("create the 16 tables of the plan's data model (incl. deals, report_orders) plus api_cache, settings and video_references", async () => {
     const rows = await db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );
@@ -389,5 +390,36 @@ describe("constraints", () => {
       sql`select column_name from information_schema.columns where table_name = 'clicks' order by ordinal_position`,
     );
     expect(rows.rows.map((r) => r.column_name)).toEqual(["id", "link_id", "post_id", "referrer", "clicked_at"]);
+  });
+
+  // Step 10: references are text analyses only. No column may hold a video, thumbnail, frames or transcript.
+  it("stores video references without any file, thumbnail or transcript column", async () => {
+    const rows = await db.execute<{ column_name: string; data_type: string }>(
+      sql`select column_name, data_type from information_schema.columns where table_name = 'video_references' order by ordinal_position`,
+    );
+    expect(rows.rows.map((r) => r.column_name)).toEqual([
+      "id",
+      "youtube_video_id",
+      "source",
+      "keyword",
+      "title",
+      "channel_title",
+      "duration_sec",
+      "view_count",
+      "published_at",
+      "metadata_fetched_at",
+      "status",
+      "analysis",
+      "model",
+      "error",
+      "created_at",
+      "analyzed_at",
+    ]);
+    expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
+  });
+
+  it("rejects a duplicate YouTube video in video_references", async () => {
+    await db.insert(schema.videoReferences).values({ youtubeVideoId: "dupDupDup01", source: "manual" });
+    await expect(db.insert(schema.videoReferences).values({ youtubeVideoId: "dupDupDup01", source: "search" })).rejects.toThrow();
   });
 });
