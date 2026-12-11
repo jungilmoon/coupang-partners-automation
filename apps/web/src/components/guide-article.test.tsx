@@ -128,6 +128,29 @@ describe("GuideArticle", () => {
     }
   });
 
+  it("makes the product image a /go link too (same sponsored nofollow new-tab rules) and shows it large", () => {
+    const post = makePost();
+    post.products = post.products.map((p) => ({ ...p, imageUrl: `https://ads-partners.coupang.com/image1/${p.productId}` }));
+    const html = render(post);
+    const imgTag = (id: number) => html.match(new RegExp(`<img [^>]*src="https://ads-partners.coupang.com/image1/${id}"[^>]*>`))![0];
+    /** The <a> tag still open where the image starts, or null. */
+    const openAnchorBefore = (tag: string) => {
+      const before = html.slice(0, html.indexOf(tag));
+      const open = before.lastIndexOf("<a ");
+      return open > before.lastIndexOf("</a>") ? before.slice(open, before.indexOf(">", open) + 1) : null;
+    };
+
+    const a = openAnchorBefore(imgTag(101));
+    expect(a, "image of the available product is wrapped in a link").not.toBeNull();
+    expect(hrefOf(a!)).toBe("/go/201?p=42");
+    expect(a).toMatch(/ rel="sponsored nofollow"/);
+    expect(a).toMatch(/ target="_blank"/);
+    expect(imgTag(101)).toMatch(/ width="320"/);
+
+    // Sold out (102) and no link (103): plain image, never a /go link.
+    for (const id of [102, 103]) expect(openAnchorBefore(imgTag(id)), `image ${id} is not inside a link`).toBeNull();
+  });
+
   it("shows each available product's price with the basis date note next to it", () => {
     const html = render();
     for (const price of ["39,900원", "48,800원"]) {

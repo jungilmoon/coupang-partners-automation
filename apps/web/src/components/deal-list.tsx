@@ -1,4 +1,4 @@
-import { ProductLink } from "./product-link";
+import { ProductImage, ProductLink } from "./product-link";
 
 export type DealItem = {
   productId: number;
@@ -21,8 +21,7 @@ export function DealList({ deals }: { deals: DealItem[] }) {
         <li key={d.productId} className="flex flex-col gap-2 rounded border border-neutral-200 p-3 text-sm dark:border-neutral-800">
           {d.imageUrl && (
             // Only image URLs returned by the Coupang API.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={d.imageUrl} alt={d.name} width={120} height={120} loading="lazy" className="h-28 w-28 object-contain" />
+            <ProductImage src={d.imageUrl} alt={d.name} size={180} linkId={d.linkId} postId={null} className="w-44 rounded bg-white" />
           )}
           <p className="font-medium">
             {d.rank}. {d.name}
