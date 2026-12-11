@@ -3,7 +3,7 @@
 // values shown with their basis date. Product links go through /go and only on a reader's click.
 import type { PublicPost } from "@repo/content";
 import { Disclosure } from "./disclosure";
-import { ProductLink } from "./product-link";
+import { ProductImage, ProductLink } from "./product-link";
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
@@ -94,9 +94,15 @@ export function GuideArticle({ post }: { post: PublicPost }) {
               {p.isRocket && <span className="ml-2 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-normal text-blue-800">로켓배송</span>}
             </h3>
             {p.imageUrl && (
-              // Only image URLs returned by the Coupang API are stored in products.image_url.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={p.imageUrl} alt={p.name} width={160} height={160} loading="lazy" className="h-40 w-40 object-contain" />
+              // Only image URLs returned by the Coupang API are stored in products.image_url (1000px).
+              <ProductImage
+                src={p.imageUrl}
+                alt={p.name}
+                size={320}
+                linkId={p.isAvailable ? p.linkId : null}
+                postId={post.id}
+                className="w-full max-w-80 rounded bg-white"
+              />
             )}
             <p className="text-sm text-neutral-600 dark:text-neutral-400">추천 대상: {p.bestFor}</p>
             <div className="grid gap-3 text-sm sm:grid-cols-2">
