@@ -131,6 +131,14 @@ describe("CoupangClient", () => {
     await expect(client.search("가".repeat(50))).resolves.toBeTruthy();
   });
 
+  it("refuses a deeplink request over 20 URLs without sending it", async () => {
+    const { client, transport } = setup();
+    const urls = (n: number) => Array.from({ length: n }, (_, i) => `https://www.coupang.com/vp/products/${i}`);
+    await expect(client.deeplink(urls(21))).rejects.toThrow(/20/);
+    expect(transport).not.toHaveBeenCalled();
+    await expect(client.deeplink(urls(20))).resolves.toBeTruthy();
+  });
+
   it("reads rCode and rMessage of an error body that has no data field", async () => {
     const { client } = setup({
       transport: async () => ({ status: 200, json: { rCode: "400", rMessage: "keyword maximum length is 50" } }),

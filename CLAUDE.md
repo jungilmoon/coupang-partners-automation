@@ -45,7 +45,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `apps/web`은 `@repo/coupang`을 import할 수 없습니다(eslint `no-restricted-imports`). 쿠팡 호출은 워커만 합니다.
 - 호출 하나는 `src/client.ts`의 `#request()` 안에서 다음 순서로 처리됩니다: 캐시 → 한도 확인(대기) → `api_usage` 기록(status `sent`) → 전송 → `rCode`와 zod 검증 → 캐시 저장. 기록을 **전송보다 먼저** 하기 때문에, 기록에 실패한 호출은 보내지지 않습니다. 한도 확인부터 전송까지는 프로세스 안에서 한 번에 하나씩만 실행됩니다. 내부 필드는 ES `#private`이고, `CACHE_TTL_MS`는 `Object.freeze`로 고정했습니다.
 - 실제 모드에서는 `createCoupangClientWithDb`에 넘긴 db가 진짜 Drizzle Postgres DB(`createDb`)인지 실행 중에도 확인합니다(drizzle `is(db, PgDatabase)`).
-- 쿠팡 공식 제한(2026-12-11 확인): 검색 1분당 50회, 리포트 1시간당 500회, 제한에 도달하면 24시간 사용 정지. 우리 상한(기본 20/시간, 최대 30)은 이보다 훨씬 낮게 유지합니다.
+- 쿠팡 공식 제한(2026-12-11 확인): 검색 1분당 50회, 리포트 1시간당 500회, 제한에 도달하면 24시간 사용 정지. 우리 상한(기본 20/시간, 최대 30)은 이보다 훨씬 낮게 유지합니다. 입력 제한: 검색어 50자(`SEARCH_KEYWORD_MAX`), 딥링크 URL 20개(`DEEPLINK_URL_MAX`). 클라이언트가 넘는 요청은 보내기 전에 거부하고, `createLinks`는 20개씩 나눠 보냅니다.
 - 한도는 토큰 버킷이 아니라 `api_usage`의 최근 1시간 호출 수로 겁니다(승인받은 변경). 기본은 시간당 20회이고, 검색은 분당 50회 제한이 추가로 걸립니다. 기다려야 하는 시간이 `COUPANG_MAX_WAIT_MS`를 넘으면 `RateLimitDeferredError`(`retryAt` 포함)를 던집니다. 이 경우 워커 작업은 그 시각으로 다시 예약합니다.
 - 캐시 보관 기간: 검색·카테고리 베스트 24시간, 골드박스 1시간, 딥링크 30일. 리포트는 캐시하지 않습니다.
 - mock 모드(`COUPANG_MOCK`가 정확히 `"false"`가 아니면 전부 mock)에서는 `fixtures/coupang/*.json`을 씁니다. 사용량은 `provider="coupang-mock"`으로 따로 기록되어 실제 한도에 섞이지 않습니다. 검색어 `__error__`를 넣으면 rCode 오류 응답이 나옵니다.
