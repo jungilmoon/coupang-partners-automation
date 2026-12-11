@@ -1,6 +1,6 @@
 // Helpers shared by the jobs. Product data comes only from Coupang API responses.
 import type { ContentDb } from "@repo/content";
-import type { CoupangProduct } from "@repo/coupang";
+import { DEEPLINK_URL_MAX, type CoupangProduct } from "@repo/coupang";
 import { schema } from "@repo/db";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
@@ -43,7 +43,7 @@ export async function upsertApiProduct(
   return row!.id;
 }
 
-/** One deeplink call for all URLs; inserts a links row per product. Returns productId → linkId. */
+/** Deeplink calls in batches of DEEPLINK_URL_MAX; inserts a links row per product. Returns productId → linkId. */
 export async function createLinks(
   db: ContentDb,
   coupang: { deeplink(urls: string[]): Promise<{ originalUrl: string; shortenUrl: string }[]> },
@@ -52,16 +52,19 @@ export async function createLinks(
 ): Promise<Map<number, number>> {
   const out = new Map<number, number>();
   if (items.length === 0) return out;
-  const links = await coupang.deeplink(items.map((i) => i.url));
-  const byOriginal = new Map(links.map((l) => [l.originalUrl, l.shortenUrl]));
-  for (const [i, item] of items.entries()) {
-    const deeplinkUrl = byOriginal.get(item.url) ?? links[i]?.shortenUrl;
-    if (!deeplinkUrl) continue;
-    const [row] = await db
-      .insert(schema.links)
-      .values({ productId: item.productId, deeplinkUrl, subId })
-      .returning({ id: schema.links.id });
-    out.set(item.productId, row!.id);
+  for (let start = 0; start < items.length; start += DEEPLINK_URL_MAX) {
+    const batch = items.slice(start, start + DEEPLINK_URL_MAX);
+    const links = await coupang.deeplink(batch.map((i) => i.url));
+    const byOriginal = new Map(links.map((l) => [l.originalUrl, l.shortenUrl]));
+    for (const [i, item] of batch.entries()) {
+      const deeplinkUrl = byOriginal.get(item.url) ?? links[i]?.shortenUrl;
+      if (!deeplinkUrl) continue;
+      const [row] = await db
+        .insert(schema.links)
+        .values({ productId: item.productId, deeplinkUrl, subId })
+        .returning({ id: schema.links.id });
+      out.set(item.productId, row!.id);
+    }
   }
   return out;
 }

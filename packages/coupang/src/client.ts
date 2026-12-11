@@ -57,6 +57,8 @@ interface RequestSpec<S extends z.ZodType> {
  */
 /** Longest search keyword Coupang accepts (confirmed against the real API, 2026-12-11). */
 export const SEARCH_KEYWORD_MAX = 50;
+/** Coupang answers rCode 400 "URL count should be less than or equal 20" above this. */
+export const DEEPLINK_URL_MAX = 20;
 
 export class CoupangClient {
   readonly isMock: boolean;
@@ -114,6 +116,9 @@ export class CoupangClient {
 
   /** Converts coupang.com URLs into partner links tagged with the Sub ID. */
   deeplink(coupangUrls: string[]): Promise<Deeplink[]> {
+    if (coupangUrls.length > DEEPLINK_URL_MAX) {
+      return Promise.reject(new Error(`Coupang deeplink accepts at most ${DEEPLINK_URL_MAX} URLs per call (got ${coupangUrls.length})`));
+    }
     return this.#request({
       endpoint: "deeplink",
       req: {
