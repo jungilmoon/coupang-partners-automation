@@ -71,6 +71,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 카테고리와 쿠팡 카테고리 (9-4단계)
 - 우리 카테고리는 `categories.coupang_category_id`로 쿠팡 베스트 카테고리 하나에 연결합니다(unique). 번호표는 `@repo/content`의 `COUPANG_BEST_CATEGORIES` 한 곳에서 관리하고, 연결은 `setCategoryCoupangId`로만 합니다.
 - 08:00 주제 추천은 연결된 카테고리마다 베스트를 한 번 조회합니다. 시즌 키워드는 쿠팡 번호로 카테고리를 찾고, 없으면 slug로 찾습니다. 베스트 주제 키워드는 `shortenProductKeyword`로 줄입니다.
+- 주제 추천은 하루 0건이 되면 안 됩니다. 시즌 → 베스트 → 상시 키워드(`apps/worker/src/jobs/evergreen-topics.ts`, 출처 `evergreen`) 순서로 채우고, 베스트 조회가 실패하거나 한도에 걸려도 상시 키워드로 채웁니다. 쿠팡 캐시 이름에는 요청 경로가 들어갑니다(베스트는 카테고리 번호가 경로에 있음).
+- 상품 수집은 검색 결과의 중복 상품을 빼고, 글과 `post_products`를 한 트랜잭션으로 저장합니다. 초안 생성은 상품이 연결된 글만 고릅니다.
 
 ## 레퍼런스 분석 (10단계, `@repo/video/src/references`, `/admin/references`)
 - 인기 쇼츠의 **형식**(훅, 장면 수, 컷 길이, 자막, CTA)만 텍스트로 저장합니다(`video_references`). 영상·썸네일·자막을 내려받거나 저장하는 코드와 컬럼을 만들지 않습니다.

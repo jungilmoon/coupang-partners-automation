@@ -44,7 +44,7 @@ export const TOPIC_STATUS_LABELS: Record<TopicStatus, string> = {
   rejected: "제외",
 };
 
-export const TOPIC_SOURCES = ["season", "best", "performance", "manual"] as const;
+export const TOPIC_SOURCES = ["season", "best", "performance", "manual", "evergreen"] as const;
 export type TopicSource = (typeof TOPIC_SOURCES)[number];
 
 export const TOPIC_SOURCE_LABELS: Record<TopicSource, string> = {
@@ -52,6 +52,7 @@ export const TOPIC_SOURCE_LABELS: Record<TopicSource, string> = {
   best: "베스트",
   performance: "성과",
   manual: "수동",
+  evergreen: "상시",
 };
 
 /** Where a product row came from: the Coupang API, or typed in by an admin (step 9-2). */

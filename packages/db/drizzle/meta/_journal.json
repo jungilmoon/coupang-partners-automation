@@ -64,6 +64,13 @@
       "when": 1796985242453,
       "tag": "0008_famous_colonel_america",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797255126905,
+      "tag": "0009_familiar_beast",
+      "breakpoints": true
     }
   ]
 }

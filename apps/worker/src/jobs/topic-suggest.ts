@@ -1,8 +1,13 @@
 // 08:00 KST — suggest topic candidates (pending; a person approves them in /admin/topics).
-// Sources: a season keyword calendar and each category's Coupang best sellers.
+// Sources, in order: a season keyword calendar, each category's Coupang best sellers, and an
+// evergreen keyword list. It never creates zero topics (2026-12-14: one day it did, and the whole
+// pipeline stopped).
 import { rescoreTopics, shortenProductKeyword } from "@repo/content";
+import { CoupangApiError, RateLimitDeferredError } from "@repo/coupang";
 import { getSettings, schema } from "@repo/db";
-import { and, asc, count, desc, eq, gte, isNotNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNotNull, max as maxOf } from "drizzle-orm";
+import { sanitizeError } from "../sanitize";
+import { EVERGREEN_TOPICS } from "./evergreen-topics";
 import { kstDate } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
@@ -10,7 +15,7 @@ import type { JobDeps, JobDetail } from "./types";
  * Season keywords by KST month. A keyword goes to our category linked to its Coupang best-category
  * id (step 9-4); the slug is the fallback for categories without a link (dev seed, old data).
  */
-const SEASON: Record<number, { keyword: string; coupang: number; category: string }[]> = {
+export const SEASON_KEYWORDS: Readonly<Record<number, { keyword: string; coupang: number; category: string }[]>> = {
   1: [{ keyword: "가습기", coupang: 1016, category: "living" }, { keyword: "전기요", coupang: 1016, category: "living" }, { keyword: "아기 체온계", coupang: 1011, category: "baby" }],
   2: [{ keyword: "제습기", coupang: 1016, category: "living" }, { keyword: "새학기 가방", coupang: 1021, category: "living" }, { keyword: "보조배터리", coupang: 1016, category: "digital" }],
   3: [{ keyword: "공기청정기", coupang: 1016, category: "living" }, { keyword: "캠핑 의자", coupang: 1017, category: "camping" }, { keyword: "무선 이어폰", coupang: 1016, category: "digital" }],
@@ -24,6 +29,15 @@ const SEASON: Record<number, { keyword: string; coupang: number; category: strin
   11: [{ keyword: "전기요", coupang: 1016, category: "living" }, { keyword: "가습기", coupang: 1016, category: "living" }, { keyword: "동계 침낭", coupang: 1017, category: "camping" }, { keyword: "온수매트", coupang: 1014, category: "living" }],
   12: [{ keyword: "가습기", coupang: 1016, category: "living" }, { keyword: "온수매트", coupang: 1014, category: "living" }, { keyword: "아기 체온계", coupang: 1011, category: "baby" }],
 };
+
+const EVERGREEN_SCORE = 0.6;
+
+/** The list starting at position `offset` (mod length), wrapping around. */
+function rotate<T>(list: readonly T[], offset: number): T[] {
+  if (list.length === 0) return [];
+  const start = ((offset % list.length) + list.length) % list.length;
+  return [...list.slice(start), ...list.slice(0, start)];
+}
 
 const norm = (k: string) => k.trim().toLowerCase().replace(/\s+/g, " ");
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -45,10 +59,14 @@ export async function runTopicSuggest(deps: JobDeps, { max = 5 }: { max?: number
   const bySlug = new Map(categories.map((c) => [c.slug, c.id]));
   const byCoupang = new Map(categories.filter((c) => c.coupangCategoryId !== null).map((c) => [c.coupangCategoryId!, c.id]));
 
-  type Candidate = { keyword: string; categoryId: number | null; source: "season" | "best"; score: number };
-  const candidates: Candidate[] = (SEASON[month] ?? []).map((s, i) => ({
+  type Candidate = { keyword: string; categoryId: number | null; source: "season" | "best" | "evergreen"; score: number };
+  const categoryOf = (coupang: number | null, slug: string) =>
+    (coupang !== null ? byCoupang.get(String(coupang)) : undefined) ?? bySlug.get(slug) ?? null;
+  // Rotate by KST day so the best-seller calls and evergreen picks do not always start at the same category.
+  const day = Math.floor(Date.parse(`${kstDate(now)}T00:00:00Z`) / DAY_MS);
+  const candidates: Candidate[] = (SEASON_KEYWORDS[month] ?? []).map((s, i) => ({
     keyword: s.keyword,
-    categoryId: byCoupang.get(String(s.coupang)) ?? bySlug.get(s.category) ?? null,
+    categoryId: categoryOf(s.coupang, s.category),
     source: "season",
     score: Math.max(0, 0.8 - i * 0.05),
   }));
@@ -63,15 +81,52 @@ export async function runTopicSuggest(deps: JobDeps, { max = 5 }: { max?: number
   candidates.forEach(pick);
 
   // Best sellers: one call per category with a Coupang category id, only while slots remain.
-  for (const c of categories.filter((x) => x.coupangCategoryId !== null)) {
+  // A failing call is skipped; at the hourly limit we stop calling and fill from the evergreen list.
+  const linked = rotate(categories.filter((x) => x.coupangCategoryId !== null), day);
+  for (const c of linked) {
     if (out.length >= max) break;
-    const best = await coupang.bestCategories(Number(c.coupangCategoryId), { limit: 5 });
+    let best;
+    try {
+      best = await coupang.bestCategories(Number(c.coupangCategoryId), { limit: 5 });
+    } catch (e) {
+      // Our hourly limit, or Coupang saying we hit theirs (it suspends keys for 24h): stop calling.
+      if (e instanceof RateLimitDeferredError || (e instanceof CoupangApiError && e.httpStatus === 429)) break;
+      console.warn(`[topic-suggest] best sellers of category ${c.id} failed: ${sanitizeError(e)}`);
+      continue;
+    }
     best.forEach((p, i) => {
       // Full product names make poor topics: keep a short keyword, skip what is left too short.
       const keyword = shortenProductKeyword(p.productName);
       if (keyword.length < 2) return;
       pick({ keyword, categoryId: c.id, source: "best", score: Math.max(0, 0.6 - i * 0.05) });
     });
+  }
+
+  // Evergreen keywords fill what is left (no Coupang call).
+  for (const e of rotate(EVERGREEN_TOPICS, day)) {
+    if (out.length >= max) break;
+    pick({ keyword: e.keyword, categoryId: categoryOf(e.coupang, e.category), source: "evergreen", score: EVERGREEN_SCORE });
+  }
+
+  // Last resort: every keyword was used in the last 30 days. Re-suggest the evergreen keyword whose
+  // latest topic is the oldest, so a day never ends with zero topics.
+  if (out.length === 0 && max > 0) {
+    const used = await db
+      .select({ keyword: schema.topics.keyword, last: maxOf(schema.topics.createdAt) })
+      .from(schema.topics)
+      .groupBy(schema.topics.keyword);
+    const lastUsed = new Map<string, number>();
+    for (const u of used) {
+      const key = norm(u.keyword);
+      const t = u.last ? new Date(u.last).getTime() : 0;
+      lastUsed.set(key, Math.max(lastUsed.get(key) ?? 0, t));
+    }
+    const [oldest] = [...rotate(EVERGREEN_TOPICS, day)].sort(
+      (a, b) => (lastUsed.get(norm(a.keyword)) ?? 0) - (lastUsed.get(norm(b.keyword)) ?? 0),
+    );
+    if (oldest) {
+      out.push({ keyword: oldest.keyword, categoryId: categoryOf(oldest.coupang, oldest.category), source: "evergreen", score: EVERGREEN_SCORE });
+    }
   }
 
   if (out.length > 0) {
@@ -120,3 +175,5 @@ async function autoApproveTopics({ db }: JobDeps, now: Date): Promise<number> {
   }
   return picks.length;
 }
+
+export { EVERGREEN_TOPICS };

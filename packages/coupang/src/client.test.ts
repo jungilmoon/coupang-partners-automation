@@ -59,6 +59,18 @@ describe("CoupangClient", () => {
     expect(transport).toHaveBeenCalledTimes(3);
   });
 
+  it("treats different best categories as different cache entries (the id is in the path)", async () => {
+    const { client, transport } = setup();
+    await client.bestCategories(1016, { limit: 5 });
+    await client.bestCategories(1013, { limit: 5 });
+    await client.bestCategories(1016, { limit: 5 });
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(transport.mock.calls.map((c) => c[0].path)).toEqual([
+      "/v2/providers/affiliate_open_api/apis/openapi/v1/products/bestcategories/1016",
+      "/v2/providers/affiliate_open_api/apis/openapi/v1/products/bestcategories/1013",
+    ]);
+  });
+
   it("never caches reports", async () => {
     const { client, transport } = setup();
     await client.reports("clicks", { startDate: "20261101", endDate: "20261125" });

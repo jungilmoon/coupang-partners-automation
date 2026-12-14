@@ -2,9 +2,11 @@
 import type { CoupangClient, CoupangProduct } from "@repo/coupang";
 import { schema, updateSettings } from "@repo/db";
 import { and, asc, desc, eq, gt, gte, isNotNull, max } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { CoupangApiError, RateLimitDeferredError } from "@repo/coupang";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NOW, apiUsageCount, categoryIdBySlug, createSeededDb, makeDeps, type TestDb } from "../test-helpers";
 import { runTopicSuggest } from "./index";
+import { EVERGREEN_TOPICS, SEASON_KEYWORDS } from "./topic-suggest";
 
 const DAY = 24 * 3_600_000;
 
@@ -40,7 +42,7 @@ describe("runTopicSuggest", () => {
     expect(created.length).toBeLessThanOrEqual(5);
     for (const t of created) {
       expect(t.status).toBe("pending");
-      expect(["season", "best"]).toContain(t.source);
+      expect(["season", "best", "evergreen"]).toContain(t.source);
       expect(t.keyword.trim().length).toBeGreaterThan(0);
       expect(t.title.trim().length).toBeGreaterThan(0);
       expect(t.title).toContain(t.keyword);
@@ -74,7 +76,7 @@ describe("runTopicSuggest", () => {
     await db.update(schema.categories).set({ coupangCategoryId: null });
     const detail = await runTopicSuggest(makeDeps(db));
     expect(detail.created).toBeGreaterThan(0);
-    expect((await newTopics(db)).every((t) => t.source === "season")).toBe(true);
+    expect((await newTopics(db)).every((t) => t.source === "season" || t.source === "evergreen")).toBe(true);
     expect(await apiUsageCount(db, { endpoint: "bestcategories" })).toBe(0);
   });
 
@@ -452,3 +454,143 @@ describe("runTopicSuggest: topic auto-approval", () => {
     expect(after.map((t) => t.id).sort()).toEqual(before.map((t) => t.id).sort());
   });
 });
+
+// 2026-12-14: on a day every season and best-seller keyword was already used, the job created 0
+// topics and the pipeline stopped. It must always create at least one.
+describe("runTopicSuggest: never creates zero topics", () => {
+  let db: TestDb;
+
+  beforeEach(async () => {
+    db = await seededDb();
+  });
+
+  async function useKeywords(keywords: readonly string[], createdAt: Date) {
+    if (keywords.length === 0) return;
+    await db.insert(schema.topics).values(
+      keywords.map((keyword) => ({ title: `${keyword} 고르는 법`, keyword, source: "manual" as const, status: "rejected" as const, score: 0, baseScore: 0, createdAt })),
+    );
+  }
+  const seasonOfNow = () => SEASON_KEYWORDS[11]!.map((s) => s.keyword); // NOW is November
+
+  it("fills the remaining slots from the evergreen list when season and best keywords are used", async () => {
+    await useKeywords(seasonOfNow(), new Date(NOW.getTime() - DAY));
+    const deps = makeDeps(db);
+    vi.spyOn(deps.coupang, "bestCategories").mockResolvedValue([]);
+
+    const before = await maxTopicId(db, NOW);
+    const detail = await runTopicSuggest(deps);
+    const created = await newTopics(db, before);
+    expect(detail.created).toBe(5);
+    expect(created.length).toBe(5);
+    for (const t of created) {
+      expect(t.source).toBe("evergreen");
+      expect(t.status).toBe("pending");
+      expect(t.title).toBe(`${t.keyword} 고르는 법`);
+      expect(EVERGREEN_TOPICS.map((e) => e.keyword)).toContain(t.keyword);
+    }
+  });
+
+  it("gives evergreen topics a category (by Coupang id, else slug)", async () => {
+    await useKeywords(seasonOfNow(), new Date(NOW.getTime() - DAY));
+    const deps = makeDeps(db);
+    vi.spyOn(deps.coupang, "bestCategories").mockResolvedValue([]);
+    const before = await maxTopicId(db, NOW);
+    await runTopicSuggest(deps, { max: 30 });
+    const evergreen = (await newTopics(db, before)).filter((t) => t.source === "evergreen");
+    // The seed's five categories are all linked to a Coupang id; keywords of those ids get them.
+    const linked = new Set(["1011", "1013", "1014", "1016", "1017"]);
+    const byKeyword = new Map(EVERGREEN_TOPICS.map((e) => [e.keyword, e]));
+    let checked = 0;
+    for (const t of evergreen) {
+      const entry = byKeyword.get(t.keyword)!;
+      if (entry.coupang !== null && linked.has(String(entry.coupang))) {
+        expect(t.categoryId, t.keyword).not.toBeNull();
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it("varies the evergreen picks from day to day", async () => {
+    await useKeywords(seasonOfNow(), new Date(NOW.getTime() - DAY));
+    const day1 = makeDeps(db);
+    vi.spyOn(day1.coupang, "bestCategories").mockResolvedValue([]);
+    const before = await maxTopicId(db, NOW);
+    await runTopicSuggest(day1, { max: 1 });
+    const [first] = await newTopics(db, before);
+
+    const next = new Date(NOW.getTime() + DAY);
+    const day2 = makeDeps(db, { now: next });
+    vi.spyOn(day2.coupang, "bestCategories").mockResolvedValue([]);
+    const before2 = await maxTopicId(db, next);
+    await runTopicSuggest(day2, { max: 1 });
+    const [second] = await newTopics(db, before2);
+    expect(second!.keyword).not.toBe(first!.keyword);
+    expect(byCategory(second!.keyword)).not.toBe(byCategory(first!.keyword));
+  });
+
+  it("still creates topics when the best-seller call fails", async () => {
+    const deps = makeDeps(db);
+    vi.spyOn(deps.coupang, "bestCategories").mockRejectedValue(
+      new CoupangApiError({ endpoint: "bestcategories", httpStatus: 500, rCode: "500", rMessage: "boom" }),
+    );
+    await useKeywords(seasonOfNow(), new Date(NOW.getTime() - DAY));
+    const detail = await runTopicSuggest(deps);
+    expect(detail.created).toBe(5);
+  });
+
+  it("still creates topics when the best-seller call hits the rate limit (no deferral)", async () => {
+    const deps = makeDeps(db);
+    const spy = vi
+      .spyOn(deps.coupang, "bestCategories")
+      .mockRejectedValue(new RateLimitDeferredError(new Date(NOW.getTime() + 3_600_000)));
+    await useKeywords(seasonOfNow(), new Date(NOW.getTime() - DAY));
+    const detail = await runTopicSuggest(deps);
+    expect(detail.created).toBe(5);
+    expect(spy).toHaveBeenCalledTimes(1); // stops calling once the limit is reached
+  });
+
+  it("stops calling best sellers after an HTTP 429 from Coupang, and still creates topics", async () => {
+    const deps = makeDeps(db);
+    const spy = vi
+      .spyOn(deps.coupang, "bestCategories")
+      .mockRejectedValue(new CoupangApiError({ endpoint: "bestcategories", httpStatus: 429, rCode: "unknown", rMessage: "Too Many Requests" }));
+    await useKeywords(seasonOfNow(), new Date(NOW.getTime() - DAY));
+    const detail = await runTopicSuggest(deps);
+    expect(detail.created).toBe(5);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-suggests the least recently used evergreen keyword when every keyword was used in 30 days", async () => {
+    await useKeywords(seasonOfNow(), new Date(NOW.getTime() - DAY));
+    const all = EVERGREEN_TOPICS.map((e) => e.keyword);
+    const oldest = all[7]!;
+    await useKeywords(all.filter((k) => k !== oldest), new Date(NOW.getTime() - 2 * DAY));
+    await useKeywords([oldest], new Date(NOW.getTime() - 20 * DAY));
+    const deps = makeDeps(db);
+    vi.spyOn(deps.coupang, "bestCategories").mockResolvedValue([]);
+
+    const before = await maxTopicId(db, NOW);
+    const detail = await runTopicSuggest(deps);
+    const created = await newTopics(db, before);
+    expect(detail.created).toBe(1);
+    expect(created.map((t) => [t.keyword, t.source])).toEqual([[oldest, "evergreen"]]);
+  });
+
+  it("has a non-trivial evergreen list without duplicates, every keyword within the search limit", () => {
+    const keys = EVERGREEN_TOPICS.map((e) => e.keyword.trim().toLowerCase());
+    expect(keys.length).toBeGreaterThanOrEqual(40);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const k of keys) expect(k.length).toBeLessThanOrEqual(50);
+  });
+});
+
+function byCategory(keyword: string) {
+  const e = EVERGREEN_TOPICS.find((x) => x.keyword === keyword)!;
+  return e.coupang ?? e.category;
+}
+
+async function maxTopicId(db: TestDb, _at: Date): Promise<number> {
+  const [row] = await db.select({ m: max(schema.topics.id) }).from(schema.topics);
+  return row?.m ?? 0;
+}

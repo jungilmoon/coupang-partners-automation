@@ -246,3 +246,35 @@ describe("runGenerateDrafts", () => {
     });
   });
 });
+
+// 2026-12-14: three collected posts without any product sat at the head of the queue (oldest
+// first), failed every day and kept the posts behind them from ever getting a draft.
+describe("runGenerateDrafts: posts without products", () => {
+  let db: TestDb;
+
+  beforeEach(async () => {
+    db = await createSeededDb();
+  });
+
+  async function insertEmptyCollectedPost(slug: string, createdAt: Date) {
+    const [row] = await db
+      .insert(schema.posts)
+      .values({ type: "guide", slug, title: `빈 글 ${slug}`, bodyJson: {}, status: "products_collected", priceBasisDate: SEED_BASIS_DATE, createdAt })
+      .returning({ id: schema.posts.id });
+    return row!.id;
+  }
+
+  it("skips them so the posts behind them get their drafts, and never calls the LLM for them", async () => {
+    const old = new Date(NOW.getTime() - 48 * 3_600_000);
+    const empty = [await insertEmptyCollectedPost("empty-a", old), await insertEmptyCollectedPost("empty-b", old), await insertEmptyCollectedPost("empty-c", old)];
+    const real = await insertCollectedPost(db, { slug: "collected-real", title: "제습기 고르는 법", categorySlug: "living" });
+    const llm = fakeLlm();
+
+    const detail = await runGenerateDrafts(makeDeps(db, { llm }));
+
+    expect(detail).toEqual({ generated: 1, failed: 0 });
+    expect(llm.calls).toHaveLength(1);
+    expect((await postById(db, real)).status).toBe("in_review");
+    for (const id of empty) expect((await postById(db, id)).status).toBe("products_collected");
+  });
+});
