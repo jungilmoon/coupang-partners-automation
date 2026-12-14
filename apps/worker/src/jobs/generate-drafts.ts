@@ -2,7 +2,7 @@
 // queue (in_review). The LLM only writes prose: prices and specs stay DB values.
 import { generateDraft, getActivePrompt, loadDraftForReview, type GuideDraft } from "@repo/content";
 import { schema, type PostStatus } from "@repo/db";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
 import { sanitizeError } from "../sanitize";
 import { refreshBasisDates } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
@@ -26,7 +26,14 @@ export async function runGenerateDrafts(
     targets = await db
       .select({ id: schema.posts.id, type: schema.posts.type })
       .from(schema.posts)
-      .where(eq(schema.posts.status, "products_collected"))
+      // A post without products cannot get a draft; picking it would fail every day and, oldest
+      // first, keep the posts behind it waiting forever.
+      .where(
+        and(
+          eq(schema.posts.status, "products_collected"),
+          exists(db.select({ one: sql`1` }).from(schema.postProducts).where(eq(schema.postProducts.postId, schema.posts.id))),
+        ),
+      )
       .orderBy(asc(schema.posts.createdAt), asc(schema.posts.id))
       .limit(maxDrafts);
   }

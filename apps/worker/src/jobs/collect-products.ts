@@ -38,7 +38,16 @@ export async function runCollectProducts(
   let posts = 0;
   for (const topic of topics) {
     const result = await coupang.search(topic.keyword, { limit: 10 });
-    const picks = result.productData.slice(0, PRODUCTS_PER_POST);
+    // A search often lists one product twice (its options); a post links each product once.
+    const seen = new Set<string>();
+    const picks = result.productData
+      .filter((p) => {
+        const id = String(p.productId);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .slice(0, PRODUCTS_PER_POST);
     if (picks.length === 0) continue;
 
     const productIds: number[] = [];
@@ -52,29 +61,33 @@ export async function runCollectProducts(
 
     let slug = `${defaultDraftSlug(now)}-t${topic.id}`;
     if (!isValidSlug(slug)) slug = `draft-t${topic.id}-${now.getTime()}`;
-    const [post] = await db
-      .insert(schema.posts)
-      .values({
-        type: "guide",
-        slug,
-        title: topic.title,
-        topicId: topic.id,
-        categoryId: topic.categoryId,
-        bodyJson: {},
-        status: "products_collected",
-        priceBasisDate: kstDate(now),
-      })
-      .returning({ id: schema.posts.id });
-    await db.insert(schema.postProducts).values(
-      productIds.map((productId, i) => ({
-        postId: post!.id,
-        productId,
-        linkId: links.get(productId) ?? null,
-        rank: i + 1,
-        pros: [],
-        cons: [],
-      })),
-    );
+    // Post and its product rows together: a failure must not leave an empty post behind (it would
+    // mark the topic as collected and block the draft queue).
+    await db.transaction(async (tx) => {
+      const [post] = await tx
+        .insert(schema.posts)
+        .values({
+          type: "guide",
+          slug,
+          title: topic.title,
+          topicId: topic.id,
+          categoryId: topic.categoryId,
+          bodyJson: {},
+          status: "products_collected",
+          priceBasisDate: kstDate(now),
+        })
+        .returning({ id: schema.posts.id });
+      await tx.insert(schema.postProducts).values(
+        productIds.map((productId, i) => ({
+          postId: post!.id,
+          productId,
+          linkId: links.get(productId) ?? null,
+          rank: i + 1,
+          pros: [],
+          cons: [],
+        })),
+      );
+    });
     products += productIds.length;
     posts++;
   }

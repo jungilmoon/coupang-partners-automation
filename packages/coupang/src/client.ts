@@ -151,7 +151,8 @@ export class CoupangClient {
     const key =
       spec.ttlMs === undefined
         ? undefined
-        : `${provider}:${spec.endpoint}:${spec.req.query.toString()}:${JSON.stringify(spec.req.body ?? null)}`;
+        : // The path is part of the key: bestcategories carries its category id there, not in the query.
+          `${provider}:${spec.endpoint}:${spec.req.path.slice(BASE.length)}?${spec.req.query.toString()}:${JSON.stringify(spec.req.body ?? null)}`;
 
     if (key) {
       const cached = await cache.get(key, new Date(clock.now()));

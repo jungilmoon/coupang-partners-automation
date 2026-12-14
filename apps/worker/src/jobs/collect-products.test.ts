@@ -1,7 +1,7 @@
 // 08:30 KST: approved topics → products + partner links → a post in products_collected.
 import { isValidSlug, setTopicStatus } from "@repo/content";
 import { schema } from "@repo/db";
-import { asc, eq, inArray } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   NOW,
@@ -10,6 +10,7 @@ import {
   categoryIdBySlug,
   createSeededDb,
   makeDeps,
+  productIdsOfPost,
   type TestDb,
 } from "../test-helpers";
 import { runCollectProducts } from "./index";
@@ -194,5 +195,41 @@ describe("runCollectProducts", () => {
 
   it("with topicId throws for a missing topic", async () => {
     await expect(runCollectProducts(makeDeps(db), { topicId: 999_999 })).rejects.toThrow();
+  });
+});
+
+// 2026-12-13: Coupang search often lists the same product twice (options of one item). Linking it
+// twice broke the post_products primary key, and the post was already saved, so an empty post
+// stayed behind and blocked the 09:00 draft queue.
+describe("runCollectProducts: duplicate products and partial failures", () => {
+  let db: TestDb;
+
+  beforeEach(async () => {
+    db = await createSeededDb();
+  });
+
+  it("uses each Coupang product once when the search lists it twice", async () => {
+    // The mock returns every fixture product twice for this keyword: A, A, B, B, C, C, …
+    const topicId = await insertApprovedTopic(db, { title: "중복 고르는 법", keyword: "__duplicates__", score: 0.99, categorySlug: "camping" });
+    const detail = await runCollectProducts(makeDeps(db), { topicId });
+    const [post] = await postsOfTopic(db, topicId);
+    expect(post).toBeDefined();
+    const productIds = await productIdsOfPost(db, post!.id);
+    expect(new Set(productIds).size).toBe(productIds.length);
+    expect(productIds.length).toBe(5);
+    expect(detail).toMatchObject({ topics: 1, posts: 1, products: 5 });
+  });
+
+  it("leaves no post behind when linking the products fails, so the topic is collected again", async () => {
+    const topicId = await insertApprovedTopic(db, { title: "실패 고르는 법", keyword: "텐트", score: 0.99, categorySlug: "camping" });
+    await db.execute(sql`create function fail_post_products() returns trigger language plpgsql as $$ begin raise exception 'boom'; end $$`);
+    await db.execute(sql`create trigger fail_pp before insert on post_products for each row execute function fail_post_products()`);
+
+    await expect(runCollectProducts(makeDeps(db), { topicId })).rejects.toThrow();
+    expect(await postsOfTopic(db, topicId)).toHaveLength(0);
+
+    await db.execute(sql`drop trigger fail_pp on post_products`);
+    await runCollectProducts(makeDeps(db), { topicId });
+    expect(await postsOfTopic(db, topicId)).toHaveLength(1);
   });
 });
