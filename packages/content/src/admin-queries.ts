@@ -37,20 +37,52 @@ export async function listReviewQueue(db: ContentDb, { now = new Date() }: { now
   return out;
 }
 
+/** Page sizes an admin list may use; anything else falls back to the first. */
+export const PAGE_SIZE_OPTIONS = [20, 50, 100] as const;
+
+function pageWindow(total: number, page: number | undefined, pageSize: number | undefined) {
+  const size = (PAGE_SIZE_OPTIONS as readonly number[]).includes(pageSize as number) ? pageSize! : PAGE_SIZE_OPTIONS[0];
+  const pageCount = Math.max(1, Math.ceil(total / size));
+  const current = Number.isInteger(page) ? Math.min(Math.max(page!, 1), pageCount) : 1;
+  return { pageSize: size, pageCount, page: current, offset: (current - 1) * size };
+}
+
+const postListColumns = {
+  id: schema.posts.id,
+  title: schema.posts.title,
+  slug: schema.posts.slug,
+  status: schema.posts.status,
+  scheduledAt: schema.posts.scheduledAt,
+  publishedAt: schema.posts.publishedAt,
+};
+const postListOrder = [
+  sql`coalesce(${schema.posts.scheduledAt}, ${schema.posts.publishedAt}) desc nulls last`,
+  desc(schema.posts.id),
+];
+
 export async function listPostsByStatus(db: ContentDb, statuses: PostStatus[]) {
   if (statuses.length === 0) return [];
   return db
-    .select({
-      id: schema.posts.id,
-      title: schema.posts.title,
-      slug: schema.posts.slug,
-      status: schema.posts.status,
-      scheduledAt: schema.posts.scheduledAt,
-      publishedAt: schema.posts.publishedAt,
-    })
+    .select(postListColumns)
     .from(schema.posts)
     .where(inArray(schema.posts.status, statuses))
-    .orderBy(sql`coalesce(${schema.posts.scheduledAt}, ${schema.posts.publishedAt}) desc nulls last`, desc(schema.posts.id));
+    .orderBy(...postListOrder);
+}
+
+/** listPostsByStatus, one page at a time (page size from PAGE_SIZE_OPTIONS). */
+export async function pagePostsByStatus(
+  db: ContentDb,
+  statuses: PostStatus[],
+  { page, pageSize }: { page?: number; pageSize?: number },
+) {
+  const where = statuses.length > 0 ? inArray(schema.posts.status, statuses) : sql`false`;
+  const [{ total } = { total: 0 }] = await db.select({ total: sql<number>`count(*)::int` }).from(schema.posts).where(where);
+  const w = pageWindow(total, page, pageSize);
+  const items =
+    total === 0
+      ? []
+      : await db.select(postListColumns).from(schema.posts).where(where).orderBy(...postListOrder).limit(w.pageSize).offset(w.offset);
+  return { items, total, page: w.page, pageCount: w.pageCount, pageSize: w.pageSize };
 }
 
 export async function listTopics(db: ContentDb, { status }: { status?: TopicStatus } = {}) {
@@ -117,7 +149,7 @@ export async function listProducts(db: ContentDb, { categoryId }: { categoryId?:
   return withPriceHistory(db, products);
 }
 
-export const PRODUCTS_PAGE_SIZE = 20;
+export const PRODUCTS_PAGE_SIZE = PAGE_SIZE_OPTIONS[0];
 
 /** Admin product pool: name search (case-insensitive, literal), newest first, 20 per page. */
 export async function searchProducts(db: ContentDb, { query = "", page = 1 }: { query?: string; page?: number } = {}) {
@@ -127,17 +159,16 @@ export async function searchProducts(db: ContentDb, { query = "", page = 1 }: { 
     .select({ total: sql<number>`count(*)::int` })
     .from(schema.products)
     .where(where);
-  const pageCount = Math.max(1, Math.ceil(total / PRODUCTS_PAGE_SIZE));
-  const current = Number.isInteger(page) ? Math.min(Math.max(page, 1), pageCount) : 1;
+  const w = pageWindow(total, page, PRODUCTS_PAGE_SIZE);
   const products = await db
     .select(productColumns)
     .from(schema.products)
     .leftJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))
     .where(where)
     .orderBy(desc(schema.products.id))
-    .limit(PRODUCTS_PAGE_SIZE)
-    .offset((current - 1) * PRODUCTS_PAGE_SIZE);
-  return { items: await withPriceHistory(db, products), total, page: current, pageCount, pageSize: PRODUCTS_PAGE_SIZE };
+    .limit(w.pageSize)
+    .offset(w.offset);
+  return { items: await withPriceHistory(db, products), total, page: w.page, pageCount: w.pageCount, pageSize: w.pageSize };
 }
 
 async function withPriceHistory<T extends { id: number }>(db: ContentDb, products: T[]) {

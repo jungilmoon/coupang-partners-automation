@@ -4,6 +4,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { setTriedByMeAction } from "../actions";
+import { Pagination } from "../pagination";
 import { ManualPostForm, ManualProductForm, RecheckPriceForm } from "./manual-forms";
 
 export const metadata = { title: "상품" };
@@ -120,31 +121,7 @@ export default async function ProductsPage({ searchParams }: PageProps<"/admin/p
           ))}
         </tbody>
       </table>
-      {pageCount > 1 && (
-        <nav aria-label="상품 목록 쪽" className="flex flex-wrap items-center gap-1 text-sm">
-          {page > 1 && (
-            <Link href={pageHref(query, page - 1)} className="btn">
-              이전
-            </Link>
-          )}
-          {Array.from({ length: pageCount }, (_, i) => i + 1).map((n) =>
-            n === page ? (
-              <span key={n} aria-current="page" className="btn font-semibold">
-                {n}
-              </span>
-            ) : (
-              <Link key={n} href={pageHref(query, n)} className="btn">
-                {n}
-              </Link>
-            ),
-          )}
-          {page < pageCount && (
-            <Link href={pageHref(query, page + 1)} className="btn">
-              다음
-            </Link>
-          )}
-        </nav>
-      )}
+      <Pagination page={page} pageCount={pageCount} hrefFor={(n) => pageHref(query, n)} label="상품 목록 쪽" />
 
       <section className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <h2 className="font-semibold">상품 직접 등록</h2>

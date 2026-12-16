@@ -13,6 +13,7 @@ import {
   listProducts,
   listReviewQueue,
   listTopics,
+  pagePostsByStatus,
   searchProducts,
   setTopicStatus,
   setTriedByMe,
@@ -163,6 +164,47 @@ describe("admin queries", () => {
       const undatedB = await insertPost(db, { status: "unpublished" });
       const rows = await listPostsByStatus(db, ["scheduled", "published", "unpublished"]);
       expect(rows.map((r) => r.id)).toEqual([late, mid, published.id, undatedB, undatedA]);
+    });
+  });
+
+  describe("pagePostsByStatus", () => {
+    async function addPublished(count: number) {
+      const ids: number[] = [];
+      for (let i = 0; i < count; i++) {
+        ids.push(await insertPost(db, { status: "published", publishedAt: new Date(Date.UTC(2026, 10, 1, i)) }));
+      }
+      return ids;
+    }
+
+    it("returns 20 per page by default, in listPostsByStatus order, with totals", async () => {
+      await addPublished(24); // + 1 seed post = 25 published
+      const all = await listPostsByStatus(db, ["published"]);
+      const p1 = await pagePostsByStatus(db, ["published"], {});
+      expect(p1).toMatchObject({ total: 25, page: 1, pageCount: 2, pageSize: 20 });
+      expect(p1.items.map((p) => p.id)).toEqual(all.slice(0, 20).map((p) => p.id));
+      const p2 = await pagePostsByStatus(db, ["published"], { page: 2 });
+      expect(p2.items.map((p) => p.id)).toEqual(all.slice(20).map((p) => p.id));
+    });
+
+    it("accepts page sizes 20, 50 and 100 and falls back to 20 for anything else", async () => {
+      await addPublished(54);
+      expect(await pagePostsByStatus(db, ["published"], { pageSize: 50 })).toMatchObject({ pageSize: 50, pageCount: 2 });
+      expect((await pagePostsByStatus(db, ["published"], { pageSize: 50 })).items).toHaveLength(50);
+      expect(await pagePostsByStatus(db, ["published"], { pageSize: 100 })).toMatchObject({ pageSize: 100, pageCount: 1 });
+      for (const bad of [7, 0, -20, 1000, Number.NaN]) {
+        expect((await pagePostsByStatus(db, ["published"], { pageSize: bad })).pageSize).toBe(20);
+      }
+    });
+
+    it("clamps the page and handles an empty status list", async () => {
+      expect((await pagePostsByStatus(db, ["published"], { page: 9 })).page).toBe(1);
+      expect((await pagePostsByStatus(db, ["published"], { page: -1 })).page).toBe(1);
+      expect(await pagePostsByStatus(db, [], {})).toMatchObject({ items: [], total: 0, page: 1, pageCount: 1 });
+    });
+
+    it("is exported from the package index", () => {
+      expect(contentIndex.pagePostsByStatus).toBe(pagePostsByStatus);
+      expect(contentIndex.PAGE_SIZE_OPTIONS).toEqual([20, 50, 100]);
     });
   });
 
