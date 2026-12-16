@@ -1,8 +1,9 @@
-import { ALLOWED_TRANSITIONS, listPostsByStatus } from "@repo/content";
+import { ALLOWED_TRANSITIONS, PAGE_SIZE_OPTIONS, pagePostsByStatus } from "@repo/content";
 import { POST_STATUS_LABELS, type PostStatus } from "@repo/db";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { Pagination } from "../pagination";
 import { RescheduleForm } from "./reschedule-form";
 import { StatusButton } from "./status-button";
 
@@ -20,25 +21,63 @@ const fmt = (d: Date | null) =>
 /** "YYYY-MM-DDTHH:mm" in KST for <input type="datetime-local">. */
 const kstLocal = (d: Date) => new Date(d.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 16);
 
+/** URL for the list; defaults (all statuses, page 1, 20 per page) stay out of the query string. */
+function postsHref({ status, page = 1, size }: { status?: PostStatus; page?: number; size: number }) {
+  const params = new URLSearchParams();
+  if (status) params.set("status", status);
+  if (size !== PAGE_SIZE_OPTIONS[0]) params.set("size", String(size));
+  if (page > 1) params.set("page", String(page));
+  const s = params.toString();
+  return s ? `/admin/posts?${s}` : "/admin/posts";
+}
+
+const intParam = (v: string | string[] | undefined) => (typeof v === "string" ? Number.parseInt(v, 10) : undefined);
+
 export default async function PostsPage({ searchParams }: PageProps<"/admin/posts">) {
   await requireAdmin();
-  const { status } = await searchParams;
-  const selected = FILTERS.includes(status as PostStatus) ? [status as PostStatus] : FILTERS;
-  const posts = await listPostsByStatus(getDb(), selected);
+  const sp = await searchParams;
+  const status = FILTERS.includes(sp.status as PostStatus) ? (sp.status as PostStatus) : undefined;
+  const selected = status ? [status] : FILTERS;
+  const {
+    items: posts,
+    total,
+    page,
+    pageCount,
+    pageSize,
+  } = await pagePostsByStatus(getDb(), selected, { page: intParam(sp.page), pageSize: intParam(sp.size) });
 
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">발행 글</h1>
       <nav className="flex gap-3 text-sm">
-        <Link href="/admin/posts" className={selected.length > 1 ? "font-semibold" : ""}>
+        <Link href={postsHref({ size: pageSize })} className={!status ? "font-semibold" : ""}>
           전체
         </Link>
         {FILTERS.map((s) => (
-          <Link key={s} href={`/admin/posts?status=${s}`} className={selected.length === 1 && selected[0] === s ? "font-semibold" : ""}>
+          <Link key={s} href={postsHref({ status: s, size: pageSize })} className={status === s ? "font-semibold" : ""}>
             {POST_STATUS_LABELS[s]}
           </Link>
         ))}
       </nav>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="text-neutral-500 tabular-nums">
+          {total.toLocaleString("ko-KR")}개 · {page}/{pageCount}쪽
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="text-neutral-500">한 화면에</span>
+          {PAGE_SIZE_OPTIONS.map((n) =>
+            n === pageSize ? (
+              <span key={n} aria-current="true" className="btn font-semibold">
+                {n}개
+              </span>
+            ) : (
+              <Link key={n} href={postsHref({ status, size: n })} className="btn">
+                {n}개
+              </Link>
+            ),
+          )}
+        </span>
+      </div>
       <table className="table-admin">
         <thead>
           <tr>
@@ -50,6 +89,13 @@ export default async function PostsPage({ searchParams }: PageProps<"/admin/post
           </tr>
         </thead>
         <tbody>
+          {posts.length === 0 && (
+            <tr>
+              <td colSpan={5} className="text-neutral-500">
+                해당하는 글이 없습니다.
+              </td>
+            </tr>
+          )}
           {posts.map((p) => (
             <tr key={p.id}>
               <td>{p.title}</td>
@@ -68,6 +114,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/admin/post
           ))}
         </tbody>
       </table>
+      <Pagination page={page} pageCount={pageCount} hrefFor={(n) => postsHref({ status, page: n, size: pageSize })} label="발행 글 쪽" />
       <p className="text-xs text-neutral-500">품절 상품 교체는 워커의 가격 점검(7단계)과 함께 추가합니다.</p>
     </div>
   );
