@@ -13,6 +13,7 @@ import {
   listProducts,
   listReviewQueue,
   listTopics,
+  searchProducts,
   setTopicStatus,
   setTriedByMe,
 } from "./admin-queries";
@@ -256,6 +257,48 @@ describe("admin queries", () => {
       expect(p.prices).toHaveLength(5);
       expect(p.prices[0]!.checkedAt).toEqual(new Date("2026-11-25T00:00:00Z")); // seed row is newest
       expect(p.prices.slice(1).map((x) => x.price)).toEqual([30600, 30500, 30400, 30300]);
+    });
+
+    describe("searchProducts", () => {
+      it("returns 20 products per page, newest first, with the total count", async () => {
+        const page1 = await searchProducts(db, {});
+        expect(page1).toMatchObject({ total: 30, page: 1, pageCount: 2, pageSize: 20 });
+        expect(page1.items).toHaveLength(20);
+        const ids = page1.items.map((p) => p.id);
+        expect(ids).toEqual([...ids].sort((a, b) => b - a));
+
+        const page2 = await searchProducts(db, { page: 2 });
+        expect(page2.items).toHaveLength(10);
+        expect(page2.items.every((p) => !ids.includes(p.id))).toBe(true);
+        expect(Math.min(...ids)).toBeGreaterThan(Math.max(...page2.items.map((p) => p.id)));
+      });
+
+      it("clamps an out-of-range or invalid page", async () => {
+        expect((await searchProducts(db, { page: 99 })).page).toBe(2);
+        expect((await searchProducts(db, { page: 0 })).page).toBe(1);
+        expect((await searchProducts(db, { page: Number.NaN })).page).toBe(1);
+      });
+
+      it("searches product names case-insensitively and keeps price history", async () => {
+        const res = await searchProducts(db, { query: "  에어프라이어 " });
+        expect(res.total).toBe(1);
+        expect(res.items[0]).toMatchObject({ name: "에어프라이어 5L", categoryName: "주방" });
+        expect(res.items[0]!.prices).toHaveLength(1);
+        expect((await searchProducts(db, { query: "5l" })).items.map((p) => p.name)).toContain("에어프라이어 5L");
+      });
+
+      it("treats % and _ as plain characters", async () => {
+        expect((await searchProducts(db, { query: "%" })).total).toBe(0);
+        expect((await searchProducts(db, { query: "_" })).total).toBe(0);
+      });
+
+      it("returns an empty first page when nothing matches", async () => {
+        expect(await searchProducts(db, { query: "없는상품" })).toMatchObject({ items: [], total: 0, page: 1, pageCount: 1 });
+      });
+
+      it("is exported from the package index", () => {
+        expect(contentIndex.searchProducts).toBe(searchProducts);
+      });
     });
 
     it("setTriedByMe toggles the flag", async () => {

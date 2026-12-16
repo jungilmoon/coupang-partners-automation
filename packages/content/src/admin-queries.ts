@@ -1,6 +1,6 @@
 // Read/write helpers for the admin screens (step 5). DB only: no Coupang or LLM calls.
 import { schema, type PostStatus, type TopicStatus } from "@repo/db";
-import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, sql } from "drizzle-orm";
 import { allChecksPassed, type CheckId } from "./checks";
 import type { ContentDb, PostType } from "./db";
 import { loadDraftForReview } from "./review";
@@ -93,27 +93,55 @@ export async function createTopic(
   return row!.id;
 }
 
+const productColumns = {
+  id: schema.products.id,
+  name: schema.products.name,
+  price: schema.products.price,
+  isRocket: schema.products.isRocket,
+  isAvailable: schema.products.isAvailable,
+  triedByMe: schema.products.triedByMe,
+  lastCheckedAt: schema.products.lastCheckedAt,
+  categoryId: schema.products.categoryId,
+  categoryName: schema.categories.name,
+  source: schema.products.source,
+  linkCount: sql<number>`(select count(*)::int from "links" l where l."product_id" = "products"."id")`,
+};
+
 export async function listProducts(db: ContentDb, { categoryId }: { categoryId?: number } = {}) {
   const products = await db
-    .select({
-      id: schema.products.id,
-      name: schema.products.name,
-      price: schema.products.price,
-      isRocket: schema.products.isRocket,
-      isAvailable: schema.products.isAvailable,
-      triedByMe: schema.products.triedByMe,
-      lastCheckedAt: schema.products.lastCheckedAt,
-      categoryId: schema.products.categoryId,
-      categoryName: schema.categories.name,
-      source: schema.products.source,
-      linkCount: sql<number>`(select count(*)::int from "links" l where l."product_id" = "products"."id")`,
-    })
+    .select(productColumns)
     .from(schema.products)
     .leftJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))
     .where(categoryId === undefined ? undefined : eq(schema.products.categoryId, categoryId))
     .orderBy(asc(schema.products.id));
-  if (products.length === 0) return [];
+  return withPriceHistory(db, products);
+}
 
+export const PRODUCTS_PAGE_SIZE = 20;
+
+/** Admin product pool: name search (case-insensitive, literal), newest first, 20 per page. */
+export async function searchProducts(db: ContentDb, { query = "", page = 1 }: { query?: string; page?: number } = {}) {
+  const q = query.trim();
+  const where = q ? ilike(schema.products.name, `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`) : undefined;
+  const [{ total } = { total: 0 }] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(schema.products)
+    .where(where);
+  const pageCount = Math.max(1, Math.ceil(total / PRODUCTS_PAGE_SIZE));
+  const current = Number.isInteger(page) ? Math.min(Math.max(page, 1), pageCount) : 1;
+  const products = await db
+    .select(productColumns)
+    .from(schema.products)
+    .leftJoin(schema.categories, eq(schema.categories.id, schema.products.categoryId))
+    .where(where)
+    .orderBy(desc(schema.products.id))
+    .limit(PRODUCTS_PAGE_SIZE)
+    .offset((current - 1) * PRODUCTS_PAGE_SIZE);
+  return { items: await withPriceHistory(db, products), total, page: current, pageCount, pageSize: PRODUCTS_PAGE_SIZE };
+}
+
+async function withPriceHistory<T extends { id: number }>(db: ContentDb, products: T[]) {
+  if (products.length === 0) return [];
   const history = await db
     .select({ productId: schema.productPrices.productId, price: schema.productPrices.price, checkedAt: schema.productPrices.checkedAt })
     .from(schema.productPrices)
