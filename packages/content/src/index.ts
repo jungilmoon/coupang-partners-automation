@@ -38,6 +38,8 @@ export {
   listReviewQueue,
   listJobRuns,
   listTopics,
+  PRODUCTS_PAGE_SIZE,
+  searchProducts,
   setTopicStatus,
   setTriedByMe,
 } from "./admin-queries";
