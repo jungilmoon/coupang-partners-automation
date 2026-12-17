@@ -114,6 +114,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 진행자 캐릭터(`Presenter.tsx`)는 직접 그린 SVG입니다. 입은 음성 크기를 따르고, 장면마다 자세가 바뀌며, 말풍선은 숫자 없는 고정 문구입니다.
   - 강조 모션(`Emphasis.tsx`)은 화살표, 형광펜, 원, 체크 목록입니다.
   - 배치를 바꾸면 정지 화면(`renderStill`)으로 겹침을 확인합니다.
+  - 시네마틱 연출(`Cinematic.tsx`): 카메라 이동, 빛 번짐, 그레인, 비네팅. 효과음은 `sfx.ts`가 코드로 합성합니다.
+  - AI 분위기 배경
+    - Cloudflare Workers AI(FLUX.1 schnell)로 만듭니다. `createWorkersAiImages`가 호출 전에 `api_usage`(cf-ai)에 기록하고, 하루 상한은 60장입니다.
+    - 프롬프트는 `backdropPrompt`의 고정 영어 문장만 씁니다. **상품, 사람, 글자, 로고는 그리지 않습니다.** 업로드할 때 AI 표시를 켭니다.
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.
 - 대가성 문구(첫 3초)와 마지막 "프로필 링크 → 코드" 장면은 대본이 아니라 영상 템플릿이 넣습니다.
 - 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때만 실행하고 재시도하지 않습니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.

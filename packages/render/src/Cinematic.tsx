@@ -1,6 +1,6 @@
 // Cinematic finishing (2026-12-18): a slow camera push per scene, film grain, vignette, a warm
 // colour grade and a light leak on every scene change. All procedural: no footage, no cost.
-import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame } from "remotion";
 
 /** Slowly pushes in and drifts sideways over the scene; the direction alternates per scene. */
 export function CameraMove({ index, durationInFrames, children }: { index: number; durationInFrames: number; children: React.ReactNode }) {
@@ -56,6 +56,32 @@ export function LightLeak() {
           filter: "blur(40px)",
         }}
       />
+    </AbsoluteFill>
+  );
+}
+
+/**
+ * AI mood background for one scene (a space, never the product): a slow Ken Burns push and pan,
+ * slightly out of focus and darkened so the cards and subtitles stay readable; fades in.
+ */
+export function Backdrop({ src, index, durationInFrames }: { src: string; index: number; durationInFrames: number }) {
+  const frame = useCurrentFrame();
+  const p = Math.min(1, frame / Math.max(1, durationInFrames));
+  const fade = interpolate(frame, [0, 10], [0, 1], { extrapolateRight: "clamp" });
+  const dir = index % 2 === 0 ? 1 : -1;
+  return (
+    <AbsoluteFill style={{ opacity: fade, overflow: "hidden" }}>
+      <Img
+        src={staticFile(src)}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          transform: `scale(${1.12 + 0.1 * p}) translateX(${dir * 30 * p}px)`,
+          filter: "blur(3px) brightness(0.55) saturate(1.1)",
+        }}
+      />
+      <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(11,18,32,0.55) 0%, rgba(11,18,32,0.15) 40%, rgba(11,18,32,0.7) 100%)" }} />
     </AbsoluteFill>
   );
 }

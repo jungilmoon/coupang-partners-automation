@@ -1,6 +1,7 @@
 {
   "code": "9TJ",
   "siteName": "캐시픽",
+  "siteHost": "cashpick.kr",
   "hook": "손이 편한 위생장갑, 고르기 전에 이것만 보세요",
   "disclosure": "이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.",
   "disclosureMs": 3500,
@@ -14,6 +15,7 @@
     {
       "kind": "intro",
       "icon": "search",
+      "backdrop": "Cinematic photo of a bright modern living room in the morning, photorealistic, cinematic lighting, shallow depth of field, soft bokeh, empty space in the center, no people, no hands, no text, no letters, no logos, no brand names, no products",
       "caption": "손이 편한 위생장갑",
       "narration": "손이 편한 위생장갑 고를 때 뭘 봐야 할지 헷갈리시죠? 쓰임새에 따라 맞는 게 달라요.",
       "startMs": 0,
@@ -49,6 +51,7 @@
     {
       "kind": "product",
       "icon": "hand",
+      "backdrop": "Cinematic photo of a clean modern kitchen counter in soft morning light, photorealistic, cinematic lighting, shallow depth of field, soft bokeh, empty space in the center, no people, no hands, no text, no letters, no logos, no brand names, no products",
       "caption": "코멧 위생장갑",
       "narration": "먼저 코멧 위생장갑은 착용감을 우선하면서 로켓배송으로 받고 싶은 분께 잘 맞아요.",
       "startMs": 4551,
@@ -79,6 +82,7 @@
     {
       "kind": "product",
       "icon": "layers",
+      "backdrop": "Cinematic photo of a close-up of soft fabric layers in warm light, photorealistic, cinematic lighting, shallow depth of field, soft bokeh, empty space in the center, no people, no hands, no text, no letters, no logos, no brand names, no products",
       "caption": "브릭글로 도톰형",
       "narration": "튼튼한 느낌과 손에 잡는 감을 중시하는 분이라면 브릭글로 도톰형이 좋아요. 도톰형이라 가벼운 작업에서 찢어짐이 걱정되는 분께 어울려요.",
       "startMs": 8930,
@@ -119,6 +123,7 @@
     {
       "kind": "product",
       "icon": "boxes",
+      "backdrop": "Cinematic photo of a neatly organized storage room with plain boxes, photorealistic, cinematic lighting, shallow depth of field, soft bokeh, empty space in the center, no people, no hands, no text, no letters, no logos, no brand names, no products",
       "caption": "EZn이지엔 플러스",
       "narration": "EZn이지엔 플러스는 대용량을 쟁여 두고 꾸준히 쓰는 분께 어울려요. 대용량이라 자주 쓰는 집이나 가게에서 자주 사러 갈 필요가 줄어요.",
       "startMs": 16276,
@@ -159,6 +164,7 @@
     {
       "kind": "product",
       "icon": "boxes",
+      "backdrop": "Cinematic photo of stacked plain cardboard boxes in a bright room, photorealistic, cinematic lighting, shallow depth of field, soft bokeh, empty space in the center, no people, no hands, no text, no letters, no logos, no brand names, no products",
       "caption": "EZn이지엔 라이트",
       "narration": "간단한 조리나 정리용으로 넉넉히 쓰고 싶은 분께는 EZn이지엔 라이트를 권해요. 라이트 구성이라 가벼운 작업에 부담 없이 쓰기 좋을 수 있어요.",
       "startMs": 23622,
@@ -204,6 +210,7 @@
     {
       "kind": "product",
       "icon": "package",
+      "backdrop": "Cinematic photo of a neat pantry shelf with plain boxes, photorealistic, cinematic lighting, shallow depth of field, soft bokeh, empty space in the center, no people, no hands, no text, no letters, no logos, no brand names, no products",
       "caption": "레디홈 케이스형",
       "narration": "마지막으로 레디홈 케이스형은 여러 곳에 두고 빠르게 뽑아 쓰고 싶은 분께 추천해요. 케이스형이라 한 장씩 꺼내 쓰기 편하고 주방에 두기 좋아요.",
       "startMs": 31570,
@@ -249,6 +256,7 @@
     {
       "kind": "summary",
       "icon": "list-checks",
+      "backdrop": "Cinematic photo of a tidy minimalist desk with a notebook, top-down view, photorealistic, cinematic lighting, shallow depth of field, soft bokeh, empty space in the center, no people, no hands, no text, no letters, no logos, no brand names, no products",
       "caption": "두께와 질감·포장 방식 확인",
       "narration": "정리하면 두께와 질감이랑 포장 방식, 그리고 수량과 사용 빈도부터 보시면 돼요.",
       "startMs": 39432,
@@ -276,6 +284,5 @@
         }
       ]
     }
-  ],
-  "siteHost": "cashpick.kr"
+  ]
 }

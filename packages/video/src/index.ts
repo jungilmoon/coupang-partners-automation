@@ -3,3 +3,4 @@
 export * from "./references";
 export * from "./script";
 export * from "./voice";
+export * from "./backdrops";

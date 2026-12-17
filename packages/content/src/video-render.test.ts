@@ -78,6 +78,9 @@ describe("buildRenderProps", () => {
     expect(props.scenes[1]!.caption).toBe("코멧 위생장갑");
     // A graphic per scene, picked from its words (step 11-3: no product photos yet).
     expect(props.scenes.map((s) => s.icon)).toEqual(["search", "hand", "layers", "layers", "list-checks"]);
+    // An AI mood background per scene (a space, never the product); neighbours differ.
+    for (const sc of props.scenes) expect(sc.backdrop).toMatch(/^Cinematic photo of .*no products$/);
+    for (let i = 1; i < props.scenes.length; i++) expect(props.scenes[i]!.backdrop).not.toBe(props.scenes[i - 1]!.backdrop);
     expect(props.scenes[1]!.subtitles.length).toBeGreaterThan(0);
   });
 

@@ -31,7 +31,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { CameraMove, FilmGrain, LightLeak, Vignette } from "./Cinematic";
+import { Backdrop, CameraMove, FilmGrain, LightLeak, Vignette } from "./Cinematic";
 import { Arrow, Checklist, DrawCircle, Highlight } from "./Emphasis";
 import { HAND, PresenterSilent, PresenterWithAudio, type Pose } from "./Presenter";
 import {
@@ -52,9 +52,10 @@ const { fontFamily } = loadFont("normal", { weights: ["700", "900"], subsets: ["
 
 /**
  * audioSrc is a file name in the bundle's public dir (empty = silent preview); sfx turns on the
- * synthesized effects (whoosh.wav, pop.wav, ding.wav written next to it by render.ts).
+ * synthesized effects (whoosh.wav, pop.wav, ding.wav written next to it by render.ts); backdrops
+ * are AI mood images per scene in the same dir (optional).
  */
-export type ShortProps = RenderProps & { audioSrc: string; sfx?: boolean };
+export type ShortProps = RenderProps & { audioSrc: string; sfx?: boolean; backdrops?: string[] };
 
 const ICONS: Record<SceneIcon, LucideIcon> = {
   search: Search,
@@ -471,6 +472,7 @@ export function CashPickShort(props: ShortProps) {
       {props.audioSrc ? <Audio src={staticFile(props.audioSrc)} /> : null}
       {props.scenes.map((s, i) => (
         <Sequence key={i} from={windows[i]!.from} durationInFrames={windows[i]!.durationInFrames} name={`Scene ${i + 1}`}>
+          {props.backdrops?.[i] ? <Backdrop src={props.backdrops[i]!} index={i} durationInFrames={windows[i]!.durationInFrames} /> : null}
           <CameraMove index={i} durationInFrames={windows[i]!.durationInFrames}>
             {i === 0 || s.kind === "intro" ? (
               <IntroScene hook={props.hook} icon={s.icon} />
@@ -503,6 +505,7 @@ export function CashPickShort(props: ShortProps) {
         </Sequence>
       ))}
       <Sequence from={voiceFrames} durationInFrames={msToFrames(props.endCardMs, fps)} name="End card">
+        {props.backdrops?.at(-1) ? <Backdrop src={props.backdrops.at(-1)!} index={props.scenes.length} durationInFrames={msToFrames(props.endCardMs, fps)} /> : null}
         <CameraMove index={props.scenes.length} durationInFrames={msToFrames(props.endCardMs, fps)}>
           <EndCard code={props.code} siteHost={props.siteHost} />
         </CameraMove>

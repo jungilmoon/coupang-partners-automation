@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { extractMoney } from "./checks";
 import { DISCLOSURE_TEXT } from "./disclosure";
+import { backdropPrompt } from "./video-backdrops";
 import { SCENE_ICONS, pickSceneIcon } from "./video-icons";
 import { VIDEO_SCENE_KINDS, VideoStateError, type VideoScript, type VideoVoice } from "./videos";
 
@@ -40,6 +41,8 @@ export const RenderPropsSchema = z.strictObject({
       z.strictObject({
         kind: z.enum(VIDEO_SCENE_KINDS),
         icon: z.enum(SCENE_ICONS),
+        /** Prompt for the AI mood background (fixed English text, a space, never the product). */
+        backdrop: z.string().regex(/^Cinematic photo of [ -~]+no products$/),
         caption: z.string().min(1),
         narration: z.string().min(1),
         startMs: z.number().int().min(0),
@@ -112,11 +115,15 @@ export function buildRenderProps({
   if (totalMs > RENDER_MAX_MS) {
     throw new VideoStateError(`영상이 ${(totalMs / 1000).toFixed(1)}초로 60초를 넘습니다. 대본을 줄이세요.`);
   }
+  const icons = script.scenes.map((s) => pickSceneIcon(s.kind, s.caption, topic, s.narration));
   const scenes = script.scenes.map((s, i) => {
     const t = voice.scenes[i]!;
+    // Same icon twice in a row gets the next shot, so neighbouring backgrounds differ.
+    const shot = icons.slice(0, i + 1).filter((x) => x === icons[i]).length - 1;
     return {
       kind: s.kind,
-      icon: pickSceneIcon(s.kind, s.caption, topic, s.narration),
+      icon: icons[i]!,
+      backdrop: backdropPrompt(icons[i]!, shot),
       caption: s.caption,
       narration: s.narration,
       startMs: t.startMs,

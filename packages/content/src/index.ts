@@ -171,3 +171,4 @@ export {
   type RenderSubtitle,
 } from "./video-render";
 export { SCENE_ICONS, pickSceneIcon, type SceneIcon } from "./video-icons";
+export { BACKDROP_RULES, backdropPrompt } from "./video-backdrops";
