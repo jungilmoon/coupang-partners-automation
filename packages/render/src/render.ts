@@ -4,11 +4,12 @@
 import { RenderPropsSchema } from "@repo/content";
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
-import { copyFileSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { SFX, synthesize, wavFile, type SfxName } from "./sfx";
 
 const COMPOSITION_ID = "CashPickShort";
 
@@ -17,8 +18,9 @@ export async function renderShort({ propsPath, audioPath, outPath }: { propsPath
   // The narration is served from a private public dir as /voice.wav.
   const publicDir = mkdtempSync(join(tmpdir(), "cashpick-render-"));
   copyFileSync(audioPath, join(publicDir, "voice.wav"));
+  for (const name of Object.keys(SFX) as SfxName[]) writeFileSync(join(publicDir, `${name}.wav`), wavFile(synthesize(name)));
   const serveUrl = await bundle({ entryPoint: fileURLToPath(new URL("./entry.ts", import.meta.url)), publicDir });
-  const inputProps = { ...props, audioSrc: "voice.wav" };
+  const inputProps = { ...props, audioSrc: "voice.wav", sfx: true };
   const composition = await selectComposition({ serveUrl, id: COMPOSITION_ID, inputProps });
   await renderMedia({
     composition,

@@ -31,6 +31,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { CameraMove, FilmGrain, LightLeak, Vignette } from "./Cinematic";
 import { Arrow, Checklist, DrawCircle, Highlight } from "./Emphasis";
 import { HAND, PresenterSilent, PresenterWithAudio, type Pose } from "./Presenter";
 import {
@@ -49,8 +50,11 @@ import {
 
 const { fontFamily } = loadFont("normal", { weights: ["700", "900"], subsets: ["korean", "latin"], ignoreTooManyRequestsWarning: true });
 
-/** audioSrc is a file name in the bundle's public dir (empty = silent preview). */
-export type ShortProps = RenderProps & { audioSrc: string };
+/**
+ * audioSrc is a file name in the bundle's public dir (empty = silent preview); sfx turns on the
+ * synthesized effects (whoosh.wav, pop.wav, ding.wav written next to it by render.ts).
+ */
+export type ShortProps = RenderProps & { audioSrc: string; sfx?: boolean };
 
 const ICONS: Record<SceneIcon, LucideIcon> = {
   search: Search,
@@ -85,7 +89,14 @@ function Background() {
     { x: 420, y: 1600, r: 380, c: "rgba(255,200,80,0.16)", sp: 120 },
   ];
   return (
-    <AbsoluteFill style={{ background: `linear-gradient(${160 + Math.sin(frame / 150) * 12}deg, ${COLORS.bgTop} 0%, ${COLORS.bgBottom} 100%)` }}>
+    <AbsoluteFill
+      style={{
+        background: `linear-gradient(${160 + Math.sin(frame / 150) * 12}deg, ${COLORS.bgTop} 0%, ${COLORS.bgBottom} 100%)`,
+        // Parallax: the far layer moves slower than the cards, and is slightly out of focus.
+        transform: `scale(${1.05 + Math.sin(frame / 200) * 0.02})`,
+        filter: "blur(2px)",
+      }}
+    >
       {blobs.map((b, i) => (
         <div
           key={i}
@@ -455,28 +466,48 @@ export function CashPickShort(props: ShortProps) {
   };
 
   return (
-    <AbsoluteFill style={{ fontFamily }}>
+    <AbsoluteFill style={{ fontFamily, filter: "contrast(1.06) saturate(1.12)" }}>
       <Background />
       {props.audioSrc ? <Audio src={staticFile(props.audioSrc)} /> : null}
       {props.scenes.map((s, i) => (
         <Sequence key={i} from={windows[i]!.from} durationInFrames={windows[i]!.durationInFrames} name={`Scene ${i + 1}`}>
-          {i === 0 || s.kind === "intro" ? (
-            <IntroScene hook={props.hook} icon={s.icon} />
-          ) : (
-            <SceneCard
-              index={i}
-              kind={s.kind}
-              label={SCENE_LABELS[s.kind]}
-              caption={s.caption}
-              icon={s.icon}
-              durationInFrames={windows[i]!.durationInFrames}
-              dots={s.kind === "product" && productIdx.length > 1 ? { count: productIdx.length, active: productIdx.indexOf(i) } : null}
-            />
-          )}
+          <CameraMove index={i} durationInFrames={windows[i]!.durationInFrames}>
+            {i === 0 || s.kind === "intro" ? (
+              <IntroScene hook={props.hook} icon={s.icon} />
+            ) : (
+              <SceneCard
+                index={i}
+                kind={s.kind}
+                label={SCENE_LABELS[s.kind]}
+                caption={s.caption}
+                icon={s.icon}
+                durationInFrames={windows[i]!.durationInFrames}
+                dots={s.kind === "product" && productIdx.length > 1 ? { count: productIdx.length, active: productIdx.indexOf(i) } : null}
+              />
+            )}
+          </CameraMove>
+          {i > 0 ? <LightLeak /> : null}
+          {props.sfx && i > 0 ? <Audio src={staticFile("whoosh.wav")} volume={0.35} /> : null}
+          {props.sfx && (s.kind === "product" || s.kind === "compare") ? (
+            <Sequence from={24} durationInFrames={10}>
+              <Audio src={staticFile("pop.wav")} volume={0.5} />
+            </Sequence>
+          ) : null}
+          {props.sfx && s.kind === "summary"
+            ? summaryPoints(s.caption).map((_, k) => (
+                <Sequence key={k} from={16 + k * 10} durationInFrames={10}>
+                  <Audio src={staticFile("pop.wav")} volume={0.45} />
+                </Sequence>
+              ))
+            : null}
         </Sequence>
       ))}
       <Sequence from={voiceFrames} durationInFrames={msToFrames(props.endCardMs, fps)} name="End card">
-        <EndCard code={props.code} siteHost={props.siteHost} />
+        <CameraMove index={props.scenes.length} durationInFrames={msToFrames(props.endCardMs, fps)}>
+          <EndCard code={props.code} siteHost={props.siteHost} />
+        </CameraMove>
+        <LightLeak />
+        {props.sfx ? <Audio src={staticFile("ding.wav")} volume={0.45} /> : null}
       </Sequence>
       {props.audioSrc ? <PresenterWithAudio audioSrc={props.audioSrc} {...presenter} /> : <PresenterSilent {...presenter} />}
       {props.scenes.flatMap((s, i) =>
@@ -489,6 +520,8 @@ export function CashPickShort(props: ShortProps) {
           );
         }),
       )}
+      <Vignette />
+      <FilmGrain />
       <ProgressBar total={props.durationInFrames} />
       {/* Last, so it sits above everything else: the mandatory disclosure. */}
       <Sequence from={0} durationInFrames={msToFrames(props.disclosureMs, fps)} name="Disclosure">
