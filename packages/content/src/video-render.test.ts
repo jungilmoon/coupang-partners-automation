@@ -60,6 +60,9 @@ describe("buildRenderProps", () => {
     const props = buildRenderProps({ code: "9TJ", script, voice });
     expect(RenderPropsSchema.parse(props)).toEqual(props);
     expect(props).toMatchObject({ code: "9TJ", hook: script.hook, fps: RENDER_FPS, width: 1080, height: 1920, voiceMs: 30_000 });
+    // The end card shows where to type the code, and the direct landing address.
+    expect(props.siteHost).toBe("cashpick.kr");
+    expect(RenderPropsSchema.safeParse({ ...props, siteHost: "https://evil.example/x" }).success).toBe(false);
     expect(props.disclosure).toBe(DISCLOSURE_TEXT);
     expect(props.disclosureMs).toBeGreaterThanOrEqual(DISCLOSURE_MIN_MS);
     expect(DISCLOSURE_MIN_MS).toBeGreaterThanOrEqual(3000);

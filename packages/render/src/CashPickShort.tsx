@@ -389,23 +389,27 @@ function Subtitle({ text, durationInFrames }: { text: string; durationInFrames: 
   );
 }
 
-function EndCard({ code, siteName }: { code: string; siteName: string }) {
+function EndCard({ code, siteHost }: { code: string; siteHost: string }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const s = spring({ frame, fps, config: { damping: 10, stiffness: 120 } });
+  const step2 = spring({ frame: frame - 8, fps, config: { damping: 12, stiffness: 140 } });
   const pulse = 1 + Math.sin(frame / 5) * 0.04;
-  const nudge = Math.sin(frame / 4) * 16;
+  const nudge = Math.sin(frame / 4) * 10;
   return (
     <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", paddingBottom: 760 }}>
-      <div style={{ color: COLORS.muted, fontSize: 52, fontWeight: 700, opacity: s }}>영상 속 상품은</div>
-      <div style={{ display: "flex", alignItems: "center", gap: 18, marginTop: 18, opacity: s }}>
-        <span style={{ color: COLORS.text, fontSize: 96, fontWeight: 900 }}>프로필 링크</span>
-        <ArrowRight size={96} color={COLORS.accent} strokeWidth={3} style={{ transform: `translateX(${nudge}px)` }} />
+      <div style={{ color: COLORS.muted, fontSize: 50, fontWeight: 700, opacity: s }}>영상 속 상품 보러 가기</div>
+      {/* How to use the code: tap the profile link, then type it in. */}
+      <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 22, opacity: step2, transform: `translateY(${(1 - step2) * 30}px)` }}>
+        <span style={{ color: COLORS.text, fontSize: 66, fontWeight: 900 }}>프로필 링크</span>
+        <span style={{ color: COLORS.muted, fontSize: 50, fontWeight: 700 }}>누르고</span>
+        <ArrowRight size={64} color={COLORS.accent} strokeWidth={3} style={{ transform: `translateX(${nudge}px)` }} />
+        <span style={{ color: COLORS.text, fontSize: 66, fontWeight: 900 }}>코드 입력</span>
       </div>
       <div
         style={{
-          marginTop: 28,
-          padding: "18px 56px",
+          marginTop: 30,
+          padding: "16px 56px",
           borderRadius: 28,
           background: COLORS.accent,
           color: "#1a0d00",
@@ -418,8 +422,11 @@ function EndCard({ code, siteName }: { code: string; siteName: string }) {
       >
         {code}
       </div>
-      <div style={{ color: COLORS.muted, fontSize: 44, fontWeight: 700, marginTop: 36 }}>{siteName}</div>
-      <GrowArrow x1={HAND.x} y1={HAND.y} x2={470} y2={800} delay={8} />
+      {/* Direct address for viewers who type it in. */}
+      <div style={{ color: COLORS.muted, fontSize: 44, fontWeight: 700, marginTop: 30, letterSpacing: 1 }}>
+        {siteHost}/v/{code}
+      </div>
+      <GrowArrow x1={HAND.x} y1={HAND.y} x2={420} y2={900} delay={8} />
     </AbsoluteFill>
   );
 }
@@ -468,7 +475,7 @@ export function CashPickShort(props: ShortProps) {
         </Sequence>
       ))}
       <Sequence from={voiceFrames} durationInFrames={msToFrames(props.endCardMs, fps)} name="End card">
-        <EndCard code={props.code} siteName={props.siteName} />
+        <EndCard code={props.code} siteHost={props.siteHost} />
       </Sequence>
       {props.audioSrc ? <PresenterWithAudio audioSrc={props.audioSrc} {...presenter} /> : <PresenterSilent {...presenter} />}
       {props.scenes.flatMap((s, i) =>

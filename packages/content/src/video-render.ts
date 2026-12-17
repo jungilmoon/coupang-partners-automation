@@ -24,6 +24,8 @@ const SubtitleSchema = z.strictObject({ text: z.string().min(1), startMs: z.numb
 export const RenderPropsSchema = z.strictObject({
   code: z.string().min(1),
   siteName: z.string().min(1),
+  /** Bare host shown on the end card ("cashpick.kr/v/코드"): no scheme or path. */
+  siteHost: z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/),
   hook: z.string().min(1),
   disclosure: z.literal(DISCLOSURE_TEXT),
   disclosureMs: z.number().int().min(DISCLOSURE_MIN_MS),
@@ -92,12 +94,14 @@ export function buildRenderProps({
   script,
   voice,
   siteName = "캐시픽",
+  siteHost = "cashpick.kr",
   topic = script.hook,
 }: {
   code: string;
   script: VideoScript;
   voice: VideoVoice;
   siteName?: string;
+  siteHost?: string;
   /** What the post is about (its title); picks product icons when a name says nothing. */
   topic?: string;
 }): RenderProps {
@@ -123,6 +127,7 @@ export function buildRenderProps({
   return RenderPropsSchema.parse({
     code,
     siteName,
+    siteHost,
     hook: script.hook,
     disclosure: DISCLOSURE_TEXT,
     disclosureMs: DISCLOSURE_MIN_MS,

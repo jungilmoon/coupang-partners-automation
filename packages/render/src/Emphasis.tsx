@@ -23,14 +23,14 @@ export function GrowArrow({ x1, y1, x2, y2, delay = 0 }: { x1: number; y1: numbe
       <path
         d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
         stroke={COLORS.accent}
-        strokeWidth={14}
+        strokeWidth={7}
         fill="none"
         strokeLinecap="round"
         strokeDasharray={L}
         strokeDashoffset={L * (1 - p)}
       />
       <g transform={`translate(${x2} ${y2}) rotate(${angle}) scale(${head * pulse})`}>
-        <path d="M 0 0 L -42 -26 L -32 0 L -42 26 Z" fill={COLORS.accent} />
+        <path d="M 0 0 L -30 -18 L -23 0 L -30 18 Z" fill={COLORS.accent} />
       </g>
     </svg>
   );
