@@ -3,10 +3,12 @@ import "server-only";
 // are shared by every visitor. Admin status changes call updateTag(PUBLIC_TAG).
 import {
   getCategoryPage,
+  getPublicVideo,
   getPublishedPost,
   listCategories,
   listForSitemap,
   listDeals,
+  listPublicVideos,
   listPublishedPosts,
   type PublicPost,
 } from "@repo/content";
@@ -57,4 +59,19 @@ export async function cachedDeals(date: string) {
   cacheTag(PUBLIC_TAG);
   cacheLife("hours");
   return listDeals(getDb(), date);
+}
+
+/** Step 11: /v/[code] landing (a published guide's video). */
+export async function cachedVideo(code: string) {
+  "use cache";
+  cacheTag(PUBLIC_TAG);
+  cacheLife("hours");
+  return getPublicVideo(getDb(), code);
+}
+
+export async function cachedVideoList() {
+  "use cache";
+  cacheTag(PUBLIC_TAG);
+  cacheLife("hours");
+  return listPublicVideos(getDb(), { limit: 50 });
 }

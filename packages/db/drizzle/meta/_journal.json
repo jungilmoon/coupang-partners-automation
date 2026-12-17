@@ -71,6 +71,13 @@
       "when": 1797255126905,
       "tag": "0009_familiar_beast",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797506570749,
+      "tag": "0010_nostalgic_nico_minoru",
+      "breakpoints": true
     }
   ]
 }

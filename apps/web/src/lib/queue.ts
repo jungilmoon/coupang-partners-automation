@@ -1,6 +1,16 @@
 import "server-only";
 // The web app only puts jobs on the queue. Coupang and LLM calls happen in apps/worker.
-import { JOB_NAMES, JOB_SCHEDULES, enqueueJob, enqueueReferenceJob, queueFor, type JobName, type ReferenceJobName } from "@repo/jobs";
+import {
+  JOB_NAMES,
+  JOB_SCHEDULES,
+  enqueueJob,
+  enqueueReferenceJob,
+  enqueueVideoJob,
+  queueFor,
+  type JobName,
+  type ReferenceJobName,
+  type VideoJobName,
+} from "@repo/jobs";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 
@@ -23,6 +33,11 @@ export async function enqueue(name: JobName, payload: { topicId?: number; postId
 /** Step 10: reference jobs (YouTube search + Gemini analysis) run in the worker. */
 export async function enqueueReference(name: ReferenceJobName, payload: { keyword?: string; referenceId?: number }): Promise<void> {
   await enqueueReferenceJob(name, { ...payload, trigger: "manual" }, { connection: connection() });
+}
+
+/** Step 11: video jobs (script now; TTS and rendering later) run in the worker. */
+export async function enqueueVideo(name: VideoJobName, payload: { postId: number }): Promise<void> {
+  await enqueueVideoJob(name, { ...payload, trigger: "manual" }, { connection: connection() });
 }
 
 /** Next run time of each cron schedule, read from the worker's job schedulers (null if unknown). */

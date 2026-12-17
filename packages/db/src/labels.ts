@@ -99,3 +99,15 @@ export const REFERENCE_STATUS_LABELS: Record<ReferenceStatus, string> = {
   analyzed: "분석됨",
   failed: "실패",
 };
+
+/** Step 11: short-form video pipeline (script → rendering → review → distributed). */
+export const VIDEO_STATUSES = ["script", "rendering", "in_review", "distributed", "failed"] as const;
+export type VideoStatus = (typeof VIDEO_STATUSES)[number];
+
+export const VIDEO_STATUS_LABELS: Record<VideoStatus, string> = {
+  script: "대본",
+  rendering: "렌더링 중",
+  in_review: "검수 대기",
+  distributed: "배포됨",
+  failed: "실패",
+};

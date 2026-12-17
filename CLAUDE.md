@@ -84,6 +84,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 유튜브에서 받은 제목·채널·길이·조회수·게시일은 30일이 지나면 지웁니다(워커가 6시간마다 `purgeStaleReferenceMetadata`). 만료된 유튜브 검색 캐시(`api_cache`의 `youtube:*`)도 같이 지우고(`purgeExpiredYoutubeCache`), 30일은 캐시가 아니라 실제로 받은 시각(`fetchedAt`)부터 셉니다.
 - `apps/web`은 `@repo/video`를 import할 수 없습니다(eslint). 화면은 `@repo/content`의 DB 함수만 씁니다.
 
+## 숏폼 영상 (11단계, `@repo/content/src/videos.ts`, `@repo/video/src/script`, `/admin/videos`)
+- 11-1(대본·랜딩)까지 했습니다. 11-2는 TTS와 R2, 11-3은 Remotion 렌더링입니다. **렌더링은 GitHub Actions에서 하고, 운영 서버에서는 하지 않습니다.**
+- `videos`는 글 하나에 영상 하나입니다. 코드는 3자리(`VIDEO_CODE_ALPHABET`, 0·O·1·I·L 없음)이고, `/v/[code]`는 대소문자를 가리지 않습니다.
+- 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
+- 대가성 문구(첫 3초)와 마지막 "프로필 링크 → 코드" 장면은 대본이 아니라 영상 템플릿이 넣습니다.
+- 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때만 실행하고 재시도하지 않습니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.
+- `/v/[code]`와 `/links`는 발행 글의 영상(실패 제외)만 보여 주고 noindex입니다. 페이지 진입 시 쿠팡이나 다른 곳으로 자동 이동하지 않습니다.
+
 ## 어드민 (`apps/web/src/app/admin`)
 - 인증
   - Supabase Auth(이메일·비밀번호 + TOTP)를 쓰고, Supabase는 인증에만 씁니다.

@@ -147,3 +147,46 @@ export async function enqueueReferenceJob(
     await queue.close();
   }
 }
+
+// --- Step 11: short-form video jobs ---
+// Admin-triggered only for now (the "day after publish" schedule comes after rendering, 11-3).
+// Own queue, one at a time, never retried (each attempt is a paid LLM call).
+
+export const VIDEO_JOB_NAMES = ["generate-video-script"] as const;
+export type VideoJobName = (typeof VIDEO_JOB_NAMES)[number];
+export const VIDEO_QUEUE = "video";
+
+export const VIDEO_JOB_LABELS: Readonly<Record<VideoJobName, string>> = Object.freeze({
+  "generate-video-script": "영상 대본 생성",
+});
+
+export const VIDEO_JOB_OPTIONS = Object.freeze({ attempts: 1, removeOnComplete: 200, removeOnFail: 500 });
+
+export const VideoJobPayloadSchema = z.strictObject({
+  postId: z.number().int().positive(),
+  trigger: z.literal("manual").default("manual"),
+});
+export type VideoJobPayload = z.infer<typeof VideoJobPayloadSchema>;
+
+export function isVideoJobName(name: string): name is VideoJobName {
+  return (VIDEO_JOB_NAMES as readonly string[]).includes(name);
+}
+
+export function parseVideoJobPayload(name: VideoJobName, raw: unknown): VideoJobPayload {
+  if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
+  return VideoJobPayloadSchema.parse(raw ?? {});
+}
+
+export async function enqueueVideoJob(
+  name: VideoJobName,
+  payload: unknown,
+  { connection }: { connection: ConnectionOptions },
+): Promise<void> {
+  const data = parseVideoJobPayload(name, payload);
+  const queue = new Queue(VIDEO_QUEUE, { connection });
+  try {
+    await queue.add(name, data, { ...VIDEO_JOB_OPTIONS });
+  } finally {
+    await queue.close();
+  }
+}

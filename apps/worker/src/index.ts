@@ -12,12 +12,17 @@ import {
   JOB_TIMEZONE,
   REFERENCE_JOB_LABELS,
   REFERENCE_QUEUE,
+  VIDEO_JOB_LABELS,
+  VIDEO_QUEUE,
   isReferenceJobName,
+  isVideoJobName,
   parseJobPayload,
   parseReferenceJobPayload,
+  parseVideoJobPayload,
   queueFor,
   type JobName,
   type ReferenceJobName,
+  type VideoJobName,
 } from "@repo/jobs";
 import { createReferenceClients, describeReferenceError, isReferenceMock } from "@repo/video";
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
@@ -26,7 +31,7 @@ import { loadRootEnv } from "./env";
 import type { JobDeps } from "./jobs";
 import { createWorkerLlm } from "./llm";
 import { ensureDefaultPrompts } from "./prompts";
-import { JobDeferredError, runJob, runReferenceJob } from "./runner";
+import { JobDeferredError, runJob, runReferenceJob, runVideoJob } from "./runner";
 import { sanitizeError } from "./sanitize";
 import { isMockInProduction, schedulableJobs, shouldAlertFailure } from "./schedule";
 
@@ -95,6 +100,13 @@ async function processReference(job: Job) {
   return runReferenceJob({ name, payload, attempt: job.attemptsMade + 1 }, { db, now: () => new Date(), youtube, analyzer });
 }
 
+/** Step 11: admin-triggered video jobs (script now; TTS and rendering later). Never retried. */
+async function processVideo(job: Job) {
+  const name = job.name as VideoJobName;
+  const payload = parseVideoJobPayload(name, job.data);
+  return runVideoJob({ name, payload, attempt: job.attemptsMade + 1 }, { db, llm, now: () => new Date() });
+}
+
 /** YouTube API policy: clear API metadata older than 30 days (startup, then every 6 hours). */
 async function purgeReferences() {
   try {
@@ -137,9 +149,14 @@ const workers = [
   new Worker("coupang", process_, { connection, concurrency: 1 }),
   new Worker("general", process_, { connection, concurrency: 1 }),
   new Worker(REFERENCE_QUEUE, processReference, { connection, concurrency: 1 }),
+  new Worker(VIDEO_QUEUE, processVideo, { connection, concurrency: 1 }),
 ];
 const jobLabel = (name: string) =>
-  isReferenceJobName(name) ? REFERENCE_JOB_LABELS[name] : (JOB_SCHEDULES[name as JobName]?.label ?? name);
+  isReferenceJobName(name)
+    ? REFERENCE_JOB_LABELS[name]
+    : isVideoJobName(name)
+      ? VIDEO_JOB_LABELS[name]
+      : (JOB_SCHEDULES[name as JobName]?.label ?? name);
 for (const w of workers) {
   w.on("failed", (job, err) => {
     console.error(`[worker] ${job?.name} failed (attempt ${job?.attemptsMade}): ${sanitizeError(err)}`);
