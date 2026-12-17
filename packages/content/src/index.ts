@@ -138,7 +138,7 @@ export {
   type VideoScript,
   type VideoScriptInput,
 } from "./videos";
-export { ASSEMBLED_SCRIPT_MODEL, MAX_ASSEMBLED_PRODUCTS, assembleVideoScript } from "./video-assemble";
+export { ASSEMBLED_SCRIPT_MODEL, MAX_ASSEMBLED_PRODUCTS, assembleVideoScript, spokenProductNames, toHaeyo, withJosa } from "./video-assemble";
 export {
   DEFAULT_TTS_VOICE,
   TTS_DAILY_CALL_LIMIT,
