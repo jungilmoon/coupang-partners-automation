@@ -42,3 +42,7 @@ Thumbs.db
 
 # Claude Code local settings
 .claude/settings.local.json
+
+# Operator voice recordings for TTS cloning (personal data, never committed)
+/moon_voice.*
+/voice-samples/

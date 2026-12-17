@@ -31,6 +31,7 @@ import { loadRootEnv } from "./env";
 import type { JobDeps } from "./jobs";
 import { createWorkerLlm } from "./llm";
 import { ensureDefaultPrompts } from "./prompts";
+import { videoScriptMode } from "./jobs/video-script";
 import { JobDeferredError, runJob, runReferenceJob, runVideoJob } from "./runner";
 import { sanitizeError } from "./sanitize";
 import { isMockInProduction, schedulableJobs, shouldAlertFailure } from "./schedule";
@@ -104,7 +105,7 @@ async function processReference(job: Job) {
 async function processVideo(job: Job) {
   const name = job.name as VideoJobName;
   const payload = parseVideoJobPayload(name, job.data);
-  return runVideoJob({ name, payload, attempt: job.attemptsMade + 1 }, { db, llm, now: () => new Date(), revalidate });
+  return runVideoJob({ name, payload, attempt: job.attemptsMade + 1 }, { db, llm, now: () => new Date(), revalidate, scriptMode: videoScriptMode(process.env) });
 }
 
 /** YouTube API policy: clear API metadata older than 30 days (startup, then every 6 hours). */
@@ -174,7 +175,7 @@ ${sanitizeError(job && isReferenceJobName(job.name) ? describeReferenceError(err
   w.on("completed", (job, result) => console.log(`[worker] ${job.name} done ${JSON.stringify(result)}`));
 }
 
-console.log(`[worker] started (COUPANG_MOCK=${mock}, REFERENCE_MOCK=${isReferenceMock(process.env)}, LLM=${llm.model}). Schedules: ${scheduled.length}/${JOB_NAMES.length} jobs, tz ${JOB_TIMEZONE}`);
+console.log(`[worker] started (COUPANG_MOCK=${mock}, REFERENCE_MOCK=${isReferenceMock(process.env)}, LLM=${llm.model}, VIDEO_SCRIPT=${videoScriptMode(process.env)}). Schedules: ${scheduled.length}/${JOB_NAMES.length} jobs, tz ${JOB_TIMEZONE}`);
 
 async function shutdown() {
   console.log("[worker] shutting down");

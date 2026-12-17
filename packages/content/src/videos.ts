@@ -76,7 +76,8 @@ export interface VideoReferenceFormat {
 
 export interface VideoScriptInput {
   post: { id: number; title: string; summary: string; criteria: { name: string; description: string }[] };
-  products: { productId: number; name: string; isRocket: boolean }[];
+  /** bestFor/pros are the guide's own words for the product (used by the free script assembly). */
+  products: { productId: number; name: string; isRocket: boolean; bestFor?: string; pros?: string[] }[];
   references: VideoReferenceFormat[];
 }
 
@@ -142,19 +143,30 @@ export async function loadVideoScriptInput(db: ContentDb, postId: number): Promi
     .from(schema.posts)
     .where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "published")));
   if (!post) return null;
-  const body = (post.bodyJson ?? {}) as { summary?: unknown; criteria?: unknown };
+  const body = (post.bodyJson ?? {}) as { summary?: unknown; criteria?: unknown; products?: unknown };
   const criteria = Array.isArray(body.criteria)
     ? body.criteria
         .filter((c): c is { name: string; description: string } => typeof c?.name === "string" && typeof c?.description === "string")
         .map((c) => ({ name: c.name, description: c.description }))
     : [];
 
-  const products = await db
+  const rows = await db
     .select({ productId: schema.products.id, name: schema.products.name, isRocket: schema.products.isRocket })
     .from(schema.postProducts)
     .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
     .where(eq(schema.postProducts.postId, postId))
     .orderBy(asc(schema.postProducts.rank));
+  const guide = new Map<number, { bestFor?: string; pros?: string[] }>();
+  if (Array.isArray(body.products)) {
+    for (const g of body.products as { productId?: unknown; bestFor?: unknown; pros?: unknown }[]) {
+      if (typeof g?.productId !== "number") continue;
+      guide.set(g.productId, {
+        bestFor: typeof g.bestFor === "string" ? g.bestFor : undefined,
+        pros: Array.isArray(g.pros) ? g.pros.filter((x): x is string => typeof x === "string") : undefined,
+      });
+    }
+  }
+  const products = rows.map((r) => ({ ...r, ...guide.get(r.productId) }));
 
   const refs = await db
     .select({ analysis: schema.videoReferences.analysis })
