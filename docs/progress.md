@@ -89,6 +89,7 @@
   - 상품 아이콘이 모두 같음 → 특징으로 나눔
 
 ### 남은 일
+- 11-3b: 썸네일 두 장(세로 표지 cover.jpg, 가로 공유 og.jpg)을 MP4와 함께 만들고, `/v/[code]`의 og:image로 씀(2026-12-18 결정, `docs/plan.md`)
 - 11-3b: GitHub Actions 렌더링 연결
   - 순서: 어드민 "렌더링" 버튼 → 워커가 렌더링 입력을 R2에 올리고 workflow_dispatch로 Actions 실행 → Actions가 MP4를 R2에 올림 → 사이트에 완료 알림 → 검수 대기
   - 운영자 준비: GitHub 토큰(이 저장소의 Actions 실행 권한만)과 저장소 Secrets(R2, 완료 알림용 비밀값)
