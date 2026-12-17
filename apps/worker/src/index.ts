@@ -24,7 +24,7 @@ import {
   type ReferenceJobName,
   type VideoJobName,
 } from "@repo/jobs";
-import { createReferenceClients, describeReferenceError, isReferenceMock } from "@repo/video";
+import { createReferenceClients, createVoiceClients, describeReferenceError, isReferenceMock } from "@repo/video";
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { loadRootEnv } from "./env";
@@ -32,6 +32,7 @@ import type { JobDeps } from "./jobs";
 import { createWorkerLlm } from "./llm";
 import { ensureDefaultPrompts } from "./prompts";
 import { videoScriptMode } from "./jobs/video-script";
+import { describeVoiceError } from "./jobs/video-voice";
 import { JobDeferredError, runJob, runReferenceJob, runVideoJob } from "./runner";
 import { sanitizeError } from "./sanitize";
 import { isMockInProduction, schedulableJobs, shouldAlertFailure } from "./schedule";
@@ -105,7 +106,18 @@ async function processReference(job: Job) {
 async function processVideo(job: Job) {
   const name = job.name as VideoJobName;
   const payload = parseVideoJobPayload(name, job.data);
-  return runVideoJob({ name, payload, attempt: job.attemptsMade + 1 }, { db, llm, now: () => new Date(), revalidate, scriptMode: videoScriptMode(process.env) });
+  return runVideoJob(
+    { name, payload, attempt: job.attemptsMade + 1 },
+    {
+      db,
+      llm,
+      now: () => new Date(),
+      revalidate,
+      scriptMode: videoScriptMode(process.env),
+      // Built per job: a missing key in production fails only the voice job, not the worker.
+      voice: () => createVoiceClients(db, process.env),
+    },
+  );
 }
 
 /** YouTube API policy: clear API metadata older than 30 days (startup, then every 6 hours). */
@@ -166,7 +178,7 @@ for (const w of workers) {
       void alerter.notify({
         title: `작업 실패: ${jobLabel(job.name)}`,
         detail: `${job.attemptsMade}회 시도 모두 실패했습니다.
-${sanitizeError(job && isReferenceJobName(job.name) ? describeReferenceError(err) : err)}
+${sanitizeError(job && isReferenceJobName(job.name) ? describeReferenceError(err) : job?.name === "generate-video-voice" ? describeVoiceError(err) : err)}
 /admin/jobs에서 기록을 확인하세요.`,
         key: `job-failed:${job.name}`,
       });

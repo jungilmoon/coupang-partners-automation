@@ -152,29 +152,43 @@ export async function enqueueReferenceJob(
 // Admin-triggered only for now (the "day after publish" schedule comes after rendering, 11-3).
 // Own queue, one at a time, never retried (each attempt is a paid LLM call).
 
-export const VIDEO_JOB_NAMES = ["generate-video-script"] as const;
+export const VIDEO_JOB_NAMES = ["generate-video-script", "generate-video-voice"] as const;
 export type VideoJobName = (typeof VIDEO_JOB_NAMES)[number];
 export const VIDEO_QUEUE = "video";
 
 export const VIDEO_JOB_LABELS: Readonly<Record<VideoJobName, string>> = Object.freeze({
   "generate-video-script": "영상 대본 생성",
+  "generate-video-voice": "영상 음성 생성",
 });
 
 export const VIDEO_JOB_OPTIONS = Object.freeze({ attempts: 1, removeOnComplete: 200, removeOnFail: 500 });
 
 export const VideoJobPayloadSchema = z.strictObject({
-  postId: z.number().int().positive(),
+  postId: z.number().int().positive().optional(),
+  videoId: z.number().int().positive().optional(),
   trigger: z.literal("manual").default("manual"),
 });
 export type VideoJobPayload = z.infer<typeof VideoJobPayloadSchema>;
+
+/** Which id each video job takes (exactly that one). */
+const VIDEO_JOB_ID: Record<VideoJobName, "postId" | "videoId"> = {
+  "generate-video-script": "postId",
+  "generate-video-voice": "videoId",
+};
 
 export function isVideoJobName(name: string): name is VideoJobName {
   return (VIDEO_JOB_NAMES as readonly string[]).includes(name);
 }
 
+/** generate-video-script takes exactly a postId; generate-video-voice exactly a videoId. */
 export function parseVideoJobPayload(name: VideoJobName, raw: unknown): VideoJobPayload {
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
-  return VideoJobPayloadSchema.parse(raw ?? {});
+  const payload = VideoJobPayloadSchema.parse(raw ?? {});
+  const want = VIDEO_JOB_ID[name];
+  for (const key of ["postId", "videoId"] as const) {
+    if ((payload[key] !== undefined) !== (key === want)) throw new Error(`${name} takes only a ${want}`);
+  }
+  return payload;
 }
 
 export async function enqueueVideoJob(

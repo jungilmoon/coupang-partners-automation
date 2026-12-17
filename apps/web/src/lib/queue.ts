@@ -36,7 +36,7 @@ export async function enqueueReference(name: ReferenceJobName, payload: { keywor
 }
 
 /** Step 11: video jobs (script now; TTS and rendering later) run in the worker. */
-export async function enqueueVideo(name: VideoJobName, payload: { postId: number }): Promise<void> {
+export async function enqueueVideo(name: VideoJobName, payload: { postId: number } | { videoId: number }): Promise<void> {
   await enqueueVideoJob(name, { ...payload, trigger: "manual" }, { connection: connection() });
 }
 

@@ -14,6 +14,9 @@ const SECRET_ENV_KEYS = [
   "CLOUDFLARE_TUNNEL_TOKEN",
   "YOUTUBE_API_KEY",
   "GEMINI_API_KEY",
+  "GOOGLE_TTS_API_KEY",
+  "R2_ACCESS_KEY_ID",
+  "R2_SECRET_ACCESS_KEY",
 ] as const;
 
 function envSecrets(env: Record<string, string | undefined>): string[] {

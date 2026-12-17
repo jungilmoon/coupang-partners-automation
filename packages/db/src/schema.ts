@@ -370,6 +370,9 @@ export const videos = pgTable(
     error: text("error"),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    // Step 11-2: narration timing per scene ({ voice, sampleRate, totalMs, scenes[] }). The audio
+    // file is in R2 and voice_url holds its object key.
+    voiceJson: jsonb("voice_json"),
   },
   (t) => [index("videos_created_idx").on(t.createdAt)],
 );
