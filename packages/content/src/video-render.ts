@@ -1,0 +1,137 @@
+// Step 11-3: the input of the Remotion template (@repo/render), built from the script and the
+// measured voice timing. Pure: no network, no React. The disclosure is the fixed DISCLOSURE_TEXT
+// (the schema accepts nothing else), and there is no price or product id in the render input.
+import { z } from "zod";
+import { extractMoney } from "./checks";
+import { DISCLOSURE_TEXT } from "./disclosure";
+import { SCENE_ICONS, pickSceneIcon } from "./video-icons";
+import { VIDEO_SCENE_KINDS, VideoStateError, type VideoScript, type VideoVoice } from "./videos";
+
+import {
+  DISCLOSURE_MIN_MS,
+  END_CARD_MS,
+  RENDER_FPS,
+  RENDER_HEIGHT,
+  RENDER_MAX_MS,
+  RENDER_WIDTH,
+  SUBTITLE_MAX_CHARS,
+} from "./render-constants";
+
+export { DISCLOSURE_MIN_MS, END_CARD_MS, RENDER_FPS, RENDER_HEIGHT, RENDER_MAX_MS, RENDER_WIDTH, SUBTITLE_MAX_CHARS };
+
+const SubtitleSchema = z.strictObject({ text: z.string().min(1), startMs: z.number().int().min(0), durationMs: z.number().int().positive() });
+
+export const RenderPropsSchema = z.strictObject({
+  code: z.string().min(1),
+  siteName: z.string().min(1),
+  hook: z.string().min(1),
+  disclosure: z.literal(DISCLOSURE_TEXT),
+  disclosureMs: z.number().int().min(DISCLOSURE_MIN_MS),
+  fps: z.literal(RENDER_FPS),
+  width: z.literal(RENDER_WIDTH),
+  height: z.literal(RENDER_HEIGHT),
+  voiceMs: z.number().int().positive(),
+  endCardMs: z.number().int().positive(),
+  durationInFrames: z.number().int().positive(),
+  scenes: z
+    .array(
+      z.strictObject({
+        kind: z.enum(VIDEO_SCENE_KINDS),
+        icon: z.enum(SCENE_ICONS),
+        caption: z.string().min(1),
+        narration: z.string().min(1),
+        startMs: z.number().int().min(0),
+        durationMs: z.number().int().positive(),
+        subtitles: z.array(SubtitleSchema).min(1),
+      }),
+    )
+    .min(1),
+})
+  // Second net behind validateVideoScript: a hand-made render file must not put a price on screen.
+  .superRefine((p, ctx) => {
+    const texts = [p.hook, ...p.scenes.flatMap((s) => [s.caption, s.narration, ...s.subtitles.map((x) => x.text)])];
+    if (texts.some((t) => extractMoney(t).length > 0 || /[만천]\s*원/.test(t))) {
+      ctx.addIssue({ code: "custom", message: "영상에는 가격을 넣지 않습니다(가격은 바뀌지만 영상은 남습니다)." });
+    }
+  });
+export type RenderProps = z.infer<typeof RenderPropsSchema>;
+export type RenderSubtitle = z.infer<typeof SubtitleSchema>;
+
+const weight = (s: string) => Math.max(1, [...s.replace(/\s+/g, "")].length);
+
+/** Splits narration into short lines (word boundaries, new line after a sentence end) timed by length. */
+export function splitSubtitles(narration: string, startMs: number, durationMs: number, maxChars = SUBTITLE_MAX_CHARS): RenderSubtitle[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of narration.trim().split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ([...next].length > maxChars || /[.?!]$/.test(line))) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+
+  const total = lines.reduce((n, l) => n + weight(l), 0);
+  const out: RenderSubtitle[] = [];
+  let acc = 0;
+  let prevEnd = startMs;
+  lines.forEach((text, i) => {
+    acc += weight(text);
+    const end = i === lines.length - 1 ? startMs + durationMs : startMs + Math.round((durationMs * acc) / total);
+    out.push({ text, startMs: prevEnd, durationMs: Math.max(1, end - prevEnd) });
+    prevEnd = end;
+  });
+  return out;
+}
+
+export function buildRenderProps({
+  code,
+  script,
+  voice,
+  siteName = "캐시픽",
+  topic = script.hook,
+}: {
+  code: string;
+  script: VideoScript;
+  voice: VideoVoice;
+  siteName?: string;
+  /** What the post is about (its title); picks product icons when a name says nothing. */
+  topic?: string;
+}): RenderProps {
+  if (voice.scenes.length !== script.scenes.length) {
+    throw new VideoStateError("음성 장면 수가 대본과 맞지 않습니다. 음성을 다시 만드세요.");
+  }
+  const totalMs = voice.totalMs + END_CARD_MS;
+  if (totalMs > RENDER_MAX_MS) {
+    throw new VideoStateError(`영상이 ${(totalMs / 1000).toFixed(1)}초로 60초를 넘습니다. 대본을 줄이세요.`);
+  }
+  const scenes = script.scenes.map((s, i) => {
+    const t = voice.scenes[i]!;
+    return {
+      kind: s.kind,
+      icon: pickSceneIcon(s.kind, s.caption, topic, s.narration),
+      caption: s.caption,
+      narration: s.narration,
+      startMs: t.startMs,
+      durationMs: t.durationMs,
+      subtitles: splitSubtitles(s.narration, t.startMs, t.durationMs),
+    };
+  });
+  return RenderPropsSchema.parse({
+    code,
+    siteName,
+    hook: script.hook,
+    disclosure: DISCLOSURE_TEXT,
+    disclosureMs: DISCLOSURE_MIN_MS,
+    fps: RENDER_FPS,
+    width: RENDER_WIDTH,
+    height: RENDER_HEIGHT,
+    voiceMs: voice.totalMs,
+    endCardMs: END_CARD_MS,
+    durationInFrames: Math.ceil((totalMs / 1000) * RENDER_FPS),
+    scenes,
+  });
+}

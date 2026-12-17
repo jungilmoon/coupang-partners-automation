@@ -1,0 +1,432 @@
+// The short-form template (1080×1920, 30fps) with graphics and motion (2026-12-18 operator
+// request): a graphic per scene (lucide icons picked from the scene's words, no product photos),
+// rotating scene entrances, letter-by-letter names, karaoke subtitles, a progress bar, a moving
+// background and a pulsing end card. Layout keeps text out of the platform button zones.
+// The disclosure is the DISCLOSURE_TEXT constant, on top from the first frame for at least
+// DISCLOSURE_MIN_MS: it is not taken from the script, so no edit can remove or reword it.
+import { DISCLOSURE_TEXT, type RenderProps, type SceneIcon } from "@repo/content/browser";
+import { loadFont } from "@remotion/google-fonts/NotoSansKR";
+import {
+  ArrowRight,
+  Boxes,
+  Coffee,
+  CookingPot,
+  Droplets,
+  Gauge,
+  Hand,
+  Heart,
+  House,
+  Layers,
+  ListChecks,
+  Package,
+  Palette,
+  Ruler,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Truck,
+  Volume2,
+  type LucideIcon,
+} from "lucide-react";
+import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { COLORS, SAFE_AREA, SCENE_LABELS, activeWordIndex, enterStyleFor, msToFrames, sceneWindows, type EnterStyle } from "./timing";
+
+const { fontFamily } = loadFont("normal", { weights: ["700", "900"], subsets: ["korean", "latin"], ignoreTooManyRequestsWarning: true });
+
+/** audioSrc is a file name in the bundle's public dir (empty = silent preview). */
+export type ShortProps = RenderProps & { audioSrc: string };
+
+const ICONS: Record<SceneIcon, LucideIcon> = {
+  search: Search,
+  "list-checks": ListChecks,
+  "shopping-bag": ShoppingBag,
+  hand: Hand,
+  droplets: Droplets,
+  palette: Palette,
+  "cooking-pot": CookingPot,
+  coffee: Coffee,
+  layers: Layers,
+  package: Package,
+  truck: Truck,
+  boxes: Boxes,
+  gauge: Gauge,
+  sparkles: Sparkles,
+  volume: Volume2,
+  home: House,
+  ruler: Ruler,
+  heart: Heart,
+};
+
+const box = { left: SAFE_AREA.left, right: SAFE_AREA.right } as const;
+
+// --- Background: slowly moving light blobs and rising particles ---
+
+function Background() {
+  const frame = useCurrentFrame();
+  const blobs = [
+    { x: 160, y: 520, r: 460, c: "rgba(255,122,26,0.28)", sp: 70 },
+    { x: 820, y: 1180, r: 520, c: "rgba(64,140,255,0.22)", sp: 95 },
+    { x: 420, y: 1600, r: 380, c: "rgba(255,200,80,0.16)", sp: 120 },
+  ];
+  return (
+    <AbsoluteFill style={{ background: `linear-gradient(${160 + Math.sin(frame / 150) * 12}deg, ${COLORS.bgTop} 0%, ${COLORS.bgBottom} 100%)` }}>
+      {blobs.map((b, i) => (
+        <div
+          key={i}
+          style={{
+            position: "absolute",
+            width: b.r * 2,
+            height: b.r * 2,
+            borderRadius: b.r,
+            left: b.x - b.r + Math.sin(frame / b.sp + i) * 70,
+            top: b.y - b.r + Math.cos(frame / b.sp + i * 2) * 60,
+            background: `radial-gradient(circle, ${b.c} 0%, rgba(0,0,0,0) 70%)`,
+          }}
+        />
+      ))}
+      {Array.from({ length: 18 }, (_, i) => {
+        const speed = 0.6 + (i % 5) * 0.25;
+        const y = 1920 - ((frame * speed * 3 + i * 137) % 2100);
+        return (
+          <div
+            key={`p${i}`}
+            style={{
+              position: "absolute",
+              left: (i * 211) % 1000 + 40,
+              top: y,
+              width: 6 + (i % 3) * 4,
+              height: 6 + (i % 3) * 4,
+              borderRadius: 999,
+              background: "rgba(255,255,255,0.12)",
+            }}
+          />
+        );
+      })}
+    </AbsoluteFill>
+  );
+}
+
+function ProgressBar({ total }: { total: number }) {
+  const frame = useCurrentFrame();
+  return (
+    <div style={{ position: "absolute", top: 56, left: SAFE_AREA.left, right: SAFE_AREA.left, height: 10, borderRadius: 5, background: "rgba(255,255,255,0.16)" }}>
+      <div style={{ width: `${Math.min(100, (frame / total) * 100)}%`, height: "100%", borderRadius: 5, background: COLORS.accent }} />
+    </div>
+  );
+}
+
+function Disclosure() {
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: SAFE_AREA.top,
+        ...box,
+        padding: "22px 28px",
+        borderRadius: 18,
+        background: COLORS.band,
+        color: COLORS.text,
+        fontSize: 34,
+        lineHeight: 1.45,
+        fontWeight: 700,
+      }}
+    >
+      <span style={{ color: COLORS.accent, marginRight: 12 }}>광고</span>
+      {DISCLOSURE_TEXT}
+    </div>
+  );
+}
+
+// --- Graphic: icon in a glowing circle that pops in, bobs and pulses ---
+
+function IconBadge({ icon, size = 300 }: { icon: SceneIcon; size?: number }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const pop = spring({ frame, fps, config: { damping: 9, stiffness: 120 } });
+  const bob = Math.sin(frame / 12) * 10;
+  const ring = (frame % 45) / 45;
+  const Icon = ICONS[icon];
+  return (
+    <div style={{ position: "relative", width: size, height: size, transform: `translateY(${bob}px) scale(${pop})` }}>
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: size,
+          border: `6px solid ${COLORS.accent}`,
+          opacity: 1 - ring,
+          transform: `scale(${1 + ring * 0.35})`,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: size,
+          background: "linear-gradient(145deg, rgba(255,122,26,0.95), rgba(255,170,60,0.9))",
+          boxShadow: "0 30px 80px rgba(255,122,26,0.35)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Icon size={size * 0.5} color="#1a0d00" strokeWidth={2.2} style={{ transform: `rotate(${Math.sin(frame / 18) * 6}deg)` }} />
+      </div>
+    </div>
+  );
+}
+
+// --- Text motion ---
+
+/**
+ * Each character jumps up into place, one after another. Characters are grouped per word so a
+ * line only breaks between words (Korean words must not split).
+ */
+function PopText({ text, fontSize, delay = 0 }: { text: string; fontSize: number; delay?: number }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  let n = 0;
+  return (
+    <div style={{ color: COLORS.text, fontSize, fontWeight: 900, lineHeight: 1.2 }}>
+      {text.split(/\s+/).map((word, w) => (
+        <span key={w} style={{ display: "inline-block", whiteSpace: "nowrap", marginRight: "0.28em" }}>
+          {[...word].map((ch, i) => {
+            const s = spring({ frame: frame - delay - n++ * 1.5, fps, config: { damping: 12, stiffness: 160 } });
+            return (
+              <span key={i} style={{ display: "inline-block", opacity: s, transform: `translateY(${(1 - s) * 50}px) scale(${0.7 + 0.3 * s})` }}>
+                {ch}
+              </span>
+            );
+          })}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Underline({ delay }: { delay: number }) {
+  const frame = useCurrentFrame();
+  const w = interpolate(frame - delay, [0, 14], [0, 100], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
+  return <div style={{ marginTop: 18, height: 12, width: `${w * 0.6}%`, borderRadius: 6, background: COLORS.accent }} />;
+}
+
+function enterTransform(style: EnterStyle, s: number) {
+  switch (style) {
+    case "slide-left":
+      return { transform: `translateX(${(1 - s) * 700}px)` };
+    case "zoom":
+      return { transform: `scale(${0.55 + 0.45 * s})`, opacity: s };
+    case "wipe":
+      return { clipPath: `inset(0 ${(1 - s) * 100}% 0 0)` };
+    case "slide-up":
+      return { transform: `translateY(${(1 - s) * 420}px)`, opacity: s };
+  }
+}
+
+// --- Scenes ---
+
+function IntroScene({ hook, icon }: { hook: string; icon: SceneIcon }) {
+  return (
+    <AbsoluteFill>
+      <div style={{ position: "absolute", top: 400, ...box }}>
+        <PopText text={hook} fontSize={80} delay={4} />
+        <Underline delay={20} />
+      </div>
+      <div style={{ position: "absolute", top: 820, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+        <IconBadge icon={icon} size={320} />
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+function SceneCard({
+  index,
+  label,
+  caption,
+  icon,
+  durationInFrames,
+  dots,
+}: {
+  index: number;
+  label: string;
+  caption: string;
+  icon: SceneIcon;
+  durationInFrames: number;
+  dots: { count: number; active: number } | null;
+}) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const s = spring({ frame, fps, config: { damping: 16, stiffness: 110 } });
+  const out = interpolate(frame, [durationInFrames - 8, durationInFrames], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const chip = spring({ frame: frame - 6, fps, config: { damping: 7, stiffness: 180 } });
+  return (
+    <AbsoluteFill style={{ opacity: out, ...enterTransform(enterStyleFor(index), s) }}>
+      <div style={{ position: "absolute", top: 330, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+        <IconBadge icon={icon} size={300} />
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          top: 720,
+          ...box,
+          padding: "40px 44px",
+          borderRadius: 36,
+          background: "rgba(255,255,255,0.07)",
+          border: "2px solid rgba(255,255,255,0.12)",
+        }}
+      >
+        <div
+          style={{
+            display: "inline-block",
+            padding: "10px 26px",
+            borderRadius: 999,
+            background: COLORS.accent,
+            color: "#1a0d00",
+            fontSize: 36,
+            fontWeight: 900,
+            marginBottom: 24,
+            transform: `scale(${chip})`,
+            transformOrigin: "left center",
+          }}
+        >
+          {label}
+        </div>
+        <PopText text={caption} fontSize={84} delay={8} />
+        <Underline delay={22} />
+        {dots && (
+          <div style={{ display: "flex", gap: 14, marginTop: 30 }}>
+            {Array.from({ length: dots.count }, (_, i) => (
+              <div
+                key={i}
+                style={{
+                  width: i === dots.active ? 46 : 16,
+                  height: 16,
+                  borderRadius: 8,
+                  background: i <= dots.active ? COLORS.accent : "rgba(255,255,255,0.25)",
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+/** Subtitle box; the word being read turns orange and grows a little. */
+function Subtitle({ text, durationInFrames }: { text: string; durationInFrames: number }) {
+  const frame = useCurrentFrame();
+  const opacity = interpolate(frame, [0, 4], [0, 1], { extrapolateRight: "clamp" });
+  const active = activeWordIndex(text, frame, durationInFrames);
+  return (
+    <div style={{ position: "absolute", bottom: SAFE_AREA.bottom, ...box, display: "flex", justifyContent: "center", opacity }}>
+      <div
+        style={{
+          padding: "16px 28px",
+          borderRadius: 16,
+          background: COLORS.band,
+          fontSize: 56,
+          fontWeight: 700,
+          lineHeight: 1.3,
+          textAlign: "center",
+          wordBreak: "keep-all",
+        }}
+      >
+        {text.split(/\s+/).map((w, i) => (
+          <span
+            key={i}
+            style={{
+              display: "inline-block",
+              margin: "0 0.16em",
+              color: i === active ? COLORS.accent : i < active ? COLORS.text : "rgba(255,255,255,0.7)",
+              transform: i === active ? "scale(1.08)" : undefined,
+            }}
+          >
+            {w}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EndCard({ code, siteName }: { code: string; siteName: string }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const s = spring({ frame, fps, config: { damping: 10, stiffness: 120 } });
+  const pulse = 1 + Math.sin(frame / 5) * 0.04;
+  const nudge = Math.sin(frame / 4) * 16;
+  return (
+    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", paddingBottom: SAFE_AREA.bottom / 2 }}>
+      <div style={{ color: COLORS.muted, fontSize: 52, fontWeight: 700, opacity: s }}>영상 속 상품은</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 18, marginTop: 18, opacity: s }}>
+        <span style={{ color: COLORS.text, fontSize: 96, fontWeight: 900 }}>프로필 링크</span>
+        <ArrowRight size={96} color={COLORS.accent} strokeWidth={3} style={{ transform: `translateX(${nudge}px)` }} />
+      </div>
+      <div
+        style={{
+          marginTop: 28,
+          padding: "18px 56px",
+          borderRadius: 28,
+          background: COLORS.accent,
+          color: "#1a0d00",
+          fontSize: 150,
+          fontWeight: 900,
+          letterSpacing: 12,
+          boxShadow: `0 0 ${40 + Math.sin(frame / 5) * 20}px rgba(255,122,26,0.6)`,
+          transform: `scale(${(0.85 + 0.15 * s) * pulse})`,
+        }}
+      >
+        {code}
+      </div>
+      <div style={{ color: COLORS.muted, fontSize: 44, fontWeight: 700, marginTop: 36 }}>{siteName}</div>
+    </AbsoluteFill>
+  );
+}
+
+export function CashPickShort(props: ShortProps) {
+  const { fps } = props;
+  const windows = sceneWindows(props.scenes, props.voiceMs, fps);
+  const voiceFrames = msToFrames(props.voiceMs, fps);
+  const productIdx = props.scenes.flatMap((s, i) => (s.kind === "product" ? [i] : []));
+  return (
+    <AbsoluteFill style={{ fontFamily }}>
+      <Background />
+      {props.audioSrc ? <Audio src={staticFile(props.audioSrc)} /> : null}
+      {props.scenes.map((scene, i) => (
+        <Sequence key={i} from={windows[i]!.from} durationInFrames={windows[i]!.durationInFrames} name={`Scene ${i + 1}`}>
+          {i === 0 ? (
+            <IntroScene hook={props.hook} icon={scene.icon} />
+          ) : (
+            <SceneCard
+              index={i}
+              label={SCENE_LABELS[scene.kind]}
+              caption={scene.caption}
+              icon={scene.icon}
+              durationInFrames={windows[i]!.durationInFrames}
+              dots={scene.kind === "product" && productIdx.length > 1 ? { count: productIdx.length, active: productIdx.indexOf(i) } : null}
+            />
+          )}
+        </Sequence>
+      ))}
+      {props.scenes.flatMap((scene, i) =>
+        scene.subtitles.map((sub, j) => {
+          const d = Math.max(1, msToFrames(sub.durationMs, fps));
+          return (
+            <Sequence key={`${i}-${j}`} from={msToFrames(sub.startMs, fps)} durationInFrames={d} name="Subtitle">
+              <Subtitle text={sub.text} durationInFrames={d} />
+            </Sequence>
+          );
+        }),
+      )}
+      <Sequence from={voiceFrames} durationInFrames={msToFrames(props.endCardMs, fps)} name="End card">
+        <EndCard code={props.code} siteName={props.siteName} />
+      </Sequence>
+      <ProgressBar total={props.durationInFrames} />
+      {/* Last, so it sits above everything else: the mandatory disclosure. */}
+      <Sequence from={0} durationInFrames={msToFrames(props.disclosureMs, fps)} name="Disclosure">
+        <Disclosure />
+      </Sequence>
+    </AbsoluteFill>
+  );
+}

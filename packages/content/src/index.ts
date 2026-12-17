@@ -155,3 +155,18 @@ export {
   type VideoVoice,
 } from "./videos";
 export { presignR2Url, r2CredentialsFromEnv, r2Endpoint, signR2Request, type R2Credentials } from "./r2-sign";
+export {
+  DISCLOSURE_MIN_MS,
+  END_CARD_MS,
+  RENDER_FPS,
+  RENDER_HEIGHT,
+  RENDER_MAX_MS,
+  RENDER_WIDTH,
+  RenderPropsSchema,
+  SUBTITLE_MAX_CHARS,
+  buildRenderProps,
+  splitSubtitles,
+  type RenderProps,
+  type RenderSubtitle,
+} from "./video-render";
+export { SCENE_ICONS, pickSceneIcon, type SceneIcon } from "./video-icons";

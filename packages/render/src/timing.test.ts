@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { ENTER_STYLES, SAFE_AREA, SCENE_LABELS, activeWordIndex, enterStyleFor, msToFrames, sceneWindows } from "./timing";
+
+describe("timing helpers", () => {
+  it("turns milliseconds into whole frames at 30fps", () => {
+    expect(msToFrames(0, 30)).toBe(0);
+    expect(msToFrames(1000, 30)).toBe(30);
+    expect(msToFrames(3500, 30)).toBe(105);
+    expect(msToFrames(33, 30)).toBe(1);
+  });
+
+  it("keeps each scene on screen until the next one starts (the pause belongs to the earlier scene)", () => {
+    const w = sceneWindows(
+      [
+        { startMs: 0, durationMs: 7000 },
+        { startMs: 7300, durationMs: 6000 },
+      ],
+      13300,
+      30,
+    );
+    expect(w).toEqual([
+      { from: 0, durationInFrames: 219 },
+      { from: 219, durationInFrames: 180 },
+    ]);
+  });
+
+  it("labels every scene kind in Korean", () => {
+    expect(SCENE_LABELS).toEqual({ intro: "알아보기", product: "추천", compare: "비교 포인트", summary: "정리" });
+  });
+
+  it("keeps text out of the platform button zones (bottom 20%, right 15%)", () => {
+    expect(SAFE_AREA.bottom).toBeGreaterThanOrEqual(1920 * 0.2);
+    expect(SAFE_AREA.right).toBeGreaterThanOrEqual(1080 * 0.15);
+  });
+});
+
+describe("motion helpers", () => {
+  it("highlights the word being read, spreading words over the subtitle by length", () => {
+    const text = "짧게 아주길게읽는낱말 끝";
+    expect(activeWordIndex(text, 0, 60)).toBe(0);
+    expect(activeWordIndex(text, 20, 60)).toBe(1);
+    expect(activeWordIndex(text, 59, 60)).toBe(2);
+    expect(activeWordIndex(text, 999, 60)).toBe(2);
+  });
+
+  it("gives neighbouring scenes different entrances", () => {
+    const styles = [0, 1, 2, 3, 4, 5].map(enterStyleFor);
+    for (let i = 1; i < styles.length; i++) expect(styles[i]).not.toBe(styles[i - 1]);
+    expect(new Set(styles).size).toBe(ENTER_STYLES.length);
+  });
+});

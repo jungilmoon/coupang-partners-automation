@@ -1,0 +1,220 @@
+{
+  "code": "9TJ",
+  "siteName": "캐시픽",
+  "hook": "손이 편한 위생장갑, 고르기 전에 이것만 보세요",
+  "disclosure": "이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.",
+  "disclosureMs": 3500,
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "voiceMs": 45440,
+  "endCardMs": 3000,
+  "durationInFrames": 1454,
+  "scenes": [
+    {
+      "kind": "intro",
+      "icon": "search",
+      "caption": "손이 편한 위생장갑",
+      "narration": "손이 편한 위생장갑 고를 때 뭘 봐야 할지 헷갈리시죠? 쓰임새에 따라 맞는 게 달라요.",
+      "startMs": 0,
+      "durationMs": 6760,
+      "subtitles": [
+        {
+          "text": "손이 편한 위생장갑 고를",
+          "startMs": 0,
+          "durationMs": 1931
+        },
+        {
+          "text": "때 뭘 봐야 할지",
+          "startMs": 1931,
+          "durationMs": 1159
+        },
+        {
+          "text": "헷갈리시죠?",
+          "startMs": 3090,
+          "durationMs": 1159
+        },
+        {
+          "text": "쓰임새에 따라 맞는 게",
+          "startMs": 4249,
+          "durationMs": 1738
+        },
+        {
+          "text": "달라요.",
+          "startMs": 5987,
+          "durationMs": 773
+        }
+      ]
+    },
+    {
+      "kind": "product",
+      "icon": "hand",
+      "caption": "코멧 위생장갑",
+      "narration": "먼저 코멧 위생장갑은 착용감을 우선하면서 로켓배송으로 받고 싶은 분께 잘 맞아요.",
+      "startMs": 7060,
+      "durationMs": 6600,
+      "subtitles": [
+        {
+          "text": "먼저 코멧 위생장갑은",
+          "startMs": 7060,
+          "durationMs": 1697
+        },
+        {
+          "text": "착용감을 우선하면서",
+          "startMs": 8757,
+          "durationMs": 1697
+        },
+        {
+          "text": "로켓배송으로 받고 싶은",
+          "startMs": 10454,
+          "durationMs": 1886
+        },
+        {
+          "text": "분께 잘 맞아요.",
+          "startMs": 12340,
+          "durationMs": 1320
+        }
+      ]
+    },
+    {
+      "kind": "product",
+      "icon": "layers",
+      "caption": "브릭글로 도톰형",
+      "narration": "튼튼한 느낌과 손에 잡는 감을 중시하는 분이라면 브릭글로 도톰형이 좋아요.",
+      "startMs": 13960,
+      "durationMs": 5080,
+      "subtitles": [
+        {
+          "text": "튼튼한 느낌과 손에 잡는",
+          "startMs": 13960,
+          "durationMs": 1588
+        },
+        {
+          "text": "감을 중시하는 분이라면",
+          "startMs": 15548,
+          "durationMs": 1587
+        },
+        {
+          "text": "브릭글로 도톰형이 좋아요.",
+          "startMs": 17135,
+          "durationMs": 1905
+        }
+      ]
+    },
+    {
+      "kind": "product",
+      "icon": "boxes",
+      "caption": "EZn이지엔 플러스",
+      "narration": "EZn이지엔 플러스는 대용량을 쟁여 두고 꾸준히 쓰는 분께 어울려요.",
+      "startMs": 19340,
+      "durationMs": 5800,
+      "subtitles": [
+        {
+          "text": "EZn이지엔 플러스는",
+          "startMs": 19340,
+          "durationMs": 1933
+        },
+        {
+          "text": "대용량을 쟁여 두고 꾸준히",
+          "startMs": 21273,
+          "durationMs": 2127
+        },
+        {
+          "text": "쓰는 분께 어울려요.",
+          "startMs": 23400,
+          "durationMs": 1740
+        }
+      ]
+    },
+    {
+      "kind": "product",
+      "icon": "hand",
+      "caption": "EZn이지엔 라이트",
+      "narration": "간단한 조리나 정리용으로 넉넉히 쓰고 싶은 분께는 EZn이지엔 라이트를 권해요.",
+      "startMs": 25440,
+      "durationMs": 7840,
+      "subtitles": [
+        {
+          "text": "간단한 조리나 정리용으로",
+          "startMs": 25440,
+          "durationMs": 2464
+        },
+        {
+          "text": "넉넉히 쓰고 싶은 분께는",
+          "startMs": 27904,
+          "durationMs": 2240
+        },
+        {
+          "text": "EZn이지엔 라이트를",
+          "startMs": 30144,
+          "durationMs": 2240
+        },
+        {
+          "text": "권해요.",
+          "startMs": 32384,
+          "durationMs": 896
+        }
+      ]
+    },
+    {
+      "kind": "product",
+      "icon": "package",
+      "caption": "레디홈 케이스형",
+      "narration": "마지막으로 레디홈 케이스형은 여러 곳에 두고 빠르게 뽑아 쓰고 싶은 분께 추천해요.",
+      "startMs": 33580,
+      "durationMs": 5720,
+      "subtitles": [
+        {
+          "text": "마지막으로 레디홈",
+          "startMs": 33580,
+          "durationMs": 1307
+        },
+        {
+          "text": "케이스형은 여러 곳에 두고",
+          "startMs": 34887,
+          "durationMs": 1798
+        },
+        {
+          "text": "빠르게 뽑아 쓰고 싶은",
+          "startMs": 36685,
+          "durationMs": 1471
+        },
+        {
+          "text": "분께 추천해요.",
+          "startMs": 38156,
+          "durationMs": 1144
+        }
+      ]
+    },
+    {
+      "kind": "summary",
+      "icon": "list-checks",
+      "caption": "두께와 질감·포장 방식 확인",
+      "narration": "정리하면 두께와 질감이랑 포장 방식, 그리고 수량과 사용 빈도부터 보시면 돼요.",
+      "startMs": 39600,
+      "durationMs": 5840,
+      "subtitles": [
+        {
+          "text": "정리하면 두께와 질감이랑",
+          "startMs": 39600,
+          "durationMs": 1889
+        },
+        {
+          "text": "포장 방식, 그리고 수량과",
+          "startMs": 41489,
+          "durationMs": 1890
+        },
+        {
+          "text": "사용 빈도부터 보시면",
+          "startMs": 43379,
+          "durationMs": 1546
+        },
+        {
+          "text": "돼요.",
+          "startMs": 44925,
+          "durationMs": 515
+        }
+      ]
+    }
+  ]
+}

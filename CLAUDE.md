@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - pnpm(12) + Turborepo 모노레포, TypeScript strict(`tsconfig.base.json`), Node.js 22 이상
 - `apps/web`: Next.js 16 App Router + Tailwind 4(Turbopack). 독자 사이트, `/admin`, `/api`를 한 앱에 둡니다. 인증은 Supabase Auth(5단계).
 - `apps/worker`: Node + tsx + BullMQ(Redis). 배치 작업 7개를 KST cron으로 돌립니다(아래 "워커" 참고).
-- `packages/*`: `@repo/db`, `@repo/coupang`, `@repo/content`, `@repo/jobs`, `@repo/video`(10단계 레퍼런스 클라이언트, 11단계 영상), `@repo/qa`, `@repo/social`. 빌드 없이 TypeScript 소스를 바로 export합니다(`"exports": "./src/index.ts"`). 그래서 web에서 쓰려면 `next.config.ts`의 `transpilePackages`에 추가해야 합니다.
+- `packages/*`: `@repo/db`, `@repo/coupang`, `@repo/content`, `@repo/jobs`, `@repo/video`(10단계 레퍼런스 클라이언트, 11단계 대본·음성), `@repo/render`(11-3 Remotion, GitHub Actions 전용), `@repo/qa`, `@repo/social`. 빌드 없이 TypeScript 소스를 바로 export합니다(`"exports": "./src/index.ts"`). 그래서 web에서 쓰려면 `next.config.ts`의 `transpilePackages`에 추가해야 합니다.
 - DB: PostgreSQL(운영은 Supabase/Neon) + Drizzle ORM(2단계)
 - LLM: Anthropic SDK 구조화 출력(JSON), 기본 모델은 Sonnet 5.5
 - 영상: Remotion + TTS, 파일은 Cloudflare R2
@@ -85,7 +85,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `apps/web`은 `@repo/video`를 import할 수 없습니다(eslint). 화면은 `@repo/content`의 DB 함수만 씁니다.
 
 ## 숏폼 영상 (11단계, `@repo/content/src/videos.ts`, `@repo/video/src/script`, `/admin/videos`)
-- 11-2(음성·R2)까지 했습니다. 11-3은 Remotion 렌더링입니다. **렌더링은 GitHub Actions에서 하고, 운영 서버에서는 하지 않습니다.**
+- 11-3a(Remotion 템플릿)까지 했습니다. 11-3b는 GitHub Actions 렌더링 연결입니다. **렌더링은 GitHub Actions에서 하고, 운영 서버에서는 하지 않습니다.**
 - `videos`는 글 하나에 영상 하나입니다. 코드는 3자리(`VIDEO_CODE_ALPHABET`, 0·O·1·I·L 없음)이고, `/v/[code]`는 대소문자를 가리지 않습니다.
 - 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
 - **영상 제작은 무료로 합니다(운영자 결정).**
@@ -102,6 +102,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 파일은 비공개 R2 버킷 `videos/{코드}/voice.wav`에 둡니다. 서명은 `@repo/content`의 `r2-sign.ts`가 하고, 어드민은 서명 주소로 재생합니다.
   - 호출은 보내기 전에 `api_usage`(`google-tts`)에 기록하고, 상한은 하루 150회, 월 2,000회입니다.
   - 대본 길이 추정은 초당 5.5자(Orus 실측)입니다. 목소리를 바꾸면 다시 잽니다.
+- 렌더링(11-3, `@repo/render`)
+  - Remotion 템플릿 `CashPickShort`는 1080×1920, 30fps입니다. 입력은 `@repo/content`의 `buildRenderProps`가 만듭니다.
+  - 대가성 문구는 템플릿이 `DISCLOSURE_TEXT` 상수로 첫 3.5초 동안 고정합니다. 입력 스키마도 이 문구만 허용합니다.
+  - 템플릿 코드는 브라우저 번들이라 `@repo/content/browser`만 import합니다(본 진입점은 DB 코드를 끌어옴).
+  - 이 패키지는 GitHub Actions에서만 실행합니다. 워커나 웹이 의존하지 않게 둡니다(운영 이미지 크기 보호).
+  - 로컬 렌더링: `pnpm --filter @repo/render render -- --props render.json --audio voice.wav --out video.mp4`
+  - 그림은 자체 그래픽만 씁니다. 장면마다 `pickSceneIcon`이 고른 lucide 아이콘을 쓰고, 쿠팡 상품 이미지는 쓰지 않습니다.
+    - 쿠팡 이용가이드가 쿠팡 IP가 담긴 사진과 타인 저작물 광고를 금지하므로, 서면 허용을 받기 전까지는 붙이지 않습니다.
+  - 모션: 장면별로 바뀌는 등장 방식, 글자별 등장, 읽는 낱말 강조 자막, 진행 막대, 움직이는 배경을 씁니다.
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.
 - 대가성 문구(첫 3초)와 마지막 "프로필 링크 → 코드" 장면은 대본이 아니라 영상 템플릿이 넣습니다.
 - 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때만 실행하고 재시도하지 않습니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.
