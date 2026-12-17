@@ -17,6 +17,7 @@ const SECRET_ENV_KEYS = [
   "GOOGLE_TTS_API_KEY",
   "R2_ACCESS_KEY_ID",
   "R2_SECRET_ACCESS_KEY",
+  "CLOUDFLARE_AI_TOKEN",
 ] as const;
 
 function envSecrets(env: Record<string, string | undefined>): string[] {

@@ -1,0 +1,37 @@
+{
+  "name": "@repo/render",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Remotion template and renderer for short-form videos. Runs on GitHub Actions only (not in the worker or web images).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "render": "tsx src/render.ts",
+    "studio": "remotion studio src/entry.ts"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.550",
+    "@remotion/google-fonts": "4.0.550",
+    "@remotion/media-utils": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "@repo/content": "workspace:*",
+    "lucide-react": "^1.93.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "remotion": "4.0.550"
+  },
+  "devDependencies": {
+    "@remotion/cli": "4.0.550",
+    "@types/node": "^22",
+    "@types/react": "^19.3.0",
+    "eslint": "^9",
+    "tsx": "^4",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  }
+}

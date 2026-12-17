@@ -58,8 +58,11 @@ export type VideoScene = z.infer<typeof VideoSceneSchema>;
 
 /** Narration budget before TTS; the template adds the disclosure and code scenes around it. */
 export const VIDEO_SCRIPT_MAX_SEC = 50;
-/** Measured with Google TTS ko-KR-Chirp3-HD-Orus (2026-12-17): about 5.5 non-space characters per second. */
-export const NARRATION_CHARS_PER_SEC = 5.5;
+/** Narration speed sent to Google TTS (operator request 2026-12-18: 1.5x, pitch unchanged). */
+export const TTS_SPEAKING_RATE = 1.5;
+/** Orus at 1.0x reads about 5.5 non-space characters per second (measured 2026-12-17). */
+const BASE_CHARS_PER_SEC = 5.5;
+export const NARRATION_CHARS_PER_SEC = BASE_CHARS_PER_SEC * TTS_SPEAKING_RATE;
 
 export function estimateNarrationSec(script: VideoScript): number {
   const chars = script.scenes.reduce((n, s) => n + [...s.narration.replace(/\s+/g, "")].length, 0);

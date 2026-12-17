@@ -87,7 +87,8 @@ describe("createGoogleTts", () => {
     expect(JSON.parse(String(init!.body))).toEqual({
       input: { text: "안녕하세요" },
       voice: { languageCode: "ko-KR", name: "ko-KR-Chirp3-HD-Orus" },
-      audioConfig: { audioEncoding: "LINEAR16", sampleRateHertz: RATE },
+      // 1.5x speed (operator request 2026-12-18); pitch unchanged.
+      audioConfig: { audioEncoding: "LINEAR16", sampleRateHertz: RATE, speakingRate: 1.5 },
     });
   });
 
@@ -100,8 +101,8 @@ describe("createGoogleTts", () => {
   });
 
   it("the mock returns silence roughly as long as the text would take to read", async () => {
-    const pcm = await createMockTts().synthesize("가나다라마바사가나다라"); // 11 characters at 5.5/s = 2 seconds
-    expect(pcmDurationMs(pcm, RATE)).toBe(2000);
+    const pcm = await createMockTts().synthesize("가".repeat(33)); // 33 characters at 8.25/s = 4 seconds
+    expect(pcmDurationMs(pcm, RATE)).toBe(4000);
   });
 });
 
