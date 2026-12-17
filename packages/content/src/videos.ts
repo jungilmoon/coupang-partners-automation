@@ -216,9 +216,13 @@ export async function saveVideoScript(
   throw new VideoStateError("영상 코드를 만들지 못했습니다. 다시 시도하세요.");
 }
 
-/** Records a failed script run on an existing video (a first-time failure only shows in jobs). */
-export async function markVideoFailed(db: ContentDb, postId: number, error: string): Promise<void> {
-  await db.update(v).set({ status: "failed", error }).where(eq(v.postId, postId));
+/**
+ * Records a failed script run on an existing video (a first-time failure only shows in jobs).
+ * Returns true when a video was marked (it is then hidden from /v and /links).
+ */
+export async function markVideoFailed(db: ContentDb, postId: number, error: string): Promise<boolean> {
+  const rows = await db.update(v).set({ status: "failed", error }).where(eq(v.postId, postId)).returning({ id: v.id });
+  return rows.length > 0;
 }
 
 export interface PublicVideo {

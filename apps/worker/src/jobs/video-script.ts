@@ -9,6 +9,8 @@ export interface VideoDeps {
   db: ContentDb;
   llm: LlmClient;
   now: () => Date;
+  /** Drops the public-site cache (/v and /links read the videos table through it). */
+  revalidate?: () => Promise<void>;
 }
 
 export async function runGenerateVideoScript(deps: VideoDeps, { postId }: { postId: number }): Promise<JobDetail> {
@@ -18,9 +20,10 @@ export async function runGenerateVideoScript(deps: VideoDeps, { postId }: { post
   try {
     const { script, model } = await generateVideoScript({ llm: deps.llm, input });
     const { videoId } = await saveVideoScript(db, { postId, script, model, now: deps.now() });
+    await deps.revalidate?.();
     return { videoId, scenes: script.scenes.length };
   } catch (e) {
-    await markVideoFailed(db, postId, sanitizeError(e));
+    if (await markVideoFailed(db, postId, sanitizeError(e))) await deps.revalidate?.();
     throw e;
   }
 }
