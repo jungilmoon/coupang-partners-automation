@@ -33,3 +33,7 @@ export function backdropPrompt(icon: SceneIcon, index: number): string {
   const options = SPACES[icon];
   return `Cinematic photo of ${options[index % options.length]}${BACKDROP_RULES}`;
 }
+
+/** Every prompt backdropPrompt can produce: hand-made render inputs must use one of these exactly. */
+const KNOWN = new Set(Object.values(SPACES).flatMap((spaces) => spaces.map((s) => `Cinematic photo of ${s}${BACKDROP_RULES}`)));
+export const isKnownBackdrop = (prompt: string) => KNOWN.has(prompt);

@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { extractMoney } from "./checks";
 import { DISCLOSURE_TEXT } from "./disclosure";
-import { backdropPrompt } from "./video-backdrops";
+import { backdropPrompt, isKnownBackdrop } from "./video-backdrops";
 import { SCENE_ICONS, pickSceneIcon } from "./video-icons";
 import { VIDEO_SCENE_KINDS, VideoStateError, type VideoScript, type VideoVoice } from "./videos";
 
@@ -42,7 +42,7 @@ export const RenderPropsSchema = z.strictObject({
         kind: z.enum(VIDEO_SCENE_KINDS),
         icon: z.enum(SCENE_ICONS),
         /** Prompt for the AI mood background (fixed English text, a space, never the product). */
-        backdrop: z.string().regex(/^Cinematic photo of [ -~]+no products$/),
+        backdrop: z.string().refine(isKnownBackdrop, { message: "backdrop must be one of the fixed prompts (no product names or brands)" }),
         caption: z.string().min(1),
         narration: z.string().min(1),
         startMs: z.number().int().min(0),

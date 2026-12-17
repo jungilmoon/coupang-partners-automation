@@ -105,6 +105,12 @@ describe("buildRenderProps", () => {
     for (const bad of [withHook, withCaption, withSubtitle]) expect(RenderPropsSchema.safeParse(bad).success).toBe(false);
   });
 
+  it("rejects a hand-made backdrop prompt that is not one of the fixed ones", () => {
+    const props = buildRenderProps({ code: "9TJ", script, voice });
+    const bad = { ...props, scenes: props.scenes.map((s, i) => (i === 1 ? { ...s, backdrop: s.backdrop.replace("Cinematic photo of ", "Cinematic photo of BrandX gloves and ") } : s)) };
+    expect(RenderPropsSchema.safeParse(bad).success).toBe(false);
+  });
+
   it("rejects a disclosure other than the fixed text", () => {
     const props = buildRenderProps({ code: "9TJ", script, voice });
     expect(RenderPropsSchema.safeParse({ ...props, disclosure: "광고" }).success).toBe(false);

@@ -1,7 +1,7 @@
 // Step 11-3: AI mood backgrounds from Cloudflare Workers AI (FLUX.1 schnell, free tier of 10,000
 // neurons a day; one 1024×1024 image at 4 steps is about 58 neurons). Calls are recorded in
 // api_usage before they are sent and capped per KST day. The token goes in a header only.
-import type { ContentDb } from "@repo/content";
+import { isKnownBackdrop, type ContentDb } from "@repo/content";
 import { reserveDailyCall } from "../references/usage";
 
 export const BACKDROP_PROVIDER = "cf-ai";
@@ -41,6 +41,8 @@ export function createWorkersAiImages({
 }): BackdropImages {
   return {
     async generate(prompt) {
+      // Only the fixed space descriptions: no product name or brand can ever reach the model.
+      if (!isKnownBackdrop(prompt)) throw new Error("backdrop prompt is not one of the fixed prompts");
       await reserveDailyCall(db, { provider: BACKDROP_PROVIDER, endpoint: "flux-1-schnell", limit: BACKDROP_DAILY_LIMIT, now: now() });
       const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${MODEL}`, {
         method: "POST",
