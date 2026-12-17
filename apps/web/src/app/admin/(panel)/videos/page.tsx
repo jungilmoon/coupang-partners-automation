@@ -35,8 +35,9 @@ export default async function VideosPage() {
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">숏폼 영상</h1>
       <p className="text-sm text-neutral-500">
-        발행 글과 레퍼런스 분석서(형식만)로 장면 5~7개짜리 대본을 만듭니다. 대본에는 가격과 입력에 없는 숫자를 넣지 않습니다. 대가성 문구(첫
-        3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상 템플릿이 넣습니다. 음성과 렌더링은 다음 단계(11-2, 11-3)에서 붙습니다.
+        발행 글의 요약, 고르는 기준, 상품별 추천 대상과 장점을 이어 붙여 장면 5~7개짜리 대본을 만듭니다(LLM을 부르지 않아 무료). 대본에는
+        가격과 입력에 없는 숫자를 넣지 않고, 상품은 6개까지 다룹니다. 대가성 문구(첫 3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상
+        템플릿이 넣습니다. 음성과 렌더링은 다음 단계(11-2, 11-3)에서 붙습니다.
       </p>
 
       <section className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">

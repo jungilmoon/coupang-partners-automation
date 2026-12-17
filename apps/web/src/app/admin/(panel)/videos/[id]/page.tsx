@@ -1,4 +1,4 @@
-import { DISCLOSURE_TEXT, estimateNarrationSec, getAdminVideo, VIDEO_SCRIPT_MAX_SEC } from "@repo/content";
+import { ASSEMBLED_SCRIPT_MODEL, DISCLOSURE_TEXT, estimateNarrationSec, getAdminVideo, VIDEO_SCRIPT_MAX_SEC } from "@repo/content";
 import { VIDEO_STATUS_LABELS } from "@repo/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -23,7 +23,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
       <div className="flex flex-wrap items-baseline gap-2">
         <h1 className="text-xl font-semibold">영상 {video.code}</h1>
         <span className="badge bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{VIDEO_STATUS_LABELS[video.status]}</span>
-        <span className="text-xs text-neutral-500">{video.llmModel ?? "-"}</span>
+        <span className="text-xs text-neutral-500">{video.llmModel === ASSEMBLED_SCRIPT_MODEL ? "가이드 글로 조립(무료)" : (video.llmModel ?? "-")}</span>
       </div>
       <p className="text-sm">
         원본 글: <Link href={`/guide/${video.postSlug}`} className="underline">{video.postTitle}</Link>

@@ -354,13 +354,20 @@ describe("videos DB helpers", () => {
 
       expect(input).not.toBeNull();
       expect(input!.post).toEqual({ id: fryerId, title: "에어프라이어 고르는 법과 추천 5선", summary: body.summary, criteria: body.criteria });
-      expect(input!.products).toEqual([
+      expect(input!.products.map(({ productId, name, isRocket }) => ({ productId, name, isRocket }))).toEqual([
         { productId: fryerProducts[0], name: "에어프라이어 5L", isRocket: true },
         { productId: fryerProducts[1], name: "전기포트 1.7L", isRocket: false },
         { productId: fryerProducts[2], name: "무선 핸드블렌더", isRocket: true },
         { productId: fryerProducts[3], name: "스테인리스 냄비 3종", isRocket: false },
         { productId: fryerProducts[4], name: "실리콘 조리도구 세트", isRocket: true },
       ]);
+      // The guide's own words for each product feed the free script assembly.
+      const guideProducts = (post!.bodyJson as { products: { productId: number; bestFor: string; pros: string[] }[] }).products;
+      for (const p of input!.products) {
+        const g = guideProducts.find((x) => x.productId === p.productId)!;
+        expect(p.bestFor).toBe(g.bestFor);
+        expect(p.pros).toEqual(g.pros);
+      }
       expect(JSON.stringify(input)).not.toMatch(/price/i);
       expect(input!.references).toEqual([]);
     });

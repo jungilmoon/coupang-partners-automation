@@ -138,3 +138,4 @@ export {
   type VideoScript,
   type VideoScriptInput,
 } from "./videos";
+export { ASSEMBLED_SCRIPT_MODEL, MAX_ASSEMBLED_PRODUCTS, assembleVideoScript } from "./video-assemble";
