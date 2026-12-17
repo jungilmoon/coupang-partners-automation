@@ -101,7 +101,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - Google TTS 무료 한도(`ko-KR-Chirp3-HD-Orus`)로 장면마다 한 번씩 만들어 WAV 하나로 합칩니다. 장면별 시간은 `videos.voice_json`에 둡니다.
   - 파일은 비공개 R2 버킷 `videos/{코드}/voice.wav`에 둡니다. 서명은 `@repo/content`의 `r2-sign.ts`가 하고, 어드민은 서명 주소로 재생합니다.
   - 호출은 보내기 전에 `api_usage`(`google-tts`)에 기록하고, 상한은 하루 150회, 월 2,000회입니다.
-  - 대본 길이 추정은 초당 5.5자(Orus 실측)입니다. 목소리를 바꾸면 다시 잽니다.
+  - 음성은 1.5배속(`TTS_SPEAKING_RATE`)입니다. 대본 길이 추정은 초당 8.25자(Orus 1.0배 실측 5.5자 × 1.5)이고, 목소리나 속도를 바꾸면 다시 잽니다.
 - 렌더링(11-3, `@repo/render`)
   - Remotion 템플릿 `CashPickShort`는 1080×1920, 30fps입니다. 입력은 `@repo/content`의 `buildRenderProps`가 만듭니다.
   - 대가성 문구는 템플릿이 `DISCLOSURE_TEXT` 상수로 첫 3.5초 동안 고정합니다. 입력 스키마도 이 문구만 허용합니다.
@@ -111,6 +111,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 그림은 자체 그래픽만 씁니다. 장면마다 `pickSceneIcon`이 고른 lucide 아이콘을 쓰고, 쿠팡 상품 이미지는 쓰지 않습니다.
     - 쿠팡 이용가이드가 쿠팡 IP가 담긴 사진과 타인 저작물 광고를 금지하므로, 서면 허용을 받기 전까지는 붙이지 않습니다.
   - 모션: 장면별로 바뀌는 등장 방식, 글자별 등장, 읽는 낱말 강조 자막, 진행 막대, 움직이는 배경을 씁니다.
+  - 진행자 캐릭터(`Presenter.tsx`)는 직접 그린 SVG입니다. 입은 음성 크기를 따르고, 장면마다 자세가 바뀌며, 말풍선은 숫자 없는 고정 문구입니다.
+  - 강조 모션(`Emphasis.tsx`)은 화살표, 형광펜, 원, 체크 목록입니다.
+  - 배치를 바꾸면 정지 화면(`renderStill`)으로 겹침을 확인합니다.
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.
 - 대가성 문구(첫 3초)와 마지막 "프로필 링크 → 코드" 장면은 대본이 아니라 영상 템플릿이 넣습니다.
 - 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때만 실행하고 재시도하지 않습니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.

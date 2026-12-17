@@ -44,3 +44,35 @@ export function activeWordIndex(text: string, elapsedFrames: number, durationFra
 export const ENTER_STYLES = ["slide-left", "zoom", "wipe", "slide-up"] as const;
 export type EnterStyle = (typeof ENTER_STYLES)[number];
 export const enterStyleFor = (index: number): EnterStyle => ENTER_STYLES[index % ENTER_STYLES.length]!;
+
+// --- Presenter (the CashPick character) ---
+
+const BUBBLES = {
+  intro: ["같이 볼까요?", "잘 골라 봐요!"],
+  product: ["딱이에요!", "이거 좋아요!", "눈여겨보세요!", "추천해요!", "괜찮죠?", "놓치지 마세요!"],
+  compare: ["체크하세요!", "이것도 봐요!"],
+  summary: ["기억하세요!"],
+} as const;
+
+/** Short fixed interjections in the presenter's speech bubble (no numbers, no claims). */
+export function bubbleFor(kind: keyof typeof BUBBLES, index: number): string {
+  const list = BUBBLES[kind];
+  return list[index % list.length]!;
+}
+
+/** "두께와 질감·포장 방식 확인" → ["두께와 질감", "포장 방식"]; a caption without "·" stays whole. */
+export function summaryPoints(caption: string): string[] {
+  if (!caption.includes("·")) return [caption.trim()];
+  return caption
+    .replace(/\s*확인$/, "")
+    .split("·")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+/** Mouth opening 0..1 from audio loudness (0..1 scale); a small floor keeps it shut in silence. */
+export function mouthOpen(amplitude: number): number {
+  const v = (amplitude - 0.01) * 4;
+  return Math.max(0, Math.min(1, v));
+}

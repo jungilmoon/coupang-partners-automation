@@ -1,6 +1,6 @@
 // Google Cloud Text-to-Speech (free tier, Chirp 3 HD Korean voices). The key goes in a header,
 // never in the URL, and never into error messages.
-import { DEFAULT_TTS_VOICE, NARRATION_CHARS_PER_SEC } from "@repo/content";
+import { DEFAULT_TTS_VOICE, NARRATION_CHARS_PER_SEC, TTS_SPEAKING_RATE } from "@repo/content";
 import { parseWav, silence } from "./wav";
 
 export const TTS_SAMPLE_RATE = 24_000;
@@ -45,7 +45,7 @@ export function createGoogleTts({
         body: JSON.stringify({
           input: { text },
           voice: { languageCode, name: voice },
-          audioConfig: { audioEncoding: "LINEAR16", sampleRateHertz: TTS_SAMPLE_RATE },
+          audioConfig: { audioEncoding: "LINEAR16", sampleRateHertz: TTS_SAMPLE_RATE, speakingRate: TTS_SPEAKING_RATE },
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { audioContent?: string; error?: { message?: string } };

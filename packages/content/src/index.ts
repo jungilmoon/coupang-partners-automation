@@ -112,6 +112,7 @@ export {
 } from "./references";
 export {
   NARRATION_CHARS_PER_SEC,
+  TTS_SPEAKING_RATE,
   VIDEO_CODE_ALPHABET,
   VIDEO_CODE_LENGTH,
   VIDEO_SCENE_KINDS,

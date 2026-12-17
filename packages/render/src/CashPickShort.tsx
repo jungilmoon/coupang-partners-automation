@@ -1,7 +1,9 @@
 // The short-form template (1080×1920, 30fps) with graphics and motion (2026-12-18 operator
-// request): a graphic per scene (lucide icons picked from the scene's words, no product photos),
-// rotating scene entrances, letter-by-letter names, karaoke subtitles, a progress bar, a moving
-// background and a pulsing end card. Layout keeps text out of the platform button zones.
+// requests): a graphic per scene (lucide icons picked from the scene's words, no product photos),
+// a presenter character that talks, points and reacts, arrows that grow toward what is being
+// explained, highlighter/circle/checklist emphasis, rotating scene entrances, letter-by-letter
+// names, karaoke subtitles, a progress bar, a moving background and a pulsing end card.
+// Layout keeps text out of the platform button zones.
 // The disclosure is the DISCLOSURE_TEXT constant, on top from the first frame for at least
 // DISCLOSURE_MIN_MS: it is not taken from the script, so no edit can remove or reword it.
 import { DISCLOSURE_TEXT, type RenderProps, type SceneIcon } from "@repo/content/browser";
@@ -29,7 +31,20 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { COLORS, SAFE_AREA, SCENE_LABELS, activeWordIndex, enterStyleFor, msToFrames, sceneWindows, type EnterStyle } from "./timing";
+import { Checklist, DrawCircle, GrowArrow, Highlight } from "./Emphasis";
+import { HAND, PresenterSilent, PresenterWithAudio, type Pose } from "./Presenter";
+import {
+  COLORS,
+  SAFE_AREA,
+  SCENE_LABELS,
+  activeWordIndex,
+  bubbleFor,
+  enterStyleFor,
+  msToFrames,
+  sceneWindows,
+  summaryPoints,
+  type EnterStyle,
+} from "./timing";
 
 const { fontFamily } = loadFont("normal", { weights: ["700", "900"], subsets: ["korean", "latin"], ignoreTooManyRequestsWarning: true });
 
@@ -228,19 +243,23 @@ function enterTransform(style: EnterStyle, s: number) {
 function IntroScene({ hook, icon }: { hook: string; icon: SceneIcon }) {
   return (
     <AbsoluteFill>
-      <div style={{ position: "absolute", top: 400, ...box }}>
+      <div style={{ position: "absolute", top: 380, ...box }}>
         <PopText text={hook} fontSize={80} delay={4} />
         <Underline delay={20} />
       </div>
-      <div style={{ position: "absolute", top: 820, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
-        <IconBadge icon={icon} size={320} />
+      <div style={{ position: "absolute", top: 700, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+        <IconBadge icon={icon} size={250} />
       </div>
     </AbsoluteFill>
   );
 }
 
+/** Card position; the presenter's arrow points at its lower edge. */
+const CARD = { top: 520, arrowX: 700, arrowY: 900 } as const;
+
 function SceneCard({
   index,
+  kind,
   label,
   caption,
   icon,
@@ -248,6 +267,7 @@ function SceneCard({
   dots,
 }: {
   index: number;
+  kind: "product" | "compare" | "summary";
   label: string;
   caption: string;
   icon: SceneIcon;
@@ -259,56 +279,75 @@ function SceneCard({
   const s = spring({ frame, fps, config: { damping: 16, stiffness: 110 } });
   const out = interpolate(frame, [durationInFrames - 8, durationInFrames], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const chip = spring({ frame: frame - 6, fps, config: { damping: 7, stiffness: 180 } });
+  const iconSize = kind === "summary" ? 190 : 220;
   return (
-    <AbsoluteFill style={{ opacity: out, ...enterTransform(enterStyleFor(index), s) }}>
-      <div style={{ position: "absolute", top: 330, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
-        <IconBadge icon={icon} size={300} />
-      </div>
-      <div
-        style={{
-          position: "absolute",
-          top: 720,
-          ...box,
-          padding: "40px 44px",
-          borderRadius: 36,
-          background: "rgba(255,255,255,0.07)",
-          border: "2px solid rgba(255,255,255,0.12)",
-        }}
-      >
+    <AbsoluteFill style={{ opacity: out }}>
+      <AbsoluteFill style={enterTransform(enterStyleFor(index), s)}>
+        <div style={{ position: "absolute", top: 270, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+          <div style={{ position: "relative", width: iconSize, height: iconSize }}>
+            <IconBadge icon={icon} size={iconSize} />
+            {kind === "compare" ? <DrawCircle size={iconSize} delay={12} /> : null}
+          </div>
+        </div>
         <div
           style={{
-            display: "inline-block",
-            padding: "10px 26px",
-            borderRadius: 999,
-            background: COLORS.accent,
-            color: "#1a0d00",
-            fontSize: 36,
-            fontWeight: 900,
-            marginBottom: 24,
-            transform: `scale(${chip})`,
-            transformOrigin: "left center",
+            position: "absolute",
+            top: CARD.top - (kind === "summary" ? 30 : 0),
+            ...box,
+            padding: "40px 44px",
+            borderRadius: 36,
+            background: "rgba(255,255,255,0.07)",
+            border: "2px solid rgba(255,255,255,0.12)",
           }}
         >
-          {label}
-        </div>
-        <PopText text={caption} fontSize={84} delay={8} />
-        <Underline delay={22} />
-        {dots && (
-          <div style={{ display: "flex", gap: 14, marginTop: 30 }}>
-            {Array.from({ length: dots.count }, (_, i) => (
-              <div
-                key={i}
-                style={{
-                  width: i === dots.active ? 46 : 16,
-                  height: 16,
-                  borderRadius: 8,
-                  background: i <= dots.active ? COLORS.accent : "rgba(255,255,255,0.25)",
-                }}
-              />
-            ))}
+          <div
+            style={{
+              display: "inline-block",
+              padding: "10px 26px",
+              borderRadius: 999,
+              background: COLORS.accent,
+              color: "#1a0d00",
+              fontSize: 36,
+              fontWeight: 900,
+              marginBottom: 24,
+              transform: `scale(${chip})`,
+              transformOrigin: "left center",
+            }}
+          >
+            {label}
           </div>
-        )}
-      </div>
+          {kind === "summary" ? (
+            <Checklist items={summaryPoints(caption)} delay={10} />
+          ) : kind === "product" ? (
+            <div>
+              <Highlight delay={18}>
+                <PopText text={caption} fontSize={84} delay={8} />
+              </Highlight>
+            </div>
+          ) : (
+            <>
+              <PopText text={caption} fontSize={84} delay={8} />
+              <Underline delay={22} />
+            </>
+          )}
+          {dots && (
+            <div style={{ display: "flex", gap: 14, marginTop: 30 }}>
+              {Array.from({ length: dots.count }, (_, i) => (
+                <div
+                  key={i}
+                  style={{
+                    width: i === dots.active ? 46 : 16,
+                    height: 16,
+                    borderRadius: 8,
+                    background: i <= dots.active ? COLORS.accent : "rgba(255,255,255,0.25)",
+                  }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </AbsoluteFill>
+      {kind !== "summary" ? <GrowArrow x1={HAND.x} y1={HAND.y} x2={CARD.arrowX} y2={CARD.arrowY} delay={10} /> : null}
     </AbsoluteFill>
   );
 }
@@ -357,7 +396,7 @@ function EndCard({ code, siteName }: { code: string; siteName: string }) {
   const pulse = 1 + Math.sin(frame / 5) * 0.04;
   const nudge = Math.sin(frame / 4) * 16;
   return (
-    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", paddingBottom: SAFE_AREA.bottom / 2 }}>
+    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", paddingBottom: 760 }}>
       <div style={{ color: COLORS.muted, fontSize: 52, fontWeight: 700, opacity: s }}>영상 속 상품은</div>
       <div style={{ display: "flex", alignItems: "center", gap: 18, marginTop: 18, opacity: s }}>
         <span style={{ color: COLORS.text, fontSize: 96, fontWeight: 900 }}>프로필 링크</span>
@@ -380,37 +419,60 @@ function EndCard({ code, siteName }: { code: string; siteName: string }) {
         {code}
       </div>
       <div style={{ color: COLORS.muted, fontSize: 44, fontWeight: 700, marginTop: 36 }}>{siteName}</div>
+      <GrowArrow x1={HAND.x} y1={HAND.y} x2={470} y2={800} delay={8} />
     </AbsoluteFill>
   );
 }
 
+/** Which way the presenter moves for each scene kind. */
+const POSES: Record<"intro" | "product" | "compare" | "summary", Pose> = { intro: "wave", product: "point", compare: "point", summary: "nod" };
+
 export function CashPickShort(props: ShortProps) {
   const { fps } = props;
+  const frame = useCurrentFrame();
   const windows = sceneWindows(props.scenes, props.voiceMs, fps);
   const voiceFrames = msToFrames(props.voiceMs, fps);
   const productIdx = props.scenes.flatMap((s, i) => (s.kind === "product" ? [i] : []));
+
+  // Presenter state at this frame: the current scene drives its pose and speech bubble.
+  const current = Math.max(0, windows.findIndex((w) => frame >= w.from && frame < w.from + w.durationInFrames));
+  const onEndCard = frame >= voiceFrames;
+  const scene = props.scenes[current]!;
+  const kindIndex = props.scenes.slice(0, current).filter((s) => s.kind === scene.kind).length;
+  const presenter = {
+    pose: onEndCard ? ("point-up" as const) : POSES[scene.kind],
+    poseFrame: onEndCard ? frame - voiceFrames : frame - windows[current]!.from,
+    bubble: onEndCard ? "프로필에서 만나요!" : bubbleFor(scene.kind, kindIndex),
+    speaking: props.scenes.some((s) => s.subtitles.some((x) => frame >= msToFrames(x.startMs, fps) && frame < msToFrames(x.startMs + x.durationMs, fps))),
+  };
+
   return (
     <AbsoluteFill style={{ fontFamily }}>
       <Background />
       {props.audioSrc ? <Audio src={staticFile(props.audioSrc)} /> : null}
-      {props.scenes.map((scene, i) => (
+      {props.scenes.map((s, i) => (
         <Sequence key={i} from={windows[i]!.from} durationInFrames={windows[i]!.durationInFrames} name={`Scene ${i + 1}`}>
-          {i === 0 ? (
-            <IntroScene hook={props.hook} icon={scene.icon} />
+          {i === 0 || s.kind === "intro" ? (
+            <IntroScene hook={props.hook} icon={s.icon} />
           ) : (
             <SceneCard
               index={i}
-              label={SCENE_LABELS[scene.kind]}
-              caption={scene.caption}
-              icon={scene.icon}
+              kind={s.kind}
+              label={SCENE_LABELS[s.kind]}
+              caption={s.caption}
+              icon={s.icon}
               durationInFrames={windows[i]!.durationInFrames}
-              dots={scene.kind === "product" && productIdx.length > 1 ? { count: productIdx.length, active: productIdx.indexOf(i) } : null}
+              dots={s.kind === "product" && productIdx.length > 1 ? { count: productIdx.length, active: productIdx.indexOf(i) } : null}
             />
           )}
         </Sequence>
       ))}
-      {props.scenes.flatMap((scene, i) =>
-        scene.subtitles.map((sub, j) => {
+      <Sequence from={voiceFrames} durationInFrames={msToFrames(props.endCardMs, fps)} name="End card">
+        <EndCard code={props.code} siteName={props.siteName} />
+      </Sequence>
+      {props.audioSrc ? <PresenterWithAudio audioSrc={props.audioSrc} {...presenter} /> : <PresenterSilent {...presenter} />}
+      {props.scenes.flatMap((s, i) =>
+        s.subtitles.map((sub, j) => {
           const d = Math.max(1, msToFrames(sub.durationMs, fps));
           return (
             <Sequence key={`${i}-${j}`} from={msToFrames(sub.startMs, fps)} durationInFrames={d} name="Subtitle">
@@ -419,9 +481,6 @@ export function CashPickShort(props: ShortProps) {
           );
         }),
       )}
-      <Sequence from={voiceFrames} durationInFrames={msToFrames(props.endCardMs, fps)} name="End card">
-        <EndCard code={props.code} siteName={props.siteName} />
-      </Sequence>
       <ProgressBar total={props.durationInFrames} />
       {/* Last, so it sits above everything else: the mandatory disclosure. */}
       <Sequence from={0} durationInFrames={msToFrames(props.disclosureMs, fps)} name="Disclosure">

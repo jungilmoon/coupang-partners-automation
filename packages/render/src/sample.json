@@ -7,9 +7,9 @@
   "fps": 30,
   "width": 1080,
   "height": 1920,
-  "voiceMs": 45440,
+  "voiceMs": 43124,
   "endCardMs": 3000,
-  "durationInFrames": 1454,
+  "durationInFrames": 1384,
   "scenes": [
     {
       "kind": "intro",
@@ -17,32 +17,32 @@
       "caption": "손이 편한 위생장갑",
       "narration": "손이 편한 위생장갑 고를 때 뭘 봐야 할지 헷갈리시죠? 쓰임새에 따라 맞는 게 달라요.",
       "startMs": 0,
-      "durationMs": 6760,
+      "durationMs": 4251,
       "subtitles": [
         {
           "text": "손이 편한 위생장갑 고를",
           "startMs": 0,
-          "durationMs": 1931
+          "durationMs": 1215
         },
         {
           "text": "때 뭘 봐야 할지",
-          "startMs": 1931,
-          "durationMs": 1159
+          "startMs": 1215,
+          "durationMs": 728
         },
         {
           "text": "헷갈리시죠?",
-          "startMs": 3090,
-          "durationMs": 1159
+          "startMs": 1943,
+          "durationMs": 729
         },
         {
           "text": "쓰임새에 따라 맞는 게",
-          "startMs": 4249,
-          "durationMs": 1738
+          "startMs": 2672,
+          "durationMs": 1093
         },
         {
           "text": "달라요.",
-          "startMs": 5987,
-          "durationMs": 773
+          "startMs": 3765,
+          "durationMs": 486
         }
       ]
     },
@@ -51,28 +51,28 @@
       "icon": "hand",
       "caption": "코멧 위생장갑",
       "narration": "먼저 코멧 위생장갑은 착용감을 우선하면서 로켓배송으로 받고 싶은 분께 잘 맞아요.",
-      "startMs": 7060,
-      "durationMs": 6600,
+      "startMs": 4551,
+      "durationMs": 4079,
       "subtitles": [
         {
           "text": "먼저 코멧 위생장갑은",
-          "startMs": 7060,
-          "durationMs": 1697
+          "startMs": 4551,
+          "durationMs": 1049
         },
         {
           "text": "착용감을 우선하면서",
-          "startMs": 8757,
-          "durationMs": 1697
+          "startMs": 5600,
+          "durationMs": 1049
         },
         {
           "text": "로켓배송으로 받고 싶은",
-          "startMs": 10454,
-          "durationMs": 1886
+          "startMs": 6649,
+          "durationMs": 1165
         },
         {
           "text": "분께 잘 맞아요.",
-          "startMs": 12340,
-          "durationMs": 1320
+          "startMs": 7814,
+          "durationMs": 816
         }
       ]
     },
@@ -80,24 +80,39 @@
       "kind": "product",
       "icon": "layers",
       "caption": "브릭글로 도톰형",
-      "narration": "튼튼한 느낌과 손에 잡는 감을 중시하는 분이라면 브릭글로 도톰형이 좋아요.",
-      "startMs": 13960,
-      "durationMs": 5080,
+      "narration": "튼튼한 느낌과 손에 잡는 감을 중시하는 분이라면 브릭글로 도톰형이 좋아요. 도톰형이라 가벼운 작업에서 찢어짐이 걱정되는 분께 어울려요.",
+      "startMs": 8930,
+      "durationMs": 7046,
       "subtitles": [
         {
           "text": "튼튼한 느낌과 손에 잡는",
-          "startMs": 13960,
-          "durationMs": 1588
+          "startMs": 8930,
+          "durationMs": 1194
         },
         {
           "text": "감을 중시하는 분이라면",
-          "startMs": 15548,
-          "durationMs": 1587
+          "startMs": 10124,
+          "durationMs": 1194
         },
         {
           "text": "브릭글로 도톰형이 좋아요.",
-          "startMs": 17135,
-          "durationMs": 1905
+          "startMs": 11318,
+          "durationMs": 1434
+        },
+        {
+          "text": "도톰형이라 가벼운 작업에서",
+          "startMs": 12752,
+          "durationMs": 1433
+        },
+        {
+          "text": "찢어짐이 걱정되는 분께",
+          "startMs": 14185,
+          "durationMs": 1194
+        },
+        {
+          "text": "어울려요.",
+          "startMs": 15379,
+          "durationMs": 597
         }
       ]
     },
@@ -105,54 +120,84 @@
       "kind": "product",
       "icon": "boxes",
       "caption": "EZn이지엔 플러스",
-      "narration": "EZn이지엔 플러스는 대용량을 쟁여 두고 꾸준히 쓰는 분께 어울려요.",
-      "startMs": 19340,
-      "durationMs": 5800,
+      "narration": "EZn이지엔 플러스는 대용량을 쟁여 두고 꾸준히 쓰는 분께 어울려요. 대용량이라 자주 쓰는 집이나 가게에서 자주 사러 갈 필요가 줄어요.",
+      "startMs": 16276,
+      "durationMs": 7046,
       "subtitles": [
         {
           "text": "EZn이지엔 플러스는",
-          "startMs": 19340,
-          "durationMs": 1933
+          "startMs": 16276,
+          "durationMs": 1215
         },
         {
           "text": "대용량을 쟁여 두고 꾸준히",
-          "startMs": 21273,
-          "durationMs": 2127
+          "startMs": 17491,
+          "durationMs": 1336
         },
         {
           "text": "쓰는 분께 어울려요.",
-          "startMs": 23400,
-          "durationMs": 1740
+          "startMs": 18827,
+          "durationMs": 1093
+        },
+        {
+          "text": "대용량이라 자주 쓰는",
+          "startMs": 19920,
+          "durationMs": 1094
+        },
+        {
+          "text": "집이나 가게에서 자주 사러",
+          "startMs": 21014,
+          "durationMs": 1336
+        },
+        {
+          "text": "갈 필요가 줄어요.",
+          "startMs": 22350,
+          "durationMs": 972
         }
       ]
     },
     {
       "kind": "product",
-      "icon": "hand",
+      "icon": "boxes",
       "caption": "EZn이지엔 라이트",
-      "narration": "간단한 조리나 정리용으로 넉넉히 쓰고 싶은 분께는 EZn이지엔 라이트를 권해요.",
-      "startMs": 25440,
-      "durationMs": 7840,
+      "narration": "간단한 조리나 정리용으로 넉넉히 쓰고 싶은 분께는 EZn이지엔 라이트를 권해요. 라이트 구성이라 가벼운 작업에 부담 없이 쓰기 좋을 수 있어요.",
+      "startMs": 23622,
+      "durationMs": 7648,
       "subtitles": [
         {
           "text": "간단한 조리나 정리용으로",
-          "startMs": 25440,
-          "durationMs": 2464
+          "startMs": 23622,
+          "durationMs": 1379
         },
         {
           "text": "넉넉히 쓰고 싶은 분께는",
-          "startMs": 27904,
-          "durationMs": 2240
+          "startMs": 25001,
+          "durationMs": 1254
         },
         {
           "text": "EZn이지엔 라이트를",
-          "startMs": 30144,
-          "durationMs": 2240
+          "startMs": 26255,
+          "durationMs": 1254
         },
         {
           "text": "권해요.",
-          "startMs": 32384,
-          "durationMs": 896
+          "startMs": 27509,
+          "durationMs": 501
+        },
+        {
+          "text": "라이트 구성이라 가벼운",
+          "startMs": 28010,
+          "durationMs": 1254
+        },
+        {
+          "text": "작업에 부담 없이 쓰기",
+          "startMs": 29264,
+          "durationMs": 1128
+        },
+        {
+          "text": "좋을 수 있어요.",
+          "startMs": 30392,
+          "durationMs": 878
         }
       ]
     },
@@ -160,29 +205,44 @@
       "kind": "product",
       "icon": "package",
       "caption": "레디홈 케이스형",
-      "narration": "마지막으로 레디홈 케이스형은 여러 곳에 두고 빠르게 뽑아 쓰고 싶은 분께 추천해요.",
-      "startMs": 33580,
-      "durationMs": 5720,
+      "narration": "마지막으로 레디홈 케이스형은 여러 곳에 두고 빠르게 뽑아 쓰고 싶은 분께 추천해요. 케이스형이라 한 장씩 꺼내 쓰기 편하고 주방에 두기 좋아요.",
+      "startMs": 31570,
+      "durationMs": 7562,
       "subtitles": [
         {
           "text": "마지막으로 레디홈",
-          "startMs": 33580,
-          "durationMs": 1307
+          "startMs": 31570,
+          "durationMs": 1008
         },
         {
           "text": "케이스형은 여러 곳에 두고",
-          "startMs": 34887,
-          "durationMs": 1798
+          "startMs": 32578,
+          "durationMs": 1387
         },
         {
           "text": "빠르게 뽑아 쓰고 싶은",
-          "startMs": 36685,
-          "durationMs": 1471
+          "startMs": 33965,
+          "durationMs": 1134
         },
         {
           "text": "분께 추천해요.",
-          "startMs": 38156,
-          "durationMs": 1144
+          "startMs": 35099,
+          "durationMs": 882
+        },
+        {
+          "text": "케이스형이라 한 장씩 꺼내",
+          "startMs": 35981,
+          "durationMs": 1387
+        },
+        {
+          "text": "쓰기 편하고 주방에 두기",
+          "startMs": 37368,
+          "durationMs": 1260
+        },
+        {
+          "text": "좋아요.",
+          "startMs": 38628,
+          "durationMs": 504
         }
       ]
     },
@@ -191,28 +251,28 @@
       "icon": "list-checks",
       "caption": "두께와 질감·포장 방식 확인",
       "narration": "정리하면 두께와 질감이랑 포장 방식, 그리고 수량과 사용 빈도부터 보시면 돼요.",
-      "startMs": 39600,
-      "durationMs": 5840,
+      "startMs": 39432,
+      "durationMs": 3692,
       "subtitles": [
         {
           "text": "정리하면 두께와 질감이랑",
-          "startMs": 39600,
-          "durationMs": 1889
+          "startMs": 39432,
+          "durationMs": 1194
         },
         {
           "text": "포장 방식, 그리고 수량과",
-          "startMs": 41489,
-          "durationMs": 1890
+          "startMs": 40626,
+          "durationMs": 1195
         },
         {
           "text": "사용 빈도부터 보시면",
-          "startMs": 43379,
-          "durationMs": 1546
+          "startMs": 41821,
+          "durationMs": 977
         },
         {
           "text": "돼요.",
-          "startMs": 44925,
-          "durationMs": 515
+          "startMs": 42798,
+          "durationMs": 326
         }
       ]
     }

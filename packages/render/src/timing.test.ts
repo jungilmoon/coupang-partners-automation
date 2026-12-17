@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENTER_STYLES, SAFE_AREA, SCENE_LABELS, activeWordIndex, enterStyleFor, msToFrames, sceneWindows } from "./timing";
+import { ENTER_STYLES, SAFE_AREA, SCENE_LABELS, activeWordIndex, bubbleFor, enterStyleFor, mouthOpen, msToFrames, sceneWindows, summaryPoints } from "./timing";
 
 describe("timing helpers", () => {
   it("turns milliseconds into whole frames at 30fps", () => {
@@ -47,5 +47,28 @@ describe("motion helpers", () => {
     const styles = [0, 1, 2, 3, 4, 5].map(enterStyleFor);
     for (let i = 1; i < styles.length; i++) expect(styles[i]).not.toBe(styles[i - 1]);
     expect(new Set(styles).size).toBe(ENTER_STYLES.length);
+  });
+});
+
+describe("presenter helpers", () => {
+  it("gives the presenter short fixed interjections with no numbers, varied across product scenes", () => {
+    const products = [0, 1, 2, 3, 4].map((i) => bubbleFor("product", i));
+    expect(new Set(products).size).toBe(5);
+    for (const kind of ["intro", "product", "compare", "summary"] as const) {
+      for (let i = 0; i < 6; i++) expect(bubbleFor(kind, i)).not.toMatch(/\d|원/);
+    }
+    expect(bubbleFor("summary", 0)).toBe("기억하세요!");
+  });
+
+  it("turns the summary caption into checklist items", () => {
+    expect(summaryPoints("두께와 질감·포장 방식 확인")).toEqual(["두께와 질감", "포장 방식"]);
+    expect(summaryPoints("쓰임새부터 정하기")).toEqual(["쓰임새부터 정하기"]);
+  });
+
+  it("opens the mouth with loudness, closed in silence and capped when loud", () => {
+    expect(mouthOpen(0)).toBe(0);
+    expect(mouthOpen(0.005)).toBe(0);
+    expect(mouthOpen(0.2)).toBeGreaterThan(0.3);
+    expect(mouthOpen(5)).toBe(1);
   });
 });

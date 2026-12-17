@@ -11,6 +11,7 @@ import * as contentIndex from "./index";
 import type { ReferenceAnalysis } from "./references";
 import {
   NARRATION_CHARS_PER_SEC,
+  TTS_SPEAKING_RATE,
   VIDEO_CODE_ALPHABET,
   VIDEO_CODE_LENGTH,
   VIDEO_SCRIPT_MAX_SEC,
@@ -199,17 +200,18 @@ describe("VideoScriptSchema", () => {
 
 describe("estimateNarrationSec", () => {
   it(`counts narration characters without whitespace at ${NARRATION_CHARS_PER_SEC} per second`, () => {
-    // Measured with the Orus voice (2026-12-17): about 5.5 characters per second.
-    expect(NARRATION_CHARS_PER_SEC).toBe(5.5);
+    // Orus at 1.0x reads about 5.5 characters per second (2026-12-17); videos use 1.5x (2026-12-18).
+    expect(TTS_SPEAKING_RATE).toBe(1.5);
+    expect(NARRATION_CHARS_PER_SEC).toBe(8.25);
     const s = makeScript([101, 102, 103]);
-    const fiftyFive = { ...s, scenes: s.scenes.map((sc) => ({ ...sc, narration: "가 나".repeat(11) })) }; // 22 chars x 5
-    expect(estimateNarrationSec(fiftyFive)).toBe(20);
+    const chars = { ...s, scenes: s.scenes.map((sc) => ({ ...sc, narration: "가 나".repeat(33) })) }; // 66 chars x 5 = 330
+    expect(estimateNarrationSec(chars)).toBe(40);
   });
 
   it("rounds to one decimal place", () => {
     const s = makeScript([101, 102, 103]);
-    const two = { ...s, scenes: s.scenes.map((sc) => ({ ...sc, narration: "가나" })) }; // 10 chars → 1.818…
-    expect(estimateNarrationSec(two)).toBe(1.8);
+    const two = { ...s, scenes: s.scenes.map((sc) => ({ ...sc, narration: "가나" })) }; // 10 chars → 1.212…
+    expect(estimateNarrationSec(two)).toBe(1.2);
   });
 });
 
@@ -245,11 +247,11 @@ describe("validateVideoScript", () => {
 
   it(`accepts narration of exactly ${VIDEO_SCRIPT_MAX_SEC} seconds and rejects longer`, () => {
     expect(VIDEO_SCRIPT_MAX_SEC).toBe(50);
-    const fit = { ...valid, scenes: valid.scenes.map((s) => ({ ...s, narration: "가".repeat(55) })) }; // 275 chars = 50s
-    expect(estimateNarrationSec(fit)).toBe(50);
+    const fit = { ...valid, scenes: valid.scenes.map((s) => ({ ...s, narration: "가".repeat(82) })) }; // 410 chars = 49.7s
+    expect(estimateNarrationSec(fit)).toBeLessThanOrEqual(50);
     expect(() => validateVideoScript(fit, input)).not.toThrow();
 
-    const over = withNarration(fit, "가".repeat(56)); // 276 chars = 50.2s
+    const over = withNarration(fit, "가".repeat(85)); // 413 chars = 50.1s
     expect(estimateNarrationSec(over)).toBeGreaterThan(50);
     expect(validationIssues(over, input).length).toBeGreaterThan(0);
   });
