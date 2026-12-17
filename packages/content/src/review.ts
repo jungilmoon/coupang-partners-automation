@@ -1,9 +1,9 @@
 // Review workflow for the admin (step 5): load a draft with its checks, edit it, approve it into a
 // publish slot, and move posts between statuses. Checks always run on the server from DB values.
-import { schema, type PostStatus } from "@repo/db";
+import { schema, type PostStatus, type ProductSource } from "@repo/db";
 import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { allChecksPassed, runChecks, type CheckResult } from "./checks";
-import { loadExistingPostTexts, type ContentDb } from "./db";
+import { kstDate, loadExistingPostTexts, type ContentDb } from "./db";
 import type { GuideDraft } from "./draft-schema";
 import { DraftValidationError, validateDraft } from "./generate-draft";
 import { getSettings } from "@repo/db";
@@ -62,6 +62,35 @@ export interface ReviewView {
   draftError: string | null;
   checks: CheckResult[];
   canApprove: boolean;
+  /** Per-product price state for the review screen (manual products can be rechecked there). */
+  priceProducts: PriceProduct[];
+}
+
+export interface PriceProduct {
+  productId: number;
+  name: string;
+  price: number;
+  source: ProductSource;
+  /** KST date of the last price check, or null if never checked. */
+  lastCheckedDate: string | null;
+  isAvailable: boolean;
+}
+
+async function loadPriceProducts(db: ContentDb, postId: number): Promise<PriceProduct[]> {
+  const rows = await db
+    .select({
+      productId: schema.products.id,
+      name: schema.products.name,
+      price: schema.products.price,
+      source: schema.products.source,
+      lastCheckedAt: schema.products.lastCheckedAt,
+      isAvailable: schema.products.isAvailable,
+    })
+    .from(schema.postProducts)
+    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .where(eq(schema.postProducts.postId, postId))
+    .orderBy(asc(schema.postProducts.rank));
+  return rows.map(({ lastCheckedAt, ...r }) => ({ ...r, lastCheckedDate: lastCheckedAt ? kstDate(lastCheckedAt) : null }));
 }
 
 async function loadPost(db: ContentDb, postId: number) {
@@ -142,6 +171,7 @@ export async function loadDraftForReview(
     draftError,
     checks,
     canApprove: draft !== null && allChecksPassed(checks) && APPROVABLE.includes(post.status),
+    priceProducts: await loadPriceProducts(db, post.id),
   };
 }
 

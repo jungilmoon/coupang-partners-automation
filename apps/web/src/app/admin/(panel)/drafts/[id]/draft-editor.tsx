@@ -1,9 +1,10 @@
 "use client";
 
-import type { CheckResult, GuideDraft } from "@repo/content";
+import type { CheckResult, GuideDraft, PriceProduct } from "@repo/content";
 import { useActionState, useState, useTransition } from "react";
 import { ActionButton } from "../../action-button";
 import { approveDraftAction, regenerateDraftAction, saveDraftAction, type ActionResult } from "../../actions";
+import { RecheckPriceForm } from "../../products/manual-forms";
 
 type ProductInfo = { productId: number; name: string; priceLabel: string; isAvailable: boolean };
 
@@ -37,6 +38,34 @@ function Checklist({ checks }: { checks: CheckResult[] }) {
   );
 }
 
+function PricePanel({ products, editable, onSaved }: { products: PriceProduct[]; editable: boolean; onSaved: () => void }) {
+  return (
+    <section className="flex flex-col gap-2 rounded border border-neutral-300 p-2 text-sm dark:border-neutral-700">
+      <h3 className="font-medium">상품 가격 확인</h3>
+      <p className="text-xs text-neutral-500">
+        쿠팡 상품 페이지에서 지금 가격을 보고 넣으세요. 글의 가격 기준일은 가장 오래전에 확인한 상품의 날짜를 따릅니다.
+      </p>
+      <ul className="flex flex-col gap-3">
+        {products.map((p) => (
+          <li key={p.productId} className="flex flex-col gap-1">
+            <p className="text-xs">
+              {p.name}
+              <span className="ml-1 text-neutral-500">(마지막 확인 {p.lastCheckedDate ?? "없음"})</span>
+            </p>
+            {p.source === "manual" && editable ? (
+              <RecheckPriceForm productId={p.productId} price={p.price} onSaved={onSaved} />
+            ) : p.source === "manual" ? (
+              <p className="text-xs text-neutral-500">이 상태의 글에서는 상품 화면에서 확인하세요.</p>
+            ) : (
+              <p className="text-xs text-neutral-500">API 상품이라 매일 03:00 가격 점검이 갱신합니다.</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function DraftEditor(props: {
   postId: number;
   disclosure: string;
@@ -48,28 +77,36 @@ export function DraftEditor(props: {
   checks: CheckResult[];
   canApprove: boolean;
   editable: boolean;
+  priceProducts: PriceProduct[];
 }) {
   const { postId, disclosure, products, editable } = props;
   const [draft, setDraft] = useState<GuideDraft | null>(props.initialDraft);
   const [notes, setNotes] = useState(props.initialNotes);
   const [slug, setSlug] = useState(props.initialSlug);
   const [dirty, setDirty] = useState(false);
+  // Checks returned by save/approve override the server's until a price recheck refreshes the page.
+  const [checksOverride, setChecksOverride] = useState<CheckResult[] | undefined>(undefined);
   const [saveState, saveAction, saving] = useActionState<ActionResult, FormData>(
     async (prev, formData) => {
       const result = await saveDraftAction(postId, prev, formData);
       if (result.ok) setDirty(false);
+      if (result.checks) setChecksOverride(result.checks);
       return result;
     },
     {},
   );
   const [approveState, setApproveState] = useState<ActionResult>({});
   const [approving, startApprove] = useTransition();
+  const onPriceSaved = () => {
+    setChecksOverride(undefined);
+    setApproveState({});
+  };
 
-  const checks = approveState.checks ?? saveState.checks ?? props.checks;
+  const checks = checksOverride ?? props.checks;
   const checksPass = checks.length > 0 && checks.every((c) => c.passed);
   const autoSlug = slug.startsWith("draft-");
   const approveLocked =
-    !editable || dirty || autoSlug || !draft || !checksPass || (saveState.checks === undefined && !props.canApprove);
+    !editable || dirty || autoSlug || !draft || !checksPass || (checksOverride === undefined && !props.canApprove);
 
   if (!draft) {
     return (
@@ -265,11 +302,20 @@ export function DraftEditor(props: {
       <aside className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
         <h2 className="text-sm font-semibold">자동 점검</h2>
         <Checklist checks={checks} />
+        {props.priceProducts.length > 0 && (
+          <PricePanel products={props.priceProducts} editable={editable} onSaved={onPriceSaved} />
+        )}
         <button
           type="button"
           disabled={approveLocked || approving}
           className="btn-primary"
-          onClick={() => startApprove(async () => setApproveState(await approveDraftAction(postId)))}
+          onClick={() =>
+            startApprove(async () => {
+              const result = await approveDraftAction(postId);
+              setApproveState(result);
+              if (result.checks) setChecksOverride(result.checks);
+            })
+          }
         >
           {approving ? "승인 중…" : "승인하고 예약"}
         </button>

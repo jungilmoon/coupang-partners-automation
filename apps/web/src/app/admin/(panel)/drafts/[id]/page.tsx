@@ -46,6 +46,7 @@ export default async function DraftPage({ params }: PageProps<"/admin/drafts/[id
         products={products}
         checks={view.checks}
         canApprove={view.canApprove}
+        priceProducts={view.priceProducts}
         editable={editable}
       />
     </div>
