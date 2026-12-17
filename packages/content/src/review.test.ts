@@ -170,6 +170,28 @@ describe("review", () => {
       expect(await loadDraftForReview(db, 9999, { now: NOW })).toBeNull();
     });
 
+    it("lists each product's source and last check date (KST) so the reviewer can recheck manual prices", async () => {
+      const post = await postBySlug(db, DRAFT_SLUG);
+      const [first] = await db
+        .select({ productId: schema.postProducts.productId })
+        .from(schema.postProducts)
+        .where(eq(schema.postProducts.postId, post.id))
+        .orderBy(asc(schema.postProducts.rank));
+      // 2026-11-29T16:00Z is 2026-11-30 01:00 KST.
+      await db
+        .update(schema.products)
+        .set({ source: "manual", lastCheckedAt: new Date("2026-11-29T16:00:00Z") })
+        .where(eq(schema.products.id, first!.productId));
+
+      const view = (await loadDraftForReview(db, post.id, { now: NOW }))!;
+      expect(view.priceProducts.map((p) => p.productId)).toEqual(view.input.products.map((p) => p.productId));
+      expect(view.priceProducts[0]).toMatchObject({ productId: first!.productId, source: "manual", lastCheckedDate: "2026-11-30" });
+      expect(view.priceProducts.slice(1).every((p) => p.source === "api" && p.lastCheckedDate === "2026-11-25")).toBe(true);
+      expect(view.priceProducts[0]).toHaveProperty("price");
+      expect(view.priceProducts[0]).toHaveProperty("name");
+      expect(view.priceProducts[0]).toHaveProperty("isAvailable");
+    });
+
     it("loads the seed draft post with its DB facts, a valid draft, five checks and canApprove true", async () => {
       const post = await postBySlug(db, DRAFT_SLUG);
       const view = (await loadDraftForReview(db, post.id, { now: NOW }))!;

@@ -27,6 +27,7 @@ export {
   nextPublishSlot,
   reschedulePost,
   updateDraft,
+  type PriceProduct,
   type ReviewView,
 } from "./review";
 export {

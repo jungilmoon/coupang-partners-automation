@@ -74,8 +74,12 @@ export function ManualProductForm({ categories }: { categories: Option[] }) {
   );
 }
 
-export function RecheckPriceForm({ productId, price }: { productId: number; price: number }) {
-  const [state, action, pending] = useActionState<ActionResult, FormData>(recheckPriceAction.bind(null, productId), {});
+export function RecheckPriceForm({ productId, price, onSaved }: { productId: number; price: number; onSaved?: () => void }) {
+  const [state, action, pending] = useActionState<ActionResult, FormData>(async (prev, formData) => {
+    const result = await recheckPriceAction(productId, prev, formData);
+    if (result.ok) onSaved?.();
+    return result;
+  }, {});
   return (
     <form action={action} className="flex flex-wrap items-center gap-1">
       <input name="price" defaultValue={price} inputMode="numeric" aria-label="확인한 가격" className="input w-24" />
