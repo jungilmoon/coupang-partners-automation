@@ -73,6 +73,21 @@ describe("runGenerateVideoScript", () => {
     fryerId = (await postBySlug(db, "air-fryer-guide")).id; // the seed's published post (5 products)
   });
 
+  it("refreshes the public site cache after saving a script, so /links lists the new video", async () => {
+    const revalidate = vi.fn(async () => {});
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, revalidate }, { postId: fryerId });
+    expect(revalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes the public site cache when an existing video is marked failed (it leaves /v and /links)", async () => {
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW }, { postId: fryerId });
+    const revalidate = vi.fn(async () => {});
+    await expect(
+      runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => LATER, revalidate }, { postId: fryerId }),
+    ).rejects.toThrow(VideoScriptError);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+  });
+
   it("creates a video with a code and status script for a published post", async () => {
     const llm = fakeVideoLlm();
     const detail = await runGenerateVideoScript({ db, llm, now: () => NOW }, { postId: fryerId });

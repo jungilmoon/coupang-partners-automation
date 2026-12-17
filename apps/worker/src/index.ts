@@ -104,7 +104,7 @@ async function processReference(job: Job) {
 async function processVideo(job: Job) {
   const name = job.name as VideoJobName;
   const payload = parseVideoJobPayload(name, job.data);
-  return runVideoJob({ name, payload, attempt: job.attemptsMade + 1 }, { db, llm, now: () => new Date() });
+  return runVideoJob({ name, payload, attempt: job.attemptsMade + 1 }, { db, llm, now: () => new Date(), revalidate });
 }
 
 /** YouTube API policy: clear API metadata older than 30 days (startup, then every 6 hours). */
