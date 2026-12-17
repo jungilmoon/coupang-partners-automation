@@ -1,4 +1,5 @@
 // @repo/video: reference analysis clients (step 10) and short-form scripts (step 11-1).
-// TTS and Remotion rendering come in steps 11-2 and 11-3.
+// Narration (Google TTS free tier → R2) in 11-2; Remotion rendering on GitHub Actions in 11-3.
 export * from "./references";
 export * from "./script";
+export * from "./voice";

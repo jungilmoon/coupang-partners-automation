@@ -2,11 +2,11 @@
 // LLM call lives in @repo/video and runs in the worker. A script names products only by productId
 // and never carries prices — a video is permanent while prices change, so amounts are rejected.
 import { schema, type VideoStatus } from "@repo/db";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, ne } from "drizzle-orm";
 import { z } from "zod";
 import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
 import type { ContentDb } from "./db";
-import { ReferenceAnalysisSchema } from "./references";
+import { ReferenceAnalysisSchema, kstDayStart } from "./references";
 
 /** No 0/O, 1/I/L: the code is read aloud and typed from a phone. */
 export const VIDEO_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -58,8 +58,8 @@ export type VideoScene = z.infer<typeof VideoSceneSchema>;
 
 /** Narration budget before TTS; the template adds the disclosure and code scenes around it. */
 export const VIDEO_SCRIPT_MAX_SEC = 50;
-/** Typical Korean TTS speed, counting non-space characters. */
-export const NARRATION_CHARS_PER_SEC = 7;
+/** Measured with Google TTS ko-KR-Chirp3-HD-Orus (2026-12-17): about 5.5 non-space characters per second. */
+export const NARRATION_CHARS_PER_SEC = 5.5;
 
 export function estimateNarrationSec(script: VideoScript): number {
   const chars = script.scenes.reduce((n, s) => n + [...s.narration.replace(/\s+/g, "")].length, 0);
@@ -212,7 +212,8 @@ export async function saveVideoScript(
     }
     await db
       .update(v)
-      .set({ scriptJson: script, llmModel: model, error: null, status: "script", updatedAt: now })
+      // A new script makes the old narration wrong: drop it (the R2 object is overwritten later).
+      .set({ scriptJson: script, llmModel: model, error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null })
       .where(eq(v.id, existing.id));
     return { videoId: existing.id, code: existing.code, created: false };
   }
@@ -317,6 +318,8 @@ export async function getAdminVideo(db: ContentDb, id: number) {
     postTitle: row.postTitle,
     postSlug: row.postSlug,
     script: parsed.success ? parsed.data : null,
+    voice: VideoVoiceSchema.safeParse(row.video.voiceJson).data ?? null,
+    voiceKey: row.video.voiceUrl,
     products,
     createdAt: row.video.createdAt,
     updatedAt: row.video.updatedAt,
@@ -336,4 +339,76 @@ export async function listVideoCandidatePosts(db: ContentDb) {
     : [];
   const status = new Map(vids.map((x) => [x.postId, x.status]));
   return posts.map((p) => ({ ...p, videoStatus: status.get(p.id) ?? null }));
+}
+
+// --- Step 11-2: narration (Google Cloud TTS free tier), stored in R2 ---
+
+/** Narration must leave room for the template's closing code scene within 60 seconds. */
+export const VIDEO_VOICE_MAX_MS = 55_000;
+/** One call per scene (at most 120 characters): 2,000 calls ≤ 240k characters, a quarter of the 1M free tier. */
+export const TTS_DAILY_CALL_LIMIT = 150;
+export const TTS_MONTHLY_CALL_LIMIT = 2_000;
+export const TTS_PROVIDER = "google-tts";
+export const DEFAULT_TTS_VOICE = "ko-KR-Chirp3-HD-Orus";
+
+export const VideoVoiceSchema = z.strictObject({
+  voice: z.string().min(1),
+  sampleRate: z.number().int().positive(),
+  totalMs: z.number().int().positive(),
+  scenes: z
+    .array(z.strictObject({ index: z.number().int().min(0), startMs: z.number().int().min(0), durationMs: z.number().int().positive() }))
+    .min(1),
+});
+export type VideoVoice = z.infer<typeof VideoVoiceSchema>;
+
+export const videoVoiceKey = (video: { id: number; code: string }) => `videos/${video.code}/voice.wav`;
+
+const KST_OFFSET_MS = 9 * 3_600_000;
+/** Start of the current KST calendar month, as a UTC instant. */
+export function kstMonthStart(now: Date): Date {
+  const k = new Date(now.getTime() + KST_OFFSET_MS);
+  return new Date(Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), 1) - KST_OFFSET_MS);
+}
+
+export async function ttsUsage(db: ContentDb, now: Date): Promise<{ today: number; month: number }> {
+  const u = schema.apiUsage;
+  const since = async (from: Date) => {
+    const [row] = await db.select({ n: count() }).from(u).where(and(eq(u.provider, TTS_PROVIDER), gte(u.calledAt, from)));
+    return Number(row?.n ?? 0);
+  };
+  return { today: await since(kstDayStart(now)), month: await since(kstMonthStart(now)) };
+}
+
+export async function getVideoForVoice(db: ContentDb, videoId: number) {
+  if (!Number.isInteger(videoId)) return null;
+  const [row] = await db.select().from(v).where(eq(v.id, videoId));
+  if (!row) return null;
+  const parsed = VideoScriptSchema.safeParse(row.scriptJson);
+  return { id: row.id, code: row.code, postId: row.postId, status: row.status, script: parsed.success ? parsed.data : null };
+}
+
+/** Stores the narration's R2 key and per-scene timing on a script-stage video. */
+export async function saveVideoVoice(
+  db: ContentDb,
+  { videoId, key, voice, now }: { videoId: number; key: string; voice: VideoVoice; now: Date },
+): Promise<void> {
+  const parsed = VideoVoiceSchema.parse(voice);
+  const video = await getVideoForVoice(db, videoId);
+  if (!video) throw new VideoStateError("영상을 찾을 수 없습니다.");
+  if (video.status !== "script") throw new VideoStateError("대본 단계의 영상만 음성을 새로 만들 수 있습니다.");
+  if (!video.script || video.script.scenes.length !== parsed.scenes.length) {
+    throw new VideoStateError("음성 장면 수가 대본과 맞지 않습니다. 대본이 바뀌었으면 음성을 다시 만드세요.");
+  }
+  if (parsed.totalMs > VIDEO_VOICE_MAX_MS) {
+    throw new VideoStateError(`내레이션이 ${Math.round(parsed.totalMs / 100) / 10}초로 너무 깁니다(최대 ${VIDEO_VOICE_MAX_MS / 1000}초).`);
+  }
+  await db
+    .update(v)
+    .set({ voiceUrl: key, voiceJson: parsed, durationSec: Math.ceil(parsed.totalMs / 1000), error: null, updatedAt: now })
+    .where(eq(v.id, videoId));
+}
+
+/** Records why a step failed without changing the stage (the script is still good). */
+export async function setVideoError(db: ContentDb, videoId: number, error: string): Promise<void> {
+  await db.update(v).set({ error }).where(eq(v.id, videoId));
 }

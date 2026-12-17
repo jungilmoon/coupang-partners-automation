@@ -85,13 +85,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `apps/web`은 `@repo/video`를 import할 수 없습니다(eslint). 화면은 `@repo/content`의 DB 함수만 씁니다.
 
 ## 숏폼 영상 (11단계, `@repo/content/src/videos.ts`, `@repo/video/src/script`, `/admin/videos`)
-- 11-1(대본·랜딩)까지 했습니다. 11-2는 TTS와 R2, 11-3은 Remotion 렌더링입니다. **렌더링은 GitHub Actions에서 하고, 운영 서버에서는 하지 않습니다.**
+- 11-2(음성·R2)까지 했습니다. 11-3은 Remotion 렌더링입니다. **렌더링은 GitHub Actions에서 하고, 운영 서버에서는 하지 않습니다.**
 - `videos`는 글 하나에 영상 하나입니다. 코드는 3자리(`VIDEO_CODE_ALPHABET`, 0·O·1·I·L 없음)이고, `/v/[code]`는 대소문자를 가리지 않습니다.
 - 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
 - **영상 제작은 무료로 합니다(운영자 결정).**
   - 대본은 기본으로 가이드 글을 조립합니다(`assembleVideoScript`, LLM 호출 없음). Claude 대본은 `VIDEO_SCRIPT_MODE=llm`일 때만 씁니다.
   - 음성은 Google Cloud TTS 무료 한도(11-2)를 쓰고, 렌더링은 GitHub Actions, 저장은 R2 무료 한도 안에서 합니다.
   - 유료 API를 새로 붙이기 전에 먼저 묻습니다.
+- 음성(11-2, `@repo/video/src/voice`)
+  - Google TTS 무료 한도(`ko-KR-Chirp3-HD-Orus`)로 장면마다 한 번씩 만들어 WAV 하나로 합칩니다. 장면별 시간은 `videos.voice_json`에 둡니다.
+  - 파일은 비공개 R2 버킷 `videos/{코드}/voice.wav`에 둡니다. 서명은 `@repo/content`의 `r2-sign.ts`가 하고, 어드민은 서명 주소로 재생합니다.
+  - 호출은 보내기 전에 `api_usage`(`google-tts`)에 기록하고, 상한은 하루 150회, 월 2,000회입니다.
+  - 대본 길이 추정은 초당 5.5자(Orus 실측)입니다. 목소리를 바꾸면 다시 잽니다.
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.
 - 대가성 문구(첫 3초)와 마지막 "프로필 링크 → 코드" 장면은 대본이 아니라 영상 템플릿이 넣습니다.
 - 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때만 실행하고 재시도하지 않습니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.

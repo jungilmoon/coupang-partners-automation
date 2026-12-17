@@ -1,0 +1,65 @@
+// Step 11-2: one TTS call per scene, joined with short pauses into one WAV, with exact timings
+// (from the PCM length) for captions. Calls are counted in api_usage BEFORE they are sent and are
+// capped per KST day and month to stay inside Google's free tier.
+import {
+  TTS_DAILY_CALL_LIMIT,
+  TTS_MONTHLY_CALL_LIMIT,
+  TTS_PROVIDER,
+  ttsUsage,
+  type ContentDb,
+  type VideoScript,
+  type VideoVoice,
+} from "@repo/content";
+import { apiUsage } from "@repo/db";
+import { DailyLimitError } from "../references/usage";
+import type { Tts } from "./google-tts";
+import { buildWav, pcmDurationMs, silence } from "./wav";
+
+export const SCENE_PAUSE_MS = 300;
+
+export class MonthlyLimitError extends Error {
+  constructor(
+    readonly provider: string,
+    readonly limit: number,
+  ) {
+    super(`${provider} monthly limit reached (${limit} per KST month)`);
+    this.name = "MonthlyLimitError";
+  }
+}
+
+export async function synthesizeVoice({
+  db,
+  tts,
+  script,
+  now,
+}: {
+  db: ContentDb;
+  tts: Tts;
+  script: VideoScript;
+  now: Date;
+}): Promise<{ wav: Buffer; voice: VideoVoice }> {
+  const needed = script.scenes.length;
+  const used = await ttsUsage(db, now);
+  if (used.today + needed > TTS_DAILY_CALL_LIMIT) throw new DailyLimitError(TTS_PROVIDER, TTS_DAILY_CALL_LIMIT);
+  if (used.month + needed > TTS_MONTHLY_CALL_LIMIT) throw new MonthlyLimitError(TTS_PROVIDER, TTS_MONTHLY_CALL_LIMIT);
+
+  const parts: Buffer[] = [];
+  const scenes: VideoVoice["scenes"] = [];
+  let cursor = 0;
+  for (const [index, scene] of script.scenes.entries()) {
+    if (index > 0) {
+      parts.push(silence(SCENE_PAUSE_MS, tts.sampleRate));
+      cursor += SCENE_PAUSE_MS;
+    }
+    await db.insert(apiUsage).values({ provider: TTS_PROVIDER, endpoint: "synthesize", status: "sent", calledAt: now });
+    const pcm = await tts.synthesize(scene.narration);
+    const durationMs = pcmDurationMs(pcm, tts.sampleRate);
+    parts.push(pcm);
+    scenes.push({ index, startMs: cursor, durationMs });
+    cursor += durationMs;
+  }
+  return {
+    wav: buildWav(Buffer.concat(parts), tts.sampleRate),
+    voice: { voice: tts.voice, sampleRate: tts.sampleRate, totalMs: cursor, scenes },
+  };
+}

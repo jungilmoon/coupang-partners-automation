@@ -1,10 +1,23 @@
-import { ASSEMBLED_SCRIPT_MODEL, DISCLOSURE_TEXT, estimateNarrationSec, getAdminVideo, VIDEO_SCRIPT_MAX_SEC } from "@repo/content";
+import {
+  ASSEMBLED_SCRIPT_MODEL,
+  DISCLOSURE_TEXT,
+  TTS_DAILY_CALL_LIMIT,
+  TTS_MONTHLY_CALL_LIMIT,
+  VIDEO_SCRIPT_MAX_SEC,
+  estimateNarrationSec,
+  getAdminVideo,
+  presignR2Url,
+  r2CredentialsFromEnv,
+  ttsUsage,
+} from "@repo/content";
 import { VIDEO_STATUS_LABELS } from "@repo/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { ActionButton } from "../../action-button";
+import { generateVideoVoiceAction } from "../../actions";
 
 export const metadata = { title: "영상 대본" };
 
@@ -13,8 +26,14 @@ const SCENE_KIND_LABELS = { intro: "도입", product: "상품", compare: "비교
 export default async function VideoPage({ params }: PageProps<"/admin/videos/[id]">) {
   await requireAdmin("operator");
   await connection();
-  const video = await getAdminVideo(getDb(), Number.parseInt((await params).id, 10));
+  const db = getDb();
+  const video = await getAdminVideo(db, Number.parseInt((await params).id, 10));
   if (!video) notFound();
+  const usage = await ttsUsage(db, new Date());
+  // The bucket is private: the admin plays narration through a 10-minute signed URL.
+  const r2 = r2CredentialsFromEnv(process.env);
+  const voiceUrl = video.voiceKey && r2 ? presignR2Url(r2, { key: video.voiceKey, expiresSec: 600 }) : null;
+  const sec = (ms: number) => (ms / 1000).toFixed(1);
   const names = new Map(video.products.map((p) => [p.productId, p.name]));
   const script = video.script;
 
@@ -38,6 +57,31 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
       </p>
       {video.error && <p className="rounded bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">{video.error}</p>}
 
+      <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
+        <h2 className="font-semibold">음성(Google TTS 무료 한도)</h2>
+        <p className="text-xs text-neutral-500">
+          장면마다 한 번씩 읽어 하나의 음성 파일(R2)로 합칩니다. 오늘 {usage.today}/{TTS_DAILY_CALL_LIMIT}회 · 이번 달 {usage.month}/
+          {TTS_MONTHLY_CALL_LIMIT}회 사용(무료 한도 보호용 상한).
+        </p>
+        {video.voice ? (
+          <>
+            <p>
+              {video.voice.voice} · 약 {sec(video.voice.totalMs)}초
+            </p>
+            {voiceUrl ? (
+              <audio controls preload="none" src={voiceUrl} className="w-full" />
+            ) : (
+              <p className="text-xs text-neutral-500">R2 설정이 없어 재생할 수 없습니다(개발 환경의 가짜 음성).</p>
+            )}
+          </>
+        ) : (
+          <p className="text-neutral-500">아직 음성이 없습니다.</p>
+        )}
+        {video.status === "script" && script && (
+          <ActionButton action={generateVideoVoiceAction.bind(null, video.id)} label={video.voice ? "음성 다시 만들기" : "음성 만들기"} />
+        )}
+      </section>
+
       {script ? (
         <>
           <p className="text-sm text-neutral-500">
@@ -55,6 +99,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
             {script.scenes.map((s, i) => (
               <li key={i} className="flex flex-col gap-1 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
                 <p className="text-xs text-neutral-500">
+                  {video.voice?.scenes[i] && `${sec(video.voice.scenes[i].startMs)}초부터 ${sec(video.voice.scenes[i].durationMs)}초 · `}
                   장면 {i + 1} · {SCENE_KIND_LABELS[s.kind]}
                   {s.productId !== undefined && ` · ${names.get(s.productId) ?? "알 수 없는 상품"}`}
                 </p>

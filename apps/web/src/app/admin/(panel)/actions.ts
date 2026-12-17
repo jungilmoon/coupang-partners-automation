@@ -8,6 +8,10 @@ import {
   ReferenceInputError,
   addManualProduct,
   listVideoCandidatePosts,
+  getVideoForVoice,
+  ttsUsage,
+  TTS_DAILY_CALL_LIMIT,
+  TTS_MONTHLY_CALL_LIMIT,
   addManualReference,
   getReference,
   resetReferenceForRetry,
@@ -390,4 +394,24 @@ export async function generateVideoScriptAction(_prev: ActionResult, formData: F
     return { error: QUEUE_ERROR };
   }
   return { ok: true, message: `"${post.title}" 영상 대본 생성을 요청했습니다. 1분쯤 뒤 새로고침하세요.` };
+}
+
+/** Step 11-2: narration with Google TTS (free tier). The worker calls Google and uploads to R2. */
+export async function generateVideoVoiceAction(videoId: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const db = getDb();
+  const video = await getVideoForVoice(db, videoId);
+  if (!video) return { error: "영상을 찾을 수 없습니다." };
+  if (video.status !== "script") return { error: "대본 단계의 영상만 음성을 새로 만들 수 있습니다." };
+  if (!video.script) return { error: "대본부터 만드세요." };
+  const used = await ttsUsage(db, new Date());
+  const need = video.script.scenes.length;
+  if (used.today + need > TTS_DAILY_CALL_LIMIT) return { error: "오늘 음성 생성 한도를 다 썼습니다. 내일(KST) 다시 만드세요." };
+  if (used.month + need > TTS_MONTHLY_CALL_LIMIT) return { error: "이번 달 음성 생성 한도를 다 썼습니다." };
+  try {
+    await enqueueVideo("generate-video-voice", { videoId });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  return { ok: true, message: "음성 생성을 요청했습니다. 30초쯤 뒤 새로고침하세요." };
 }

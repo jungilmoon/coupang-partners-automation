@@ -451,6 +451,8 @@ describe("constraints", () => {
       "error",
       "created_at",
       "updated_at",
+      // Step 11-2: per-scene narration timing; the audio itself lives in R2 (voice_url is its key).
+      "voice_json",
     ]);
     expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
   });

@@ -199,16 +199,17 @@ describe("VideoScriptSchema", () => {
 
 describe("estimateNarrationSec", () => {
   it(`counts narration characters without whitespace at ${NARRATION_CHARS_PER_SEC} per second`, () => {
-    expect(NARRATION_CHARS_PER_SEC).toBe(7);
+    // Measured with the Orus voice (2026-12-17): about 5.5 characters per second.
+    expect(NARRATION_CHARS_PER_SEC).toBe(5.5);
     const s = makeScript([101, 102, 103]);
-    const seventy = { ...s, scenes: s.scenes.map((sc) => ({ ...sc, narration: "가 나".repeat(7) })) }; // 14 chars x 5
-    expect(estimateNarrationSec(seventy)).toBe(10);
+    const fiftyFive = { ...s, scenes: s.scenes.map((sc) => ({ ...sc, narration: "가 나".repeat(11) })) }; // 22 chars x 5
+    expect(estimateNarrationSec(fiftyFive)).toBe(20);
   });
 
   it("rounds to one decimal place", () => {
     const s = makeScript([101, 102, 103]);
-    const two = { ...s, scenes: s.scenes.map((sc) => ({ ...sc, narration: "가나" })) }; // 10 chars → 1.428…
-    expect(estimateNarrationSec(two)).toBe(1.4);
+    const two = { ...s, scenes: s.scenes.map((sc) => ({ ...sc, narration: "가나" })) }; // 10 chars → 1.818…
+    expect(estimateNarrationSec(two)).toBe(1.8);
   });
 });
 
@@ -244,11 +245,11 @@ describe("validateVideoScript", () => {
 
   it(`accepts narration of exactly ${VIDEO_SCRIPT_MAX_SEC} seconds and rejects longer`, () => {
     expect(VIDEO_SCRIPT_MAX_SEC).toBe(50);
-    const fit = { ...valid, scenes: valid.scenes.map((s) => ({ ...s, narration: "가".repeat(70) })) }; // 350 chars = 50s
+    const fit = { ...valid, scenes: valid.scenes.map((s) => ({ ...s, narration: "가".repeat(55) })) }; // 275 chars = 50s
     expect(estimateNarrationSec(fit)).toBe(50);
     expect(() => validateVideoScript(fit, input)).not.toThrow();
 
-    const over = withNarration(fit, "가".repeat(71)); // 351 chars = 50.1s
+    const over = withNarration(fit, "가".repeat(56)); // 276 chars = 50.2s
     expect(estimateNarrationSec(over)).toBeGreaterThan(50);
     expect(validationIssues(over, input).length).toBeGreaterThan(0);
   });
@@ -620,6 +621,8 @@ describe("videos DB helpers", () => {
         postTitle: "에어프라이어 고르는 법과 추천 5선",
         postSlug: "air-fryer-guide",
         script,
+        voice: null,
+        voiceKey: null,
         products: [
           { productId: fryerProducts[0], name: "에어프라이어 5L" },
           { productId: fryerProducts[1], name: "전기포트 1.7L" },
