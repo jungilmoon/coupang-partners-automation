@@ -4,15 +4,19 @@ import { schema } from "@repo/db";
 import {
   isJobName,
   isReferenceJobName,
+  isVideoJobName,
   type JobName,
   type JobPayload,
   type ReferenceJobName,
   type ReferenceJobPayload,
+  type VideoJobName,
+  type VideoJobPayload,
 } from "@repo/jobs";
 import { eq } from "drizzle-orm";
 import { HANDLERS, type JobDeps, type JobDetail, type JobHandler } from "./jobs";
 import { describeReferenceError } from "@repo/video";
 import { runReferenceAnalyze, runReferenceSearch, type ReferenceDeps } from "./jobs/references";
+import { runGenerateVideoScript, type VideoDeps } from "./jobs/video-script";
 import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
 
@@ -89,6 +93,29 @@ export async function runReferenceJob(
     return detail;
   } catch (e) {
     await finish({ status: "failed", error: sanitizeError(describeReferenceError(e)) });
+    throw e;
+  }
+}
+
+/** Step 11: admin-triggered video jobs, recorded in `jobs` like the others. Never retried. */
+export async function runVideoJob(
+  { name, payload, attempt }: { name: VideoJobName; payload: VideoJobPayload; attempt: number },
+  deps: VideoDeps,
+): Promise<JobDetail> {
+  if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
+  const { db } = deps;
+  const [row] = await db
+    .insert(schema.jobs)
+    .values({ name, status: "running", trigger: payload.trigger, attempt, startedAt: deps.now() })
+    .returning({ id: schema.jobs.id });
+  const finish = (values: Partial<typeof schema.jobs.$inferInsert>) =>
+    db.update(schema.jobs).set({ finishedAt: new Date(), ...values }).where(eq(schema.jobs.id, row!.id));
+  try {
+    const detail = await runGenerateVideoScript(deps, { postId: payload.postId });
+    await finish({ status: "succeeded", detail });
+    return detail;
+  } catch (e) {
+    await finish({ status: "failed", error: sanitizeError(e) });
     throw e;
   }
 }

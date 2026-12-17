@@ -27,6 +27,7 @@ import {
   REFERENCE_STATUSES,
   TOPIC_SOURCES,
   TOPIC_STATUSES,
+  VIDEO_STATUSES,
 } from "./labels";
 
 const id = () => integer("id").primaryKey().generatedAlwaysAsIdentity();
@@ -41,6 +42,7 @@ export const jobStatus = pgEnum("job_status", JOB_STATUSES);
 export const productSource = pgEnum("product_source", PRODUCT_SOURCES);
 export const referenceSource = pgEnum("reference_source", REFERENCE_SOURCES);
 export const referenceStatus = pgEnum("reference_status", REFERENCE_STATUSES);
+export const videoStatus = pgEnum("video_status", VIDEO_STATUSES);
 
 export const categories = pgTable(
   "categories",
@@ -344,4 +346,30 @@ export const videoReferences = pgTable(
     analyzedAt: timestamp("analyzed_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("video_references_video_uq").on(t.youtubeVideoId), index("video_references_created_idx").on(t.createdAt)],
+);
+
+// Step 11: one short-form video per published post. script_json holds our own script (products by
+// productId only, no prices). voice/video files live in object storage (R2), never in the DB, and
+// no third-party media is stored anywhere.
+export const videos = pgTable(
+  "videos",
+  {
+    id: id(),
+    postId: integer("post_id")
+      .notNull()
+      .unique()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    // Short code said at the end of the video ("프로필 링크 → K7P") and used by /v/[code].
+    code: text("code").notNull().unique(),
+    scriptJson: jsonb("script_json"),
+    voiceUrl: text("voice_url"),
+    videoUrl: text("video_url"),
+    durationSec: integer("duration_sec"),
+    status: videoStatus("status").notNull().default("script"),
+    llmModel: text("llm_model"),
+    error: text("error"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("videos_created_idx").on(t.createdAt)],
 );

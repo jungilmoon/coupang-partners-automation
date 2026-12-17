@@ -5,6 +5,27 @@ import { createAnthropicLlm, type LlmClient } from "@repo/content";
  * Mock writer: builds a valid GuideDraft from the DB facts in the user message. Its prose has no
  * numbers, prices or forbidden words, so drafts pass the automatic checks without an API call.
  */
+/** A short script with no digits: intro, one scene per product (up to 5), compare fillers, summary (5–7 scenes). */
+function mockVideoScript(products: { productId: number; isRocket?: boolean }[]) {
+  const fillers = [
+    { kind: "compare", narration: "구성과 관리 방법을 나란히 놓고 비교해 보세요.", caption: "구성과 관리 비교" },
+    { kind: "compare", narration: "배송과 교환 조건도 미리 살펴두면 좋아요.", caption: "배송과 교환 확인" },
+    { kind: "compare", narration: "자주 쓰는 장소를 떠올리면 고르기 쉬워요.", caption: "쓰는 장소 떠올리기" },
+  ];
+  const scenes: { kind: string; productId?: number; narration: string; caption: string }[] = [
+    { kind: "intro", narration: "살 때 헷갈리는 부분을 짧게 정리해 볼게요.", caption: "고르기 전에 확인할 것" },
+    ...products.slice(0, 5).map((p) => ({
+      kind: "product",
+      productId: p.productId,
+      narration: p.isRocket ? "로켓배송이라 받는 시점을 맞추기 쉬운 상품이에요." : "기본 구성에 충실한 상품이에요.",
+      caption: p.isRocket ? "로켓배송" : "기본에 충실",
+    })),
+  ];
+  while (scenes.length < 4) scenes.push(fillers[scenes.length - 1 - Math.min(products.length, 5)] ?? fillers[0]!);
+  scenes.push({ kind: "summary", narration: "쓰임새를 먼저 정하고 상세 페이지에서 사양을 확인하세요.", caption: "쓰임새부터 정하기" });
+  return { hook: "고르기 전에 이것부터 확인하세요", scenes };
+}
+
 export function createMockLlm(): LlmClient {
   return {
     model: "mock-llm",
@@ -12,9 +33,11 @@ export function createMockLlm(): LlmClient {
       const json = /```json\s*([\s\S]*?)\s*```/.exec(user)?.[1];
       if (!json) throw new Error("mock LLM: no facts JSON in the user message");
       const facts = JSON.parse(json) as {
+        kind?: string;
         topic: { title: string; keyword: string };
         products: { productId: number; triedByMe?: boolean; isRocket?: boolean }[];
       };
+      if (facts.kind === "video-script") return mockVideoScript(facts.products);
       const keyword = facts.topic.keyword.trim() || facts.topic.title.replace(/[0-9]/g, "").trim() || "생활용품";
       return {
         title: `${keyword} 살 때 먼저 따져 볼 것`,

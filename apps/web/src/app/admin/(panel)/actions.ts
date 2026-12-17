@@ -7,6 +7,7 @@ import {
   ManualInputError,
   ReferenceInputError,
   addManualProduct,
+  listVideoCandidatePosts,
   addManualReference,
   getReference,
   resetReferenceForRetry,
@@ -32,7 +33,7 @@ import { JOB_NAMES, type JobName } from "@repo/jobs";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { PUBLIC_TAG } from "@/lib/cache-tags";
-import { enqueue, enqueueReference } from "@/lib/queue";
+import { enqueue, enqueueReference, enqueueVideo } from "@/lib/queue";
 
 export type ActionResult = { ok?: boolean; error?: string; checks?: CheckResult[]; message?: string };
 
@@ -370,4 +371,23 @@ export async function retryReferenceAction(referenceId: number): Promise<ActionR
   }
   refresh();
   return { ok: true, message: "다시 분석을 요청했습니다." };
+}
+
+// --- Videos (step 11-1): the worker writes the script with the LLM; this only queues the job. ---
+
+export async function generateVideoScriptAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const postId = toInt(formData.get("postId"));
+  if (!Number.isInteger(postId)) return { error: "발행 글을 고르세요." };
+  const post = (await listVideoCandidatePosts(getDb())).find((p) => p.id === postId);
+  if (!post) return { error: "발행된 글만 영상 대본을 만들 수 있습니다." };
+  if (post.videoStatus !== null && post.videoStatus !== "script" && post.videoStatus !== "failed") {
+    return { error: "이미 렌더링 단계로 넘어간 영상은 대본을 다시 만들 수 없습니다." };
+  }
+  try {
+    await enqueueVideo("generate-video-script", { postId });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  return { ok: true, message: `"${post.title}" 영상 대본 생성을 요청했습니다. 1분쯤 뒤 새로고침하세요.` };
 }

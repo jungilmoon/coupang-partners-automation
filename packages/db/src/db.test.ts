@@ -6,7 +6,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as schema from "./schema";
-import { POST_STATUSES, POST_STATUS_LABELS } from "./labels";
+import { POST_STATUSES, POST_STATUS_LABELS, VIDEO_STATUSES, VIDEO_STATUS_LABELS } from "./labels";
 import { seed, SEED_COUNTS } from "./seed";
 
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
@@ -39,6 +39,7 @@ const EXPECTED_TABLES = [
   "settings",
   "topics",
   "video_references",
+  "videos",
 ];
 
 async function tableCount(db: TestDb, table: PgTable) {
@@ -52,7 +53,7 @@ describe("migrations", () => {
     db = await createTestDb();
   });
 
-  it("create the 16 tables of the plan's data model (incl. deals, report_orders) plus api_cache, settings and video_references", async () => {
+  it("create the 16 tables of the plan's data model (incl. deals, report_orders) plus api_cache, settings, video_references and videos", async () => {
     const rows = await db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );
@@ -82,6 +83,20 @@ describe("migrations", () => {
     }
     expect(POST_STATUS_LABELS.in_review).toBe("검수 대기");
     expect(POST_STATUS_LABELS.unpublished).toBe("비공개");
+  });
+
+  // Step 11-1
+  it("define the video status enum in pipeline order, with Korean labels", async () => {
+    const rows = await db.execute<{ v: string }>(sql`select unnest(enum_range(null::video_status))::text as v`);
+    expect(rows.rows.map((r) => r.v)).toEqual(["script", "rendering", "in_review", "distributed", "failed"]);
+    expect(rows.rows.map((r) => r.v)).toEqual([...VIDEO_STATUSES]);
+    expect(VIDEO_STATUS_LABELS).toEqual({
+      script: "대본",
+      rendering: "렌더링 중",
+      in_review: "검수 대기",
+      distributed: "배포됨",
+      failed: "실패",
+    });
   });
 });
 
@@ -416,6 +431,47 @@ describe("constraints", () => {
       "analyzed_at",
     ]);
     expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
+  });
+
+  // Step 11-1: videos keep our own script and object-storage URLs only; no third-party media column.
+  it("stores videos with exactly the planned columns and no file column", async () => {
+    const rows = await db.execute<{ column_name: string; data_type: string }>(
+      sql`select column_name, data_type from information_schema.columns where table_name = 'videos' order by ordinal_position`,
+    );
+    expect(rows.rows.map((r) => r.column_name)).toEqual([
+      "id",
+      "post_id",
+      "code",
+      "script_json",
+      "voice_url",
+      "video_url",
+      "duration_sec",
+      "status",
+      "llm_model",
+      "error",
+      "created_at",
+      "updated_at",
+    ]);
+    expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
+  });
+
+  it("allows one video per post and unique codes, defaulting to status script", async () => {
+    const [cat] = await db.insert(schema.categories).values({ slug: "video-cat", name: "영상" }).returning();
+    const [a, b] = await db
+      .insert(schema.posts)
+      .values([
+        { type: "guide", slug: "video-post-a", title: "A", categoryId: cat!.id, bodyJson: {}, status: "published" },
+        { type: "guide", slug: "video-post-b", title: "B", categoryId: cat!.id, bodyJson: {}, status: "published" },
+      ])
+      .returning();
+    const [v] = await db.insert(schema.videos).values({ postId: a!.id, code: "K7P" }).returning();
+    expect(v).toMatchObject({ status: "script", scriptJson: null, voiceUrl: null, videoUrl: null, error: null });
+    expect(v!.updatedAt).toBeInstanceOf(Date);
+    await expect(db.insert(schema.videos).values({ postId: a!.id, code: "K7Q" })).rejects.toThrow();
+    await expect(db.insert(schema.videos).values({ postId: b!.id, code: "K7P" })).rejects.toThrow();
+
+    await db.delete(schema.posts).where(eq(schema.posts.id, a!.id));
+    expect(await db.select().from(schema.videos).where(eq(schema.videos.postId, a!.id))).toEqual([]);
   });
 
   it("rejects a duplicate YouTube video in video_references", async () => {

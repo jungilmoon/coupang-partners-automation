@@ -21,6 +21,12 @@ describe("admin server actions", () => {
     for (const a of actions) expect(a.firstLine, a.name).toMatch(/^(?:const \w+ = )?await requireAdmin\(/);
   });
 
+  it("video actions require the operator role (they spend LLM cost)", () => {
+    const video = actions.filter((x) => /Video/.test(x.name));
+    expect(video.map((x) => x.name)).toContain("generateVideoScriptAction");
+    for (const a of video) expect(a.firstLine, a.name).toBe('await requireAdmin("operator");');
+  });
+
   it("reference actions require the operator role (they spend API quota and Gemini cost)", () => {
     for (const a of actions.filter((x) => /Reference/.test(x.name))) expect(a.firstLine, a.name).toBe('await requireAdmin("operator");');
   });

@@ -1,0 +1,323 @@
+// Step 11: short-form video scripts and the /v landing data. This module has no network code: the
+// LLM call lives in @repo/video and runs in the worker. A script names products only by productId
+// and never carries prices — a video is permanent while prices change, so amounts are rejected.
+import { schema, type VideoStatus } from "@repo/db";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { z } from "zod";
+import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
+import type { ContentDb } from "./db";
+import { ReferenceAnalysisSchema } from "./references";
+
+/** No 0/O, 1/I/L: the code is read aloud and typed from a phone. */
+export const VIDEO_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+export const VIDEO_CODE_LENGTH = 3;
+
+export function generateVideoCode(random: () => number = Math.random): string {
+  let code = "";
+  for (let i = 0; i < VIDEO_CODE_LENGTH; i++) {
+    const idx = Math.min(VIDEO_CODE_ALPHABET.length - 1, Math.floor(random() * VIDEO_CODE_ALPHABET.length));
+    code += VIDEO_CODE_ALPHABET[idx];
+  }
+  return code;
+}
+
+/** " k7p " → "K7P"; anything that cannot be a code → null. */
+export function normalizeVideoCode(input: string): string | null {
+  const code = input.trim().toUpperCase();
+  if ([...code].length !== VIDEO_CODE_LENGTH) return null;
+  for (const ch of code) if (!VIDEO_CODE_ALPHABET.includes(ch)) return null;
+  return code;
+}
+
+export const VIDEO_SCENE_KINDS = ["intro", "product", "compare", "summary"] as const;
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+
+export const VideoSceneSchema = z
+  .strictObject({
+    kind: z.enum(VIDEO_SCENE_KINDS),
+    productId: z.number().int().positive().optional(),
+    narration: text(120),
+    caption: text(24),
+  })
+  .refine((s) => (s.kind === "product") === (s.productId !== undefined), {
+    message: "product scenes need a productId; other scenes must not have one",
+    path: ["productId"],
+  });
+
+/**
+ * The LLM's script. Disclosure (first 3s) and the closing "프로필 링크 → 코드" scene are added by the
+ * video template, not the script. No price or number fields.
+ */
+export const VideoScriptSchema = z.strictObject({
+  hook: text(40),
+  scenes: z.array(VideoSceneSchema).min(5).max(7),
+});
+export type VideoScript = z.infer<typeof VideoScriptSchema>;
+export type VideoScene = z.infer<typeof VideoSceneSchema>;
+
+/** Narration budget before TTS; the template adds the disclosure and code scenes around it. */
+export const VIDEO_SCRIPT_MAX_SEC = 50;
+/** Typical Korean TTS speed, counting non-space characters. */
+export const NARRATION_CHARS_PER_SEC = 7;
+
+export function estimateNarrationSec(script: VideoScript): number {
+  const chars = script.scenes.reduce((n, s) => n + [...s.narration.replace(/\s+/g, "")].length, 0);
+  return Math.round((chars / NARRATION_CHARS_PER_SEC) * 10) / 10;
+}
+
+export interface VideoReferenceFormat {
+  hookType: string;
+  sceneCount: number;
+  avgCutSec: number;
+  subtitleStyle: string;
+  cta: string;
+}
+
+export interface VideoScriptInput {
+  post: { id: number; title: string; summary: string; criteria: { name: string; description: string }[] };
+  products: { productId: number; name: string; isRocket: boolean }[];
+  references: VideoReferenceFormat[];
+}
+
+export class VideoScriptError extends Error {
+  readonly issues: string[];
+  constructor(issues: string | string[]) {
+    const list = Array.isArray(issues) ? issues : [issues];
+    super(`Invalid video script: ${list.join("; ")}`);
+    this.issues = list;
+    this.name = "VideoScriptError";
+  }
+}
+
+export class VideoStateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "VideoStateError";
+  }
+}
+
+const scriptText = (s: VideoScript) => [s.hook, ...s.scenes.flatMap((x) => [x.narration, x.caption])].join("\n");
+
+/** Schema plus: known products only, every product shown, length budget, no prices, no invented numbers. */
+export function validateVideoScript(raw: unknown, input: VideoScriptInput): VideoScript {
+  const parsed = VideoScriptSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new VideoScriptError(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+  }
+  const script = parsed.data;
+  const issues: string[] = [];
+
+  const known = new Set(input.products.map((p) => p.productId));
+  const shown = new Set<number>();
+  for (const s of script.scenes) {
+    if (s.productId === undefined) continue;
+    if (!known.has(s.productId)) issues.push(`unknown productId ${s.productId}`);
+    shown.add(s.productId);
+  }
+  for (const id of known) if (!shown.has(id)) issues.push(`missing productId ${id}`);
+
+  const sec = estimateNarrationSec(script);
+  if (sec > VIDEO_SCRIPT_MAX_SEC) issues.push(`내레이션이 너무 깁니다(약 ${sec}초, 최대 ${VIDEO_SCRIPT_MAX_SEC}초).`);
+
+  const body = scriptText(script);
+  if (extractMoney(body).length > 0 || /[만천]\s*원/.test(body)) {
+    issues.push("영상에는 가격을 넣지 않습니다(가격은 바뀌지만 영상은 남습니다).");
+  }
+  const allowed = new Set(extractNumbers([input.post.title, ...input.products.map((p) => p.name)].join("\n")));
+  const unknown = [...new Set(extractNumbers(body))].filter((n) => !allowed.has(n));
+  for (const n of unknown) issues.push(`입력에 없는 숫자 ${n.toLocaleString("ko-KR")}이 들어 있습니다.`);
+
+  issues.push(...checkForbiddenWords(body).issues);
+  if (issues.length > 0) throw new VideoScriptError(issues);
+  return script;
+}
+
+const REFERENCE_LIMIT = 3;
+
+/** Facts for the script: a published post, its products (no prices) and recent reference formats. */
+export async function loadVideoScriptInput(db: ContentDb, postId: number): Promise<VideoScriptInput | null> {
+  const [post] = await db
+    .select()
+    .from(schema.posts)
+    .where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "published")));
+  if (!post) return null;
+  const body = (post.bodyJson ?? {}) as { summary?: unknown; criteria?: unknown };
+  const criteria = Array.isArray(body.criteria)
+    ? body.criteria
+        .filter((c): c is { name: string; description: string } => typeof c?.name === "string" && typeof c?.description === "string")
+        .map((c) => ({ name: c.name, description: c.description }))
+    : [];
+
+  const products = await db
+    .select({ productId: schema.products.id, name: schema.products.name, isRocket: schema.products.isRocket })
+    .from(schema.postProducts)
+    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .where(eq(schema.postProducts.postId, postId))
+    .orderBy(asc(schema.postProducts.rank));
+
+  const refs = await db
+    .select({ analysis: schema.videoReferences.analysis })
+    .from(schema.videoReferences)
+    .where(eq(schema.videoReferences.status, "analyzed"))
+    .orderBy(desc(schema.videoReferences.analyzedAt), desc(schema.videoReferences.id))
+    .limit(20);
+  const references: VideoReferenceFormat[] = [];
+  for (const r of refs) {
+    const a = ReferenceAnalysisSchema.safeParse(r.analysis);
+    if (!a.success) continue;
+    const { hookType, sceneCount, avgCutSec, subtitleStyle, cta } = a.data;
+    references.push({ hookType, sceneCount, avgCutSec, subtitleStyle, cta });
+    if (references.length >= REFERENCE_LIMIT) break;
+  }
+
+  return {
+    post: { id: post.id, title: post.title, summary: typeof body.summary === "string" ? body.summary : "", criteria },
+    products,
+    references,
+  };
+}
+
+const v = schema.videos;
+const REWRITABLE: readonly VideoStatus[] = ["script", "failed"];
+const CODE_ATTEMPTS = 20;
+
+/** Stores a script: a new video gets a fresh code; a script/failed video is rewritten in place. */
+export async function saveVideoScript(
+  db: ContentDb,
+  {
+    postId,
+    script,
+    model,
+    now,
+    random = Math.random,
+  }: { postId: number; script: VideoScript; model: string; now: Date; random?: () => number },
+): Promise<{ videoId: number; code: string; created: boolean }> {
+  const [existing] = await db.select().from(v).where(eq(v.postId, postId));
+  if (existing) {
+    if (!REWRITABLE.includes(existing.status)) {
+      throw new VideoStateError("이미 렌더링 단계로 넘어간 영상은 대본을 다시 만들 수 없습니다.");
+    }
+    await db
+      .update(v)
+      .set({ scriptJson: script, llmModel: model, error: null, status: "script", updatedAt: now })
+      .where(eq(v.id, existing.id));
+    return { videoId: existing.id, code: existing.code, created: false };
+  }
+  for (let i = 0; i < CODE_ATTEMPTS; i++) {
+    const code = generateVideoCode(random);
+    const [row] = await db
+      .insert(v)
+      .values({ postId, code, scriptJson: script, llmModel: model, status: "script", createdAt: now, updatedAt: now })
+      .onConflictDoNothing({ target: v.code })
+      .returning({ id: v.id });
+    if (row) return { videoId: row.id, code, created: true };
+  }
+  throw new VideoStateError("영상 코드를 만들지 못했습니다. 다시 시도하세요.");
+}
+
+/** Records a failed script run on an existing video (a first-time failure only shows in jobs). */
+export async function markVideoFailed(db: ContentDb, postId: number, error: string): Promise<void> {
+  await db.update(v).set({ status: "failed", error }).where(eq(v.postId, postId));
+}
+
+export interface PublicVideo {
+  code: string;
+  postId: number;
+  postSlug: string;
+  postTitle: string;
+  createdAt: Date;
+}
+
+const publicColumns = {
+  code: v.code,
+  postId: schema.posts.id,
+  postSlug: schema.posts.slug,
+  postTitle: schema.posts.title,
+  createdAt: v.createdAt,
+};
+const publicWhere = and(eq(schema.posts.status, "published"), eq(schema.posts.type, "guide"), ne(v.status, "failed"));
+
+export async function getPublicVideo(db: ContentDb, code: string): Promise<PublicVideo | null> {
+  const normalized = normalizeVideoCode(code);
+  if (!normalized) return null;
+  const [row] = await db
+    .select(publicColumns)
+    .from(v)
+    .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
+    .where(and(eq(v.code, normalized), publicWhere));
+  return row ?? null;
+}
+
+export async function listPublicVideos(db: ContentDb, { limit = 50 }: { limit?: number } = {}): Promise<PublicVideo[]> {
+  return db
+    .select(publicColumns)
+    .from(v)
+    .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
+    .where(publicWhere)
+    .orderBy(desc(v.createdAt), desc(v.id))
+    .limit(limit);
+}
+
+export async function listAdminVideos(db: ContentDb) {
+  return db
+    .select({
+      id: v.id,
+      code: v.code,
+      status: v.status,
+      error: v.error,
+      postId: v.postId,
+      postTitle: schema.posts.title,
+      createdAt: v.createdAt,
+      updatedAt: v.updatedAt,
+    })
+    .from(v)
+    .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
+    .orderBy(desc(v.createdAt), desc(v.id));
+}
+
+export async function getAdminVideo(db: ContentDb, id: number) {
+  if (!Number.isInteger(id)) return null;
+  const [row] = await db
+    .select({ video: v, postTitle: schema.posts.title, postSlug: schema.posts.slug })
+    .from(v)
+    .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
+    .where(eq(v.id, id));
+  if (!row) return null;
+  const parsed = VideoScriptSchema.safeParse(row.video.scriptJson);
+  const products = await db
+    .select({ productId: schema.products.id, name: schema.products.name })
+    .from(schema.postProducts)
+    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .where(eq(schema.postProducts.postId, row.video.postId))
+    .orderBy(asc(schema.postProducts.rank));
+  return {
+    id: row.video.id,
+    code: row.video.code,
+    status: row.video.status,
+    error: row.video.error,
+    llmModel: row.video.llmModel,
+    postId: row.video.postId,
+    postTitle: row.postTitle,
+    postSlug: row.postSlug,
+    script: parsed.success ? parsed.data : null,
+    products,
+    createdAt: row.video.createdAt,
+    updatedAt: row.video.updatedAt,
+  };
+}
+
+/** Published posts for the "make a script" picker, with their video's status (null = none yet). */
+export async function listVideoCandidatePosts(db: ContentDb) {
+  const posts = await db
+    .select({ id: schema.posts.id, title: schema.posts.title, publishedAt: schema.posts.publishedAt })
+    .from(schema.posts)
+    .where(eq(schema.posts.status, "published"))
+    .orderBy(desc(schema.posts.publishedAt), desc(schema.posts.id));
+  const ids = posts.map((p) => p.id);
+  const vids = ids.length
+    ? await db.select({ postId: v.postId, status: v.status }).from(v).where(inArray(v.postId, ids))
+    : [];
+  const status = new Map(vids.map((x) => [x.postId, x.status]));
+  return posts.map((p) => ({ ...p, videoStatus: status.get(p.id) ?? null }));
+}

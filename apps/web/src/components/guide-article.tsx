@@ -7,7 +7,7 @@ import { ProductImage, ProductLink } from "./product-link";
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
 
-function Price({ price, basisDate }: { price: number; basisDate: string }) {
+export function Price({ price, basisDate }: { price: number; basisDate: string }) {
   return (
     <span className="whitespace-nowrap">
       <span className="font-semibold tabular-nums">{won(price)}</span>{" "}

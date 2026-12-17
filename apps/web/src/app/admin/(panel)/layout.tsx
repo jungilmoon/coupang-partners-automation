@@ -14,6 +14,7 @@ const NAV = [
   { href: "/admin/posts", label: "발행 글" },
   { href: "/admin/reports", label: "성과" },
   { href: "/admin/references", label: "레퍼런스" },
+  { href: "/admin/videos", label: "영상" },
   { href: "/admin/settings/prompts", label: "프롬프트" },
   { href: "/admin/settings/limits", label: "한도" },
   { href: "/admin/jobs", label: "작업" },

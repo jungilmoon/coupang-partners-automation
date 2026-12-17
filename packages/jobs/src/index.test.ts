@@ -15,8 +15,17 @@ import {
   REFERENCE_QUEUE,
   enqueueReferenceJob,
   parseReferenceJobPayload,
+  VIDEO_JOB_LABELS,
+  VIDEO_JOB_NAMES,
+  VIDEO_JOB_OPTIONS,
+  VIDEO_QUEUE,
+  VideoJobPayloadSchema,
+  enqueueVideoJob,
+  isVideoJobName,
+  parseVideoJobPayload,
   type JobName,
   type ReferenceJobName,
+  type VideoJobName,
 } from "./index";
 
 // docs/plan.md "배치 작업" (KST)
@@ -240,6 +249,65 @@ describe("reference jobs", () => {
     const { state, connection } = trapConnection();
     await expect(enqueueReferenceJob("reference-all" as ReferenceJobName, {}, { connection: connection as never })).rejects.toThrow();
     await expect(enqueueReferenceJob("reference-analyze", {}, { connection: connection as never })).rejects.toThrow();
+    expect(state.touched).toBe(false);
+  });
+});
+
+// Step 11-1: the video script job runs only when an admin asks (no cron), on its own queue, without retries.
+describe("video jobs", () => {
+  it("are separate from the scheduled and reference jobs and have Korean labels", () => {
+    expect([...VIDEO_JOB_NAMES]).toEqual(["generate-video-script"]);
+    for (const name of VIDEO_JOB_NAMES) {
+      expect((JOB_NAMES as readonly string[]).includes(name)).toBe(false);
+      expect((REFERENCE_JOB_NAMES as readonly string[]).includes(name)).toBe(false);
+    }
+    expect(VIDEO_JOB_LABELS["generate-video-script"]).toBe("영상 대본 생성");
+    expect(VIDEO_QUEUE).toBe("video");
+    expect([REFERENCE_QUEUE, "coupang", "general"]).not.toContain(VIDEO_QUEUE);
+  });
+
+  it("never retry and keep a bounded number of finished jobs", () => {
+    expect(VIDEO_JOB_OPTIONS).toEqual({ attempts: 1, removeOnComplete: 200, removeOnFail: 500 });
+  });
+
+  it("isVideoJobName accepts only video job names", () => {
+    expect(isVideoJobName("generate-video-script")).toBe(true);
+    expect(isVideoJobName("generate-drafts")).toBe(false);
+    expect(isVideoJobName("reference-analyze")).toBe(false);
+    expect(isVideoJobName("")).toBe(false);
+  });
+
+  it("VideoJobPayloadSchema takes a positive postId and defaults trigger to manual", () => {
+    expect(VideoJobPayloadSchema.parse({ postId: 3 })).toEqual({ postId: 3, trigger: "manual" });
+    expect(VideoJobPayloadSchema.parse({ postId: 3, trigger: "manual" })).toEqual({ postId: 3, trigger: "manual" });
+    expect(VideoJobPayloadSchema.safeParse({ postId: 3, trigger: "schedule" }).success).toBe(false);
+  });
+
+  it("generate-video-script takes exactly a postId", () => {
+    expect(parseVideoJobPayload("generate-video-script", { postId: 7 })).toEqual({ postId: 7, trigger: "manual" });
+    expect(() => parseVideoJobPayload("generate-video-script", {})).toThrow();
+    expect(() => parseVideoJobPayload("generate-video-script", undefined)).toThrow();
+    expect(() => parseVideoJobPayload("generate-video-script", { postId: 1, extra: true })).toThrow();
+    expect(() => parseVideoJobPayload("generate-video-script", { postId: 1, trigger: "schedule" })).toThrow();
+  });
+
+  it.each([0, -1, 1.5, "3", null])("rejects postId %s", (postId) => {
+    expect(() => parseVideoJobPayload("generate-video-script", { postId })).toThrow();
+  });
+
+  it("rejects an unknown video job name", () => {
+    expect(() => parseVideoJobPayload("render-video" as VideoJobName, { postId: 1 })).toThrow();
+  });
+
+  it("rejects unknown names and bad payloads before touching Redis", async () => {
+    const state = { touched: false };
+    const fail = () => {
+      state.touched = true;
+      throw new Error("Redis connection must not be used");
+    };
+    const connection = new Proxy({}, { get: fail, has: fail });
+    await expect(enqueueVideoJob("render-video" as VideoJobName, { postId: 1 }, { connection: connection as never })).rejects.toThrow();
+    await expect(enqueueVideoJob("generate-video-script", {}, { connection: connection as never })).rejects.toThrow();
     expect(state.touched).toBe(false);
   });
 });
