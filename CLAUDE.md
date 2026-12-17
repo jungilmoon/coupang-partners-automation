@@ -90,6 +90,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
 - **영상 제작은 무료로 합니다(운영자 결정).**
   - 대본은 기본으로 가이드 글을 조립합니다(`assembleVideoScript`, LLM 호출 없음). Claude 대본은 `VIDEO_SCRIPT_MODE=llm`일 때만 씁니다.
+  - 대본은 사람이 말하듯 씁니다(운영자 요청).
+    - 해요체로 바꾸고(`toHaeyo`), 조사는 받침에 맞춥니다(`withJosa`).
+    - 상품은 짧은 이름(`spokenProductNames`)으로 부르고, "N번째 상품"이나 한 가지 틀의 반복은 쓰지 않습니다.
+    - 설명용 문장과 "10종 x 10p" 같은 표기는 읽지 않습니다.
+    - 규칙을 바꾸면 `video-assemble.test.ts`의 운영 픽스처(9TJ)로 확인합니다.
   - 음성은 Google Cloud TTS 무료 한도(11-2)를 쓰고, 렌더링은 GitHub Actions, 저장은 R2 무료 한도 안에서 합니다.
   - 유료 API를 새로 붙이기 전에 먼저 묻습니다.
 - 음성(11-2, `@repo/video/src/voice`)
