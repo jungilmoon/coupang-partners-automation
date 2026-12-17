@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ENTER_STYLES, SAFE_AREA, SCENE_LABELS, activeWordIndex, bubbleFor, enterStyleFor, mouthOpen, msToFrames, sceneWindows, summaryPoints } from "./timing";
+import { ARROW_STYLES, ENTER_STYLES, SAFE_AREA, SCENE_LABELS, activeWordIndex, arrowFor, bubbleFor, enterStyleFor, mouthOpen, msToFrames, sceneWindows, summaryPoints } from "./timing";
 
 describe("timing helpers", () => {
   it("turns milliseconds into whole frames at 30fps", () => {
@@ -70,5 +70,17 @@ describe("presenter helpers", () => {
     expect(mouthOpen(0.005)).toBe(0);
     expect(mouthOpen(0.2)).toBeGreaterThan(0.3);
     expect(mouthOpen(5)).toBe(1);
+  });
+});
+
+describe("arrow variety", () => {
+  it("never repeats the arrow motion or head on neighbouring scenes and uses every kind", () => {
+    const arrows = Array.from({ length: 12 }, (_, i) => arrowFor(i));
+    for (let i = 1; i < arrows.length; i++) {
+      expect(arrows[i]!.motion).not.toBe(arrows[i - 1]!.motion);
+      expect(arrows[i]!.head).not.toBe(arrows[i - 1]!.head);
+    }
+    expect(new Set(arrows.map((a) => a.motion)).size).toBe(ARROW_STYLES.motions.length);
+    expect(new Set(arrows.map((a) => a.head)).size).toBe(ARROW_STYLES.heads.length);
   });
 });

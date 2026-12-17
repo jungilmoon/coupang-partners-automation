@@ -76,3 +76,20 @@ export function mouthOpen(amplitude: number): number {
   const v = (amplitude - 0.01) * 4;
   return Math.max(0, Math.min(1, v));
 }
+
+// --- Arrows: a different motion and head on every scene ---
+
+export const ARROW_STYLES = {
+  motions: ["draw", "shoot", "zigzag", "loop", "dashed", "chevrons"],
+  heads: ["triangle", "open", "double", "dot"],
+} as const;
+export type ArrowMotion = (typeof ARROW_STYLES.motions)[number];
+export type ArrowHead = (typeof ARROW_STYLES.heads)[number];
+
+/** Motion and head for the n-th arrow; the two cycles have different lengths, so combinations vary too. */
+export function arrowFor(index: number): { motion: ArrowMotion; head: ArrowHead } {
+  return {
+    motion: ARROW_STYLES.motions[index % ARROW_STYLES.motions.length]!,
+    head: ARROW_STYLES.heads[index % ARROW_STYLES.heads.length]!,
+  };
+}

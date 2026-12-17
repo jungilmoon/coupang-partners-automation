@@ -18,6 +18,22 @@ export const HAND = {
   y: Math.round(PRESENTER.top + SHOULDER.y + ARM * Math.cos((POINT_ANGLE * Math.PI) / 180)),
 } as const;
 
+/** Big glossy eye: white, an orange-ringed iris that follows `gaze`, two highlights; blinks. */
+function BigEye({ cx, cy, gaze, blink }: { cx: number; cy: number; gaze: { x: number; y: number }; blink: number }) {
+  const ix = cx + gaze.x;
+  const iy = cy + gaze.y;
+  return (
+    <g transform={`translate(0 ${cy}) scale(1 ${blink}) translate(0 ${-cy})`}>
+      <ellipse cx={cx} cy={cy} rx={36} ry={44} fill="#ffffff" stroke="#3b2516" strokeWidth={4} />
+      <circle cx={ix} cy={iy + 4} r={26} fill={COLORS.accent} />
+      <circle cx={ix} cy={iy + 4} r={20} fill="#3a1d0b" />
+      <circle cx={ix} cy={iy + 4} r={10} fill="#0d0603" />
+      <circle cx={ix + 9} cy={iy - 6} r={8} fill="#ffffff" />
+      <circle cx={ix - 8} cy={iy + 13} r={4} fill="#ffffff" opacity={0.85} />
+    </g>
+  );
+}
+
 function Character({ mouth, pose, poseFrame }: { mouth: number; pose: Pose; poseFrame: number }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -33,6 +49,9 @@ function Character({ mouth, pose, poseFrame }: { mouth: number; pose: Pose; pose
   const wave = pose === "wave" ? Math.sin(poseFrame / 3) * 20 : pose === "point" || pose === "point-up" ? Math.sin(poseFrame / 6) * 3 : 0;
   const armAngle = REST + (target - REST) * raise + wave;
   const leftArm = 20 + Math.sin(frame / 12) * 6;
+  // The eyes follow what the character is showing: the card, the code, or the viewer.
+  const look = pose === "point" ? { x: 9, y: -6 } : pose === "point-up" ? { x: 5, y: -10 } : { x: Math.sin(frame / 40) * 4, y: 2 };
+  const gaze = { x: look.x * raise, y: look.y * raise };
   return (
     <svg width={PRESENTER.width} height={PRESENTER.height} viewBox="0 0 300 380" style={{ overflow: "visible", transform: `translateY(${bob}px)` }}>
       {/* shadow */}
@@ -53,24 +72,21 @@ function Character({ mouth, pose, poseFrame }: { mouth: number; pose: Pose; pose
         <circle cx={208} cy={336} r={19} fill="#ffe1c7" />
         <rect x={203} y={340} width={10} height={26} rx={5} fill="#ffe1c7" />
       </g>
-      {/* head */}
+      {/* head: the big eyes are the character's signature (about half the face) */}
       <g transform={`rotate(${nod} 150 190)`}>
         <circle cx={150} cy={112} r={92} fill="#ffe9d6" />
-        <path d="M62 96 Q80 20 150 20 Q222 20 238 96 Q200 58 150 60 Q100 58 62 96 Z" fill="#3b2516" />
-        {/* eyes */}
-        <ellipse cx={116} cy={112} rx={11} ry={14 * blink} fill="#1a0d00" />
-        <ellipse cx={184} cy={112} rx={11} ry={14 * blink} fill="#1a0d00" />
-        <circle cx={120} cy={106} r={3.5 * blink} fill="#fff" />
-        <circle cx={188} cy={106} r={3.5 * blink} fill="#fff" />
+        <path d="M60 84 Q78 14 150 14 Q224 14 240 84 Q214 46 150 44 Q90 46 60 84 Z" fill="#3b2516" />
+        <BigEye cx={110} cy={110} gaze={gaze} blink={blink} />
+        <BigEye cx={190} cy={110} gaze={gaze} blink={blink} />
         {/* brows lift when talking */}
-        <rect x={100} y={84 - mouth * 4} width={32} height={6} rx={3} fill="#3b2516" />
-        <rect x={168} y={84 - mouth * 4} width={32} height={6} rx={3} fill="#3b2516" />
+        <path d={`M86 ${58 - mouth * 5} Q110 ${48 - mouth * 5} 132 ${58 - mouth * 5}`} stroke="#3b2516" strokeWidth={6} fill="none" strokeLinecap="round" />
+        <path d={`M168 ${58 - mouth * 5} Q190 ${48 - mouth * 5} 214 ${58 - mouth * 5}`} stroke="#3b2516" strokeWidth={6} fill="none" strokeLinecap="round" />
         {/* cheeks */}
-        <circle cx={96} cy={140} r={13} fill="#ff9e9e" opacity={0.55} />
-        <circle cx={204} cy={140} r={13} fill="#ff9e9e" opacity={0.55} />
-        {/* mouth: a smile when quiet, opens with the voice */}
-        <path d="M128 148 Q150 166 172 148" stroke="#7a2e12" strokeWidth={5} fill="none" strokeLinecap="round" opacity={1 - mouth} />
-        <ellipse cx={150} cy={156} rx={16 + mouth * 4} ry={2 + mouth * 15} fill="#7a2e12" opacity={Math.min(1, mouth * 3)} />
+        <ellipse cx={80} cy={160} rx={14} ry={9} fill="#ff9e9e" opacity={0.6} />
+        <ellipse cx={220} cy={160} rx={14} ry={9} fill="#ff9e9e" opacity={0.6} />
+        {/* mouth: a small smile when quiet, opens with the voice */}
+        <path d="M136 172 Q150 184 164 172" stroke="#7a2e12" strokeWidth={5} fill="none" strokeLinecap="round" opacity={1 - mouth} />
+        <ellipse cx={150} cy={178} rx={12 + mouth * 4} ry={2 + mouth * 11} fill="#7a2e12" opacity={Math.min(1, mouth * 3)} />
       </g>
     </svg>
   );

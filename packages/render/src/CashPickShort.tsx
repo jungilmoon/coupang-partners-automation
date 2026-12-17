@@ -31,13 +31,14 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { Checklist, DrawCircle, GrowArrow, Highlight } from "./Emphasis";
+import { Arrow, Checklist, DrawCircle, Highlight } from "./Emphasis";
 import { HAND, PresenterSilent, PresenterWithAudio, type Pose } from "./Presenter";
 import {
   COLORS,
   SAFE_AREA,
   SCENE_LABELS,
   activeWordIndex,
+  arrowFor,
   bubbleFor,
   enterStyleFor,
   msToFrames,
@@ -347,7 +348,7 @@ function SceneCard({
           )}
         </div>
       </AbsoluteFill>
-      {kind !== "summary" ? <GrowArrow x1={HAND.x} y1={HAND.y} x2={CARD.arrowX} y2={CARD.arrowY} delay={10} /> : null}
+      {kind !== "summary" ? <Arrow x1={HAND.x} y1={HAND.y} x2={CARD.arrowX} y2={CARD.arrowY} delay={10} {...arrowFor(index)} /> : null}
     </AbsoluteFill>
   );
 }
@@ -426,7 +427,7 @@ function EndCard({ code, siteHost }: { code: string; siteHost: string }) {
       <div style={{ color: COLORS.muted, fontSize: 44, fontWeight: 700, marginTop: 30, letterSpacing: 1 }}>
         {siteHost}/v/{code}
       </div>
-      <GrowArrow x1={HAND.x} y1={HAND.y} x2={420} y2={900} delay={8} />
+      <Arrow x1={HAND.x} y1={HAND.y} x2={420} y2={900} delay={8} motion="shoot" head="double" />
     </AbsoluteFill>
   );
 }
