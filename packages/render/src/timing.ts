@@ -93,3 +93,6 @@ export function arrowFor(index: number): { motion: ArrowMotion; head: ArrowHead 
     head: ARROW_STYLES.heads[index % ARROW_STYLES.heads.length]!,
   };
 }
+
+/** Eyes closed for 4 frames every ~3 seconds, but never in the first half second (frame 0 is the cover). */
+export const isBlinking = (frame: number) => frame >= 15 && (frame - 15) % 96 >= 92;

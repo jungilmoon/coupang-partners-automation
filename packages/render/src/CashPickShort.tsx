@@ -167,10 +167,10 @@ function Disclosure() {
 
 // --- Graphic: icon in a glowing circle that pops in, bobs and pulses ---
 
-function IconBadge({ icon, size = 300 }: { icon: SceneIcon; size?: number }) {
+function IconBadge({ icon, size = 300, instant = false }: { icon: SceneIcon; size?: number; instant?: boolean }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const pop = spring({ frame, fps, config: { damping: 9, stiffness: 120 } });
+  const pop = instant ? 1 : spring({ frame, fps, config: { damping: 9, stiffness: 120 } });
   const bob = Math.sin(frame / 12) * 10;
   const ring = (frame % 45) / 45;
   const Icon = ICONS[icon];
@@ -210,8 +210,8 @@ function IconBadge({ icon, size = 300 }: { icon: SceneIcon; size?: number }) {
  * Each character jumps up into place, one after another. Characters are grouped per word so a
  * line only breaks between words (Korean words must not split).
  */
-function PopText({ text, fontSize, delay = 0 }: { text: string; fontSize: number; delay?: number }) {
-  const frame = useCurrentFrame();
+function PopText({ text, fontSize, delay = 0, instant = false }: { text: string; fontSize: number; delay?: number; instant?: boolean }) {
+  const frame = useCurrentFrame() + (instant ? 1000 : 0);
   const { fps } = useVideoConfig();
   let n = 0;
   return (
@@ -232,8 +232,8 @@ function PopText({ text, fontSize, delay = 0 }: { text: string; fontSize: number
   );
 }
 
-function Underline({ delay }: { delay: number }) {
-  const frame = useCurrentFrame();
+function Underline({ delay, instant = false }: { delay: number; instant?: boolean }) {
+  const frame = useCurrentFrame() + (instant ? 1000 : 0);
   const w = interpolate(frame - delay, [0, 14], [0, 100], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
   return <div style={{ marginTop: 18, height: 12, width: `${w * 0.6}%`, borderRadius: 6, background: COLORS.accent }} />;
 }
@@ -253,15 +253,22 @@ function enterTransform(style: EnterStyle, s: number) {
 
 // --- Scenes ---
 
+/**
+ * The first scene is also the cover: hook, icon and background are complete from frame 0 (players
+ * show frame 0 before and after playback, platforms may use it as the thumbnail, and a Shorts hook
+ * must be readable in the first second). It breathes instead of popping in.
+ */
 function IntroScene({ hook, icon }: { hook: string; icon: SceneIcon }) {
+  const frame = useCurrentFrame();
+  const breathe = 1 + Math.sin(frame / 18) * 0.012;
   return (
     <AbsoluteFill>
-      <div style={{ position: "absolute", top: 380, ...box }}>
-        <PopText text={hook} fontSize={80} delay={4} />
-        <Underline delay={20} />
+      <div style={{ position: "absolute", top: 380, ...box, transform: `scale(${breathe})`, transformOrigin: "left center" }}>
+        <PopText text={hook} fontSize={80} instant />
+        <Underline delay={0} instant />
       </div>
       <div style={{ position: "absolute", top: 700, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
-        <IconBadge icon={icon} size={250} />
+        <IconBadge icon={icon} size={250} instant />
       </div>
     </AbsoluteFill>
   );

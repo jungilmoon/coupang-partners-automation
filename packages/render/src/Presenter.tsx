@@ -4,7 +4,7 @@
 // fixed interjections (no numbers, no claims).
 import { useAudioData, visualizeAudio } from "@remotion/media-utils";
 import { interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { COLORS, mouthOpen } from "./timing";
+import { COLORS, isBlinking, mouthOpen } from "./timing";
 
 export type Pose = "wave" | "point" | "nod" | "point-up";
 
@@ -38,7 +38,7 @@ function Character({ mouth, pose, poseFrame }: { mouth: number; pose: Pose; pose
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const bob = Math.sin(frame / 10) * 6;
-  const blink = frame % 96 < 4 ? 0.1 : 1;
+  const blink = isBlinking(frame) ? 0.1 : 1;
   const nod = pose === "nod" ? Math.sin(poseFrame / 5) * 6 : Math.sin(frame / 14) * 3 + mouth * 3;
   const raise = spring({ frame: poseFrame, fps, config: { damping: 11, stiffness: 140 } });
   // Right arm (viewer's right), drawn hanging down and rotated about the shoulder:

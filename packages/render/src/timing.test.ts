@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARROW_STYLES, ENTER_STYLES, SAFE_AREA, SCENE_LABELS, activeWordIndex, arrowFor, bubbleFor, enterStyleFor, mouthOpen, msToFrames, sceneWindows, summaryPoints } from "./timing";
+import { ARROW_STYLES, ENTER_STYLES, isBlinking, SAFE_AREA, SCENE_LABELS, activeWordIndex, arrowFor, bubbleFor, enterStyleFor, mouthOpen, msToFrames, sceneWindows, summaryPoints } from "./timing";
 
 describe("timing helpers", () => {
   it("turns milliseconds into whole frames at 30fps", () => {
@@ -82,5 +82,13 @@ describe("arrow variety", () => {
     }
     expect(new Set(arrows.map((a) => a.motion)).size).toBe(ARROW_STYLES.motions.length);
     expect(new Set(arrows.map((a) => a.head)).size).toBe(ARROW_STYLES.heads.length);
+  });
+});
+
+describe("cover frame", () => {
+  it("never blinks in the first half second (frame 0 is the cover/thumbnail), then blinks regularly", () => {
+    for (let f = 0; f < 15; f++) expect(isBlinking(f)).toBe(false);
+    const blinks = Array.from({ length: 300 }, (_, f) => isBlinking(f)).filter(Boolean).length;
+    expect(blinks).toBeGreaterThan(0);
   });
 });

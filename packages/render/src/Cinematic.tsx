@@ -67,7 +67,8 @@ export function LightLeak() {
 export function Backdrop({ src, index, durationInFrames }: { src: string; index: number; durationInFrames: number }) {
   const frame = useCurrentFrame();
   const p = Math.min(1, frame / Math.max(1, durationInFrames));
-  const fade = interpolate(frame, [0, 10], [0, 1], { extrapolateRight: "clamp" });
+  // The first scene is on screen from frame 0 (the cover); later scenes fade in.
+  const fade = index === 0 ? 1 : interpolate(frame, [0, 10], [0, 1], { extrapolateRight: "clamp" });
   const dir = index % 2 === 0 ? 1 : -1;
   return (
     <AbsoluteFill style={{ opacity: fade, overflow: "hidden" }}>
