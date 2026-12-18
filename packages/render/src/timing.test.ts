@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ARROW_STYLES, ENTER_STYLES, isBlinking, SAFE_AREA, SCENE_LABELS, activeWordIndex, arrowFor, bubbleFor, enterStyleFor, mouthOpen, msToFrames, sceneWindows, summaryPoints } from "./timing";
+import { ARROW_STYLES, ENTER_STYLES, coverExit, isBlinking, SAFE_AREA, SCENE_LABELS, activeWordIndex, arrowFor, bubbleFor, enterStyleFor, mouthOpen, msToFrames, sceneWindows, summaryPoints } from "./timing";
 
 describe("timing helpers", () => {
   it("turns milliseconds into whole frames at 30fps", () => {
@@ -90,5 +90,16 @@ describe("cover frame", () => {
     for (let f = 0; f < 15; f++) expect(isBlinking(f)).toBe(false);
     const blinks = Array.from({ length: 300 }, (_, f) => isBlinking(f)).filter(Boolean).length;
     expect(blinks).toBeGreaterThan(0);
+  });
+
+  it("shows the cover fully, then zooms it out of the way over the last frames", () => {
+    expect(coverExit(0, 36)).toEqual({ opacity: 1, scale: 1 });
+    expect(coverExit(27, 36)).toEqual({ opacity: 1, scale: 1 });
+    const mid = coverExit(32, 36);
+    expect(mid.opacity).toBeGreaterThan(0);
+    expect(mid.opacity).toBeLessThan(1);
+    expect(mid.scale).toBeGreaterThan(1);
+    expect(coverExit(36, 36).opacity).toBe(0);
+    expect(coverExit(80, 36).opacity).toBe(0);
   });
 });

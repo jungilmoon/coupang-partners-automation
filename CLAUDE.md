@@ -92,6 +92,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - GitHub 토큰(`GITHUB_RENDER_TOKEN`)은 이 저장소 Actions 권한만 가진 fine-grained 토큰이고 운영 서버에만 둡니다. 저장소 Secrets에는 R2 키와 콜백 비밀값만 둡니다.
   - 30분 넘게 끝나지 않은 렌더링은 다시 시작할 수 있습니다(`RENDER_STALE_MS`). 실패하면 이전 단계로 돌아가고, 예전 MP4는 그대로 둡니다.
   - `/v/{코드}/og.jpg`는 R2의 공유 이미지를 사이트 주소로 전달합니다(og:image).
+  - 영상 맨 앞 1.2초(`COVER_MS`)는 썸네일 전용 표지(`Cover.tsx`)이고 `cover.jpg`도 이 화면입니다. 음성은 표지 동안에도 시작하고, 대가성 문구는 표지 위에 그대로 있습니다.
 - `videos`는 글 하나에 영상 하나입니다. 코드는 3자리(`VIDEO_CODE_ALPHABET`, 0·O·1·I·L 없음)이고, `/v/[code]`는 대소문자를 가리지 않습니다.
 - 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
 - **영상 제작은 무료로 합니다(운영자 결정).**

@@ -2,6 +2,7 @@
 // and types, nothing that pulls in the DB client or Node modules.
 export { DISCLOSURE_TEXT } from "./disclosure";
 export {
+  COVER_MS,
   DISCLOSURE_MIN_MS,
   END_CARD_MS,
   RENDER_FPS,
