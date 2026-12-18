@@ -20,6 +20,8 @@ const SECRET_ENV_KEYS = [
   "CLOUDFLARE_AI_TOKEN",
   "GITHUB_RENDER_TOKEN",
   "RENDER_CALLBACK_SECRET",
+  "GOOGLE_OAUTH_CLIENT_SECRET",
+  "SOCIAL_TOKEN_KEY",
 ] as const;
 
 function envSecrets(env: Record<string, string | undefined>): string[] {

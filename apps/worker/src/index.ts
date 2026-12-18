@@ -25,7 +25,7 @@ import {
   type ReferenceJobName,
   type VideoJobName,
 } from "@repo/jobs";
-import { createQaClients, createReferenceClients, createRenderClients, createVoiceClients, describeReferenceError, isReferenceMock } from "@repo/video";
+import { createQaClients, createReferenceClients, createRenderClients, createSocialClients, createVoiceClients, describeReferenceError, isReferenceMock } from "@repo/video";
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { loadRootEnv } from "./env";
@@ -125,6 +125,8 @@ async function processVideo(job: Job) {
       now: () => new Date(),
       revalidate,
       enqueueVideo,
+      // Step 13-1: built per job, so missing keys fail only the upload.
+      social: () => createSocialClients(process.env),
       scriptMode: videoScriptMode(process.env),
       // Built per job: a missing key in production fails only the voice job, not the worker.
       voice: () => createVoiceClients(db, process.env),

@@ -111,3 +111,21 @@ export const VIDEO_STATUS_LABELS: Record<VideoStatus, string> = {
   distributed: "배포됨",
   failed: "실패",
 };
+
+/** Step 13: social channels (TikTok and Naver Clip are manual upload kits, not accounts). */
+export const SOCIAL_PLATFORMS = ["youtube", "instagram", "threads"] as const;
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+export const SOCIAL_PLATFORM_LABELS: Record<SocialPlatform, string> = {
+  youtube: "유튜브 쇼츠",
+  instagram: "인스타그램 릴스",
+  threads: "스레드",
+};
+
+export const SOCIAL_POST_STATUSES = ["queued", "uploading", "published", "failed"] as const;
+export type SocialPostStatus = (typeof SOCIAL_POST_STATUSES)[number];
+export const SOCIAL_POST_STATUS_LABELS: Record<SocialPostStatus, string> = {
+  queued: "대기",
+  uploading: "올리는 중",
+  published: "올라감",
+  failed: "실패",
+};

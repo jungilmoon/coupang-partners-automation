@@ -215,3 +215,20 @@ export {
   type QaReport,
 } from "./video-qa";
 export { fetchCoupangImage } from "./coupang-image";
+export {
+  buildYoutubeText,
+  createSocialPost,
+  decryptToken,
+  deleteSocialAccount,
+  encryptToken,
+  getSocialAccount,
+  getSocialPostForUpload,
+  markVideoDistributed,
+  hasActiveSocialPost,
+  hasPublicSocialPost,
+  listSocialAccounts,
+  listSocialPosts,
+  saveSocialAccount,
+  socialTokenKeyFromEnv,
+  updateSocialPost,
+} from "./social";

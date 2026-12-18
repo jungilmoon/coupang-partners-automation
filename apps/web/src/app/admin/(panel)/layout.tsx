@@ -17,6 +17,7 @@ const NAV = [
   { href: "/admin/videos", label: "영상" },
   { href: "/admin/settings/prompts", label: "프롬프트" },
   { href: "/admin/settings/limits", label: "한도" },
+  { href: "/admin/settings/channels", label: "채널 연결" },
   { href: "/admin/jobs", label: "작업" },
 ] as const;
 

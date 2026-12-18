@@ -27,6 +27,8 @@ import {
   REFERENCE_STATUSES,
   TOPIC_SOURCES,
   TOPIC_STATUSES,
+  SOCIAL_PLATFORMS,
+  SOCIAL_POST_STATUSES,
   VIDEO_STATUSES,
 } from "./labels";
 
@@ -43,6 +45,8 @@ export const productSource = pgEnum("product_source", PRODUCT_SOURCES);
 export const referenceSource = pgEnum("reference_source", REFERENCE_SOURCES);
 export const referenceStatus = pgEnum("reference_status", REFERENCE_STATUSES);
 export const videoStatus = pgEnum("video_status", VIDEO_STATUSES);
+export const socialPlatform = pgEnum("social_platform", SOCIAL_PLATFORMS);
+export const socialPostStatus = pgEnum("social_post_status", SOCIAL_POST_STATUSES);
 
 export const categories = pgTable(
   "categories",
@@ -385,4 +389,40 @@ export const videos = pgTable(
     qaJson: jsonb("qa_json"),
   },
   (t) => [index("videos_created_idx").on(t.createdAt)],
+);
+
+// Step 13: connected social accounts, one per platform. Tokens are AES-256-GCM encrypted with
+// SOCIAL_TOKEN_KEY (never stored in plain text); expires_at is the refresh/long-lived token's end.
+export const socialAccounts = pgTable("social_accounts", {
+  id: id(),
+  platform: socialPlatform("platform").notNull().unique(),
+  externalId: text("external_id").notNull(),
+  accountName: text("account_name").notNull(),
+  tokenEnc: text("token_enc").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// Step 13: one upload of a video to one platform (a test upload and a public one are separate rows).
+export const socialPosts = pgTable(
+  "social_posts",
+  {
+    id: id(),
+    videoId: integer("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    platform: socialPlatform("platform").notNull(),
+    /** private (test mode) or public. */
+    visibility: text("visibility").notNull(),
+    title: text("title"),
+    caption: text("caption").notNull(),
+    status: socialPostStatus("status").notNull().default("queued"),
+    externalId: text("external_id"),
+    url: text("url"),
+    error: text("error"),
+    createdAt: createdAt(),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+  },
+  (t) => [index("social_posts_video_idx").on(t.videoId, t.platform)],
 );
