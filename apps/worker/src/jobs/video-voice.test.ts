@@ -77,7 +77,7 @@ describe("runGenerateVideoVoice", () => {
   });
 
   it("does not store a voice when the upload fails", async () => {
-    const storage = { put: async () => Promise.reject(new Error("R2 upload failed: HTTP 403")) };
+    const storage = { put: async () => Promise.reject(new Error("R2 upload failed: HTTP 403")), get: async () => Buffer.alloc(0) };
     await expect(runGenerateVideoVoice({ db, tts: fakeTts(), storage, now: () => NOW }, { videoId })).rejects.toThrow(/403/);
     const [row] = await db.select().from(schema.videos).where(eq(schema.videos.id, videoId));
     expect(row!.voiceUrl).toBeNull();

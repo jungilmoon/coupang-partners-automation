@@ -1,0 +1,200 @@
+// Step 12: QA for rendered videos. Pure parts: measuring audio/frames, comparing the transcript,
+// and the verdict. The completion criterion: five faulty videos are all caught, a normal one passes.
+import { describe, expect, it } from "vitest";
+import { buildRenderProps } from "./video-render";
+import {
+  QaMeasurementsSchema,
+  analyzeAudio,
+  analyzeFrames,
+  evaluateQa,
+  photoFindingFromText,
+  textMatchRatio,
+  type QaInput,
+  type QaMeasurements,
+} from "./video-qa";
+import type { VideoScript, VideoVoice } from "./videos";
+
+const script: VideoScript = {
+  hook: "손이 편한 위생장갑, 고르기 전에 이것만 보세요",
+  scenes: [
+    { kind: "intro", narration: "위생장갑 고를 때 뭘 봐야 할지 헷갈리시죠?", caption: "손이 편한 위생장갑" },
+    { kind: "product", productId: 1, narration: "먼저 코멧 위생장갑은 착용감이 좋아요.", caption: "코멧 위생장갑" },
+    { kind: "product", productId: 2, narration: "브릭글로 도톰형은 튼튼해요.", caption: "브릭글로 도톰형" },
+    { kind: "compare", narration: "두께와 질감을 먼저 보세요.", caption: "두께와 질감" },
+    { kind: "summary", narration: "정리하면 두께와 포장 방식부터 보시면 돼요.", caption: "두께·포장 확인" },
+  ],
+};
+const voice: VideoVoice = {
+  voice: "ko-KR-Chirp3-HD-Orus",
+  sampleRate: 24000,
+  totalMs: 20_000,
+  scenes: [
+    { index: 0, startMs: 0, durationMs: 3700 },
+    { index: 1, startMs: 4000, durationMs: 3700 },
+    { index: 2, startMs: 8000, durationMs: 3700 },
+    { index: 3, startMs: 12000, durationMs: 3700 },
+    { index: 4, startMs: 16000, durationMs: 4000 },
+  ],
+};
+const props = buildRenderProps({ code: "9TJ", script, voice, productImages: { 1: "https://ads-partners.coupang.com/a.jpg" } });
+const spoken = script.scenes.map((s) => s.narration).join(" ");
+
+const goodMeasurements: QaMeasurements = {
+  width: 1080,
+  height: 1920,
+  fps: 30,
+  durationSec: 23,
+  hasAudio: true,
+  meanDb: -20,
+  silences: [{ startMs: 20_200, endMs: 23_000 }],
+  blackRanges: [],
+  frozenRanges: [],
+};
+
+const normal = (): QaInput => ({
+  props,
+  script,
+  allowedNumbersText: "손이 편한 위생장갑 코멧 위생장갑 브릭글로 도톰형",
+  measurements: structuredClone(goodMeasurements),
+  transcript: spoken,
+  productPhotos: [{ sceneIndex: 1, price: false, discount: false, text: "FOOD GLOVES 500매" }],
+  recentScripts: [{ code: "AB2", text: "에어프라이어 고를 때는 용량부터 보세요" }],
+});
+
+const failed = (input: QaInput) =>
+  evaluateQa(input)
+    .items.filter((i) => i.status === "fail")
+    .map((i) => i.key);
+
+describe("audio and frame measurements", () => {
+  const rate = 16000;
+  const tone = (ms: number, amp = 8000) => Array.from({ length: (rate * ms) / 1000 }, (_, i) => Math.round(amp * Math.sin(i / 3)));
+  const quiet = (ms: number) => Array.from({ length: (rate * ms) / 1000 }, () => 0);
+
+  it("finds silences longer than the minimum and the mean loudness", () => {
+    const pcm = Int16Array.from([...tone(2000), ...quiet(1500), ...tone(1000), ...quiet(300), ...tone(500)]);
+    const a = analyzeAudio(pcm, rate);
+    expect(a.silences).toEqual([{ startMs: 2000, endMs: 3500 }]);
+    expect(a.meanDb).toBeGreaterThan(-20);
+    expect(a.meanDb).toBeLessThan(0);
+  });
+
+  it("finds black and frozen stretches in small grayscale frames (2 per second)", () => {
+    const size = 64 * 114;
+    const noisy = (seed: number) => Uint8Array.from({ length: size }, (_, i) => (i * 37 + seed * 101) % 200);
+    const black = () => new Uint8Array(size);
+    const still = noisy(7);
+    const frames = [noisy(1), noisy(2), black(), black(), black(), noisy(3), still, still, still, still, still, still, noisy(4)];
+    const f = analyzeFrames(frames, 2);
+    expect(f.blackRanges).toEqual([{ startMs: 1000, endMs: 2500 }]);
+    expect(f.frozenRanges).toEqual([{ startMs: 3000, endMs: 6000 }]);
+  });
+
+  it("keeps the measurement payload small and strict", () => {
+    expect(QaMeasurementsSchema.parse(goodMeasurements)).toEqual(goodMeasurements);
+    expect(QaMeasurementsSchema.safeParse({ ...goodMeasurements, extra: 1 }).success).toBe(false);
+    const many = Array.from({ length: 50 }, (_, i) => ({ startMs: i * 10, endMs: i * 10 + 5 }));
+    expect(QaMeasurementsSchema.safeParse({ ...goodMeasurements, silences: many }).success).toBe(false);
+  });
+});
+
+describe("product photo text (read by the vision model, judged here)", () => {
+  it("flags prices and sale text but not package text like 500매 or 100%", () => {
+    // The five real 9TJ photos (2026-12-18): no price, no sale text.
+    for (const text of [
+      "Plus\nFOOD GLOVES\n이진의생장갑\nEZ'n",
+      "POLY-GLOVE\nReady Mismo\nhttp://readyglove.co.kr\n3개",
+      "BRICKGLO\n24CM X 28CM\n500매",
+      "comet comfortable sanitary gloves\n500\n100%",
+      "NONE",
+    ]) {
+      expect(photoFindingFromText(0, text), text).toMatchObject({ price: false, discount: false });
+    }
+    expect(photoFindingFromText(0, "특가 12,900원")).toMatchObject({ price: true, discount: true });
+    expect(photoFindingFromText(0, "₩15000")).toMatchObject({ price: true });
+    expect(photoFindingFromText(0, "30% OFF")).toMatchObject({ price: false, discount: true });
+    expect(photoFindingFromText(0, "SALE")).toMatchObject({ discount: true });
+    expect(photoFindingFromText(0, "NONE")).toMatchObject({ text: "" });
+  });
+});
+
+describe("transcript comparison", () => {
+  it("ignores spaces and punctuation and scores the character match", () => {
+    expect(textMatchRatio("먼저 코멧 위생장갑은, 좋아요.", "먼저코멧위생장갑은 좋아요")).toBe(1);
+    expect(textMatchRatio("코멧 위생장갑", "고멧 위생장갑")).toBeGreaterThan(0.8);
+    expect(textMatchRatio("코멧 위생장갑", "전혀 다른 말")).toBeLessThan(0.3);
+  });
+});
+
+describe("evaluateQa: five faulty videos are caught and a normal one passes (step 12 criterion)", () => {
+  it("passes the normal video", () => {
+    const r = evaluateQa(normal());
+    expect(r.verdict).toBe("pass");
+    expect(r.items.every((i) => i.status === "pass")).toBe(true);
+    expect(r.technicalFailure).toBe(false);
+  });
+
+  it("1. a silence over a second inside the narration", () => {
+    const input = normal();
+    input.measurements!.silences.push({ startMs: 8500, endMs: 10_000 });
+    expect(failed(input)).toEqual(["audio"]);
+    const r = evaluateQa(input);
+    expect(r.technicalFailure).toBe(true);
+    expect(r.items.find((i) => i.key === "audio")!.scenes).toEqual([3]);
+  });
+
+  it("2. black frames", () => {
+    const input = normal();
+    input.measurements!.blackRanges.push({ startMs: 12_500, endMs: 13_500 });
+    expect(failed(input)).toEqual(["screen"]);
+    expect(evaluateQa(input).technicalFailure).toBe(true);
+  });
+
+  it("3. wrong size, frame rate or length", () => {
+    const input = normal();
+    input.measurements = { ...input.measurements!, width: 720, height: 1280 };
+    expect(failed(input)).toEqual(["spec"]);
+    const long = normal();
+    long.measurements = { ...long.measurements!, durationSec: 61 };
+    expect(failed(long)).toEqual(["spec"]);
+  });
+
+  it("4. the narration does not say what the script says (misread product name)", () => {
+    const input = normal();
+    input.transcript = spoken.replace("브릭글로 도톰형은", "브릭 그로 두톰 형은").replace("코멧 위생장갑은", "고맷 위생 장갑은");
+    const r = evaluateQa(input);
+    expect(failed(input)).toEqual(["voice"]);
+    expect(r.items.find((i) => i.key === "voice")!.scenes).toEqual([2, 3]);
+    expect(r.technicalFailure).toBe(false);
+  });
+
+  it("5. a price drawn inside a product photo", () => {
+    const input = normal();
+    input.productPhotos = [photoFindingFromText(1, "EZ'n 위생장갑\n9,900원\n30% 할인")];
+    const r = evaluateQa(input);
+    expect(failed(input)).toEqual(["screen"]);
+    expect(r.items.find((i) => i.key === "screen")!.scenes).toEqual([2]);
+    expect(r.technicalFailure).toBe(false);
+  });
+
+  it("also catches money or a forbidden word heard in the narration, and near-duplicates", () => {
+    const money = normal();
+    money.transcript = `${spoken} 지금 9,900원이에요`;
+    expect(failed(money)).toContain("facts");
+    const dup = normal();
+    dup.recentScripts = [{ code: "XY3", text: script.scenes.map((s) => s.narration).join(" ") }];
+    expect(failed(dup)).toEqual(["duplicate"]);
+  });
+
+  it("reports a check it could not run as skipped, not passed or failed", () => {
+    const input = normal();
+    input.transcript = null;
+    input.productPhotos = [{ sceneIndex: 1, error: "license not accepted" }];
+    input.measurements = null;
+    const r = evaluateQa(input);
+    expect(r.items.find((i) => i.key === "voice")!.status).toBe("skip");
+    expect(r.items.find((i) => i.key === "spec")!.status).toBe("skip");
+    expect(r.verdict).toBe("incomplete");
+    expect(r.items.some((i) => i.status === "fail")).toBe(false);
+  });
+});

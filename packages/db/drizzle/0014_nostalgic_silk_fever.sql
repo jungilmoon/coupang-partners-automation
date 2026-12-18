@@ -1,0 +1,1 @@
+ALTER TABLE "videos" ADD COLUMN "qa_json" jsonb;

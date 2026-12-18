@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { redact, runCiRender } from "./ci-core";
+import { measureVideo } from "./measure";
 import { renderShort } from "./render";
 
 const { values } = parseArgs({ options: { code: { type: "string" }, "render-id": { type: "string" } } });
@@ -19,8 +20,9 @@ try {
     env: process.env,
     workDir: mkdtempSync(join(tmpdir(), "cashpick-ci-")),
     render: renderShort,
+    measure: (video, wav) => measureVideo(video, wav),
   });
-  console.log(`rendered ${values.code}: ${r.durationSec}s`);
+  console.log(`rendered ${values.code}: ${r.durationSec}s${r.measured ? " (QA measured)" : " (QA measurement failed)"}`);
 } catch (e) {
   console.error(`render failed: ${redact(e instanceof Error ? e.message : String(e), process.env)}`);
   process.exit(1);

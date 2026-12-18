@@ -456,6 +456,8 @@ describe("constraints", () => {
       // Step 11-3b: the GitHub Actions render in flight and when its MP4 arrived (files live in R2).
       "render_id",
       "rendered_at",
+      // Step 12: QA measurements and report (JSON).
+      "qa_json",
     ]);
     expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
   });

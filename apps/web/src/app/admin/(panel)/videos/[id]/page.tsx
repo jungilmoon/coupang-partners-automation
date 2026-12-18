@@ -19,9 +19,18 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../../action-button";
-import { generateVideoVoiceAction, renderVideoAction, setProductVideoImageAction } from "../../actions";
+import { generateVideoVoiceAction, renderVideoAction, runVideoQaAction, setProductVideoImageAction } from "../../actions";
 
 export const metadata = { title: "영상 대본" };
+
+const QA_VERDICT_LABELS = { pass: "통과", fail: "실패", incomplete: "일부 확인 못함" } as const;
+const QA_VERDICT_STYLE = {
+  pass: "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300",
+  fail: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300",
+  incomplete: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300",
+} as const;
+const QA_STATUS_LABELS = { pass: "통과", fail: "실패", skip: "확인 못함" } as const;
+const QA_STATUS_STYLE = { pass: "text-green-700", fail: "text-red-600", skip: "text-amber-600" } as const;
 
 const SCENE_KIND_LABELS = { intro: "도입", product: "상품", compare: "비교", summary: "정리" } as const;
 
@@ -150,6 +159,49 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
           <ActionButton action={renderVideoAction.bind(null, video.id)} label={video.videoKey ? "다시 렌더링" : "영상 만들기(렌더링)"} />
         )}
       </section>
+
+      {(video.status === "in_review" || video.qa?.report) && (
+        <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-semibold">QA 리포트</h2>
+            {video.qa?.report && (
+              <span className={`badge ${QA_VERDICT_STYLE[video.qa.report.verdict]}`}>{QA_VERDICT_LABELS[video.qa.report.verdict]}</span>
+            )}
+            {video.qa?.report && (
+              <span className="text-xs text-neutral-500">
+                {new Date(video.qa.report.checkedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} 검사
+                {video.qa.autoRetries > 0 && ` · 자동 재렌더링 ${video.qa.autoRetries}회`}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-neutral-500">
+            렌더링이 끝나면 자동으로 검사합니다(측정값, Whisper 받아쓰기, 상품 사진 확인, 계산 검사. 모두 무료 한도). 렌더링 오류는 한 번 자동으로 다시 렌더링하고, 내용 문제는 사람이 판단합니다.
+          </p>
+          {video.qa?.report ? (
+            <ul className="flex flex-col gap-1">
+              {video.qa.report.items.map((i) => (
+                <li key={i.key} className="flex flex-wrap gap-2">
+                  <span className={`w-16 shrink-0 font-semibold ${QA_STATUS_STYLE[i.status]}`}>{QA_STATUS_LABELS[i.status]}</span>
+                  <span className="w-28 shrink-0">{i.label}</span>
+                  <span className="min-w-0 flex-1 text-neutral-600 dark:text-neutral-400">
+                    {i.detail}
+                    {i.scenes.length > 0 && ` (장면 ${i.scenes.join(", ")})`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-neutral-500">아직 검사 결과가 없습니다.</p>
+          )}
+          {video.qa?.report?.transcript && (
+            <details className="text-xs">
+              <summary className="cursor-pointer text-neutral-500">받아쓴 음성 보기</summary>
+              <p className="mt-1 whitespace-pre-wrap">{video.qa.report.transcript}</p>
+            </details>
+          )}
+          {video.status === "in_review" && <ActionButton action={runVideoQaAction.bind(null, video.id)} label="QA 다시 검사" />}
+        </section>
+      )}
 
       {script ? (
         <>

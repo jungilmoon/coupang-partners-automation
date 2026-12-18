@@ -445,3 +445,17 @@ export async function setProductVideoImageAction(productId: number, optOut: bool
     message: optOut ? "이 상품은 영상에 이미지 없이 아이콘으로 나옵니다. 다시 렌더링하면 반영됩니다." : "이 상품 이미지를 영상에 다시 씁니다. 다시 렌더링하면 반영됩니다.",
   };
 }
+
+/** Step 12: run the QA checks again on a rendered video (Whisper + vision on the Workers AI free tier). */
+export async function runVideoQaAction(videoId: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const video = await getVideoForRender(getDb(), videoId);
+  if (!video) return { error: "영상을 찾을 수 없습니다." };
+  if (video.status !== "in_review" || !video.videoKey) return { error: "렌더링이 끝난(검수 대기) 영상만 QA할 수 있습니다." };
+  try {
+    await enqueueVideo("qa-video", { videoId });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  return { ok: true, message: "QA 검사를 요청했습니다. 1분쯤 뒤 새로고침하세요." };
+}

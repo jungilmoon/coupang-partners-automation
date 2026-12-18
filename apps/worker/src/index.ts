@@ -15,6 +15,7 @@ import {
   VIDEO_JOB_LABELS,
   VIDEO_QUEUE,
   isReferenceJobName,
+  enqueueVideoJob,
   isVideoJobName,
   parseJobPayload,
   parseReferenceJobPayload,
@@ -24,7 +25,7 @@ import {
   type ReferenceJobName,
   type VideoJobName,
 } from "@repo/jobs";
-import { createReferenceClients, createRenderClients, createVoiceClients, describeReferenceError, isReferenceMock } from "@repo/video";
+import { createQaClients, createReferenceClients, createRenderClients, createVoiceClients, describeReferenceError, isReferenceMock } from "@repo/video";
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { loadRootEnv } from "./env";
@@ -117,6 +118,11 @@ async function processVideo(job: Job) {
       voice: () => createVoiceClients(db, process.env),
       // Same for rendering: without the GitHub token only the render job fails.
       render: () => createRenderClients(db, process.env),
+      // QA (step 12): one automatic re-render goes back on the same queue.
+      qa: () => ({
+        ...createQaClients(db, process.env),
+        requeueRender: (videoId: number) => enqueueVideoJob("render-video", { videoId, trigger: "manual" }, { connection }),
+      }),
     },
   );
 }

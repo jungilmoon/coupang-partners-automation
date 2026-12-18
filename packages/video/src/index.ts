@@ -5,3 +5,4 @@ export * from "./script";
 export * from "./voice";
 export * from "./backdrops";
 export * from "./render";
+export * from "./qa";

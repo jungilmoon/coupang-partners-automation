@@ -5,8 +5,10 @@ import { RenderCallbackSchema, completeVideoRender, verifyRenderCallback } from 
 import { revalidateTag } from "next/cache";
 import { PUBLIC_TAG } from "../../../lib/cache-tags";
 import { getDb } from "@/lib/db";
+import { enqueueVideo } from "@/lib/queue";
 
-const MAX_BODY = 4_096;
+/** The result plus QA measurements (at most 20 ranges per kind). */
+const MAX_BODY = 8_192;
 
 export async function POST(request: Request) {
   const secret = process.env.RENDER_CALLBACK_SECRET;
@@ -31,5 +33,13 @@ export async function POST(request: Request) {
   // A stale or unknown run is not an error for the caller: nothing changed (409 for the logs).
   if (!result.applied) return Response.json({ applied: false }, { status: 409 });
   revalidateTag(PUBLIC_TAG, { expire: 0 });
+  // Step 12: check the new video right away (the worker calls Workers AI; nothing heavy here).
+  if (payload.data.ok) {
+    try {
+      await enqueueVideo("qa-video", { videoId: result.videoId });
+    } catch (e) {
+      console.error("[render-callback] could not queue QA", e instanceof Error ? e.message : e);
+    }
+  }
   return Response.json({ applied: true, status: result.status });
 }

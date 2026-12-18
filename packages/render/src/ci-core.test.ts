@@ -78,7 +78,7 @@ describe("runCiRender", () => {
 
   it("downloads the inputs, uploads MP4 and thumbnails, and reports success with a valid signature", async () => {
     const w = fakeWorld(manifest);
-    expect(await runCiRender({ code: "K7P", renderId: "run-1", env, workDir: workDir(), render: fakeRender, fetch: w.fetch })).toEqual({ durationSec: 20 });
+    expect(await runCiRender({ code: "K7P", renderId: "run-1", env, workDir: workDir(), render: fakeRender, fetch: w.fetch })).toEqual({ durationSec: 20, measured: false });
     expect(Object.fromEntries(w.puts)).toEqual({
       "videos/K7P/cover.jpg": { type: "image/jpeg", size: 10 },
       "videos/K7P/og.jpg": { type: "image/jpeg", size: 8 },
@@ -87,6 +87,27 @@ describe("runCiRender", () => {
     const [cb] = w.callbacks;
     expect(JSON.parse(cb!.body)).toEqual({ code: "K7P", renderId: "run-1", ok: true, durationSec: 20 });
     expect(verifyRenderCallback(env.RENDER_CALLBACK_SECRET, cb!.body, cb!.sig)).toBe(true);
+  });
+
+  it("sends the QA measurements with a successful render, and still reports success if measuring fails", async () => {
+    const m = { width: 1080, height: 1920, fps: 30, durationSec: 20, hasAudio: true, meanDb: -20, silences: [], blackRanges: [], frozenRanges: [] };
+    const w = fakeWorld(manifest);
+    await runCiRender({ code: "K7P", renderId: "run-1", env, workDir: workDir(), render: fakeRender, measure: async () => m, fetch: w.fetch });
+    expect(JSON.parse(w.callbacks[0]!.body)).toEqual({ code: "K7P", renderId: "run-1", ok: true, durationSec: 20, measurements: m });
+    const w2 = fakeWorld(manifest);
+    const r = await runCiRender({
+      code: "K7P",
+      renderId: "run-1",
+      env,
+      workDir: workDir(),
+      render: fakeRender,
+      measure: async () => {
+        throw new Error("ffprobe missing");
+      },
+      fetch: w2.fetch,
+    });
+    expect(r.measured).toBe(false);
+    expect(JSON.parse(w2.callbacks[0]!.body)).toEqual({ code: "K7P", renderId: "run-1", ok: true, durationSec: 20 });
   });
 
   it("refuses a manifest from another run and reports the failure without uploading", async () => {
