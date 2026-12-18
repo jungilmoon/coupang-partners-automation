@@ -934,7 +934,7 @@ YouTube(videos.insert, OAuth), Instagram Reels(media_type=REELS), Threads(VIDEO 
 - AI 배경이 들어간 영상이므로 AI 생성 표시를 켭니다(유튜브 `containsSyntheticMedia`, 인스타 `is_ai_generated`, 스레드 `is_made_with_ai`).
 - 캡션 첫 줄은 대가성 문구, 다음은 "프로필 링크 → 코드", 사이트 주소, 해시태그입니다. 가격은 넣지 않습니다.
 - **13-1 유튜브 쇼츠(운영자 결정: 캐시픽 전용 채널 새로 만듦):**
-  - 연결: `/admin/settings/channels`의 "유튜브 연결"이 Google OAuth(`youtube.upload`, `youtube.readonly`, 오프라인 접근)로 갱신 토큰을 받습니다. 토큰은 `SOCIAL_TOKEN_KEY`로 AES-256-GCM 암호화해 `social_accounts`에 둡니다. OAuth 동의 화면은 "프로덕션"(검증 없음)으로 둡니다(테스트 상태는 갱신 토큰이 7일 만료).
+  - 연결: `/admin/settings/channels`의 "유튜브 연결"이 Google OAuth(`youtube.upload`, `youtube.readonly`, `youtube.force-ssl`(올린 영상 정보 수정, 13-1c에서 추가), 오프라인 접근)로 갱신 토큰을 받습니다. 토큰은 `SOCIAL_TOKEN_KEY`로 AES-256-GCM 암호화해 `social_accounts`에 둡니다. OAuth 동의 화면은 "프로덕션"(검증 없음)으로 둡니다(테스트 상태는 갱신 토큰이 7일 만료).
   - 업로드: 워커 `upload-youtube` 작업이 R2의 MP4를 이어 올리기(resumable)로 올리고, `cover.jpg`를 썸네일로 지정합니다(실패해도 업로드는 성공으로 둠). 공개 범위는 테스트 모드면 비공개, 아니면 공개입니다.
   - 제목은 훅 + `#Shorts`(100자 이내), 설명은 대가성 문구 → 프로필 링크와 코드 → 사이트 주소 → 해시태그. 카테고리 26(노하우/스타일), 아동용 아님, AI 생성 표시 켬.
   - 기록: `social_posts`(영상, 플랫폼, 캡션, 상태, 외부 ID, 주소, 오류). 업로드 호출은 `api_usage`(youtube-upload)에 먼저 기록하고 하루 10회로 제한합니다.

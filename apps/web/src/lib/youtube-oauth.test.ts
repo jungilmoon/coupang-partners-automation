@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { buildYoutubeAuthUrl, exchangeYoutubeCode, revokeGoogleToken } from "./youtube-oauth";
 
 describe("YouTube OAuth", () => {
-  it("asks for upload + read-only scopes, offline access and consent, with our state", () => {
+  it("asks for upload, read-only and edit (force-ssl) scopes, offline access and consent, with our state", () => {
     const u = new URL(buildYoutubeAuthUrl({ clientId: "cid", redirectUri: "https://cashpick.kr/admin/settings/channels/youtube/callback", state: "s1" }));
     expect(u.origin + u.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
-    expect(u.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly");
+    expect(u.searchParams.get("scope")).toBe(
+      "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.force-ssl",
+    );
     expect(u.searchParams.get("access_type")).toBe("offline");
     expect(u.searchParams.get("prompt")).toBe("consent");
     expect(u.searchParams.get("state")).toBe("s1");
