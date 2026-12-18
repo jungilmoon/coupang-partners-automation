@@ -99,6 +99,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 대본은 기본으로 가이드 글을 조립합니다(`assembleVideoScript`, LLM 호출 없음). Claude 대본은 `VIDEO_SCRIPT_MODE=llm`일 때만 씁니다.
   - 대본은 사람이 말하듯 씁니다(운영자 요청).
     - 해요체로 바꾸고(`toHaeyo`), 조사는 받침에 맞춥니다(`withJosa`).
+    - 영문 약자 뒤에 한글 읽기가 붙은 이름("EZn이지엔")은 내레이션에서 한글만 읽습니다(`sayableName`). 자막은 원래 표기입니다. QA의 Whisper에는 상품 이름을 힌트로 줍니다.
     - 상품은 짧은 이름(`spokenProductNames`)으로 부르고, "N번째 상품"이나 한 가지 틀의 반복은 쓰지 않습니다.
     - 설명용 문장과 "10종 x 10p" 같은 표기는 읽지 않습니다.
     - 규칙을 바꾸면 `video-assemble.test.ts`의 운영 픽스처(9TJ)로 확인합니다.

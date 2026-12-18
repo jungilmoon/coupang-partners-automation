@@ -186,6 +186,16 @@ describe("evaluateQa: five faulty videos are caught and a normal one passes (ste
     expect(failed(dup)).toEqual(["duplicate"]);
   });
 
+  it("accepts a brand heard either as said or as written (\"이지엔\" / \"EZN\")", () => {
+    const input = normal();
+    input.script = structuredClone(script);
+    input.script.scenes[1] = { ...input.script.scenes[1]!, caption: "EZn이지엔 플러스", narration: "먼저 이지엔 플러스는 착용감이 좋아요." };
+    for (const heard of ["먼저 이지엔 플러스는 착용감이 좋아요.", "먼저 EZN 플러스는 착용감이 좋아요."]) {
+      input.transcript = spoken.replace("먼저 코멧 위생장갑은 착용감이 좋아요.", heard);
+      expect(evaluateQa(input).items.find((i) => i.key === "voice")!.scenes).toEqual([]);
+    }
+  });
+
   it("reports a check it could not run as skipped, not passed or failed", () => {
     const input = normal();
     input.transcript = null;

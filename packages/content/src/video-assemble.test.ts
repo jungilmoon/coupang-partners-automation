@@ -1,7 +1,7 @@
 // Step 11 (free production): the video script is assembled from the published guide's own text,
 // without an LLM call, and must read like someone talking (2026-12-18 operator request).
 import { describe, expect, it } from "vitest";
-import { MAX_ASSEMBLED_PRODUCTS, assembleVideoScript, spokenProductNames, toHaeyo, withJosa } from "./video-assemble";
+import { MAX_ASSEMBLED_PRODUCTS, assembleVideoScript, sayableName, spokenProductNames, toHaeyo, withJosa } from "./video-assemble";
 import {
   VIDEO_SCRIPT_MAX_SEC,
   VideoScriptError,
@@ -197,7 +197,19 @@ describe("assembleVideoScript", () => {
     const script = assembleVideoScript(GLOVES);
     const products = script.scenes.filter((s) => s.kind === "product");
     expect(products.map((s) => s.caption)).toEqual(["코멧 위생장갑", "브릭글로 도톰형", "EZn이지엔 플러스", "EZn이지엔 라이트", "레디홈 케이스형"]);
-    products.forEach((s) => expect(s.narration).toContain(s.caption));
+    products.forEach((s) => expect(s.narration).toContain(sayableName(s.caption)));
+    // The Latin brand is not read before its Hangul reading (TTS said "이지엔 이지엔", QA 2026-12-18).
+    expect(products[2]!.narration).toContain("이지엔 플러스");
+    expect(products[2]!.narration).not.toContain("EZn");
+  });
+
+  it("says a Latin brand with a Hangul reading only once", () => {
+    expect(sayableName("EZn이지엔 플러스")).toBe("이지엔 플러스");
+    expect(sayableName("LG엘지 퓨리케어")).toBe("엘지 퓨리케어");
+    // Not a reading of the letters: keep both ("LG전자" is said "엘지전자").
+    expect(sayableName("LG전자 퓨리케어")).toBe("LG전자 퓨리케어");
+    expect(sayableName("BRICKGLO 도톰형")).toBe("BRICKGLO 도톰형");
+    expect(sayableName("코멧 위생장갑")).toBe("코멧 위생장갑");
   });
 
   it("uses the guide's bestFor (without its ending) and spoken pros", () => {

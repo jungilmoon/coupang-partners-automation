@@ -4,6 +4,9 @@
 // sentence frame per product, particles that follow the last syllable. Sentences that cannot be
 // turned into spoken style, or that carry numbers missing from the title or product names, are
 // skipped; the result must pass the same validateVideoScript as LLM scripts.
+import { sayableName } from "./spoken-name";
+
+export { sayableName };
 import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
 import {
   NARRATION_CHARS_PER_SEC,
@@ -209,7 +212,7 @@ export function assembleVideoScript(input: VideoScriptInput): VideoScript {
 
   const productLine = (i: number, level: number): string => {
     const p = products[i]!;
-    const name = names[i] || topic;
+    const name = sayableName(names[i] || topic);
     const who = whoFrom(p.bestFor);
     const whoSafe = who && safe(who) ? who : null;
     const pro = level === 0 ? (p.pros ?? []).map(spoken).find((x): x is string => x !== null) : undefined;

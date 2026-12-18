@@ -31,13 +31,14 @@ describe("QA clients on Workers AI", () => {
     const fetch = vi.fn(async (_u: string, _i?: RequestInit) => Response.json({ success: true, result: { text: "먼저 코멧 위생장갑은 좋아요." } }));
     const qa = createWorkersAiQa({ accountId: "a".repeat(32), token: TOKEN, db, fetch, now: () => NOW });
     const wav24 = buildWav(Buffer.alloc(24000 * 2), 24000);
-    expect(await qa.transcribe(wav24)).toBe("먼저 코멧 위생장갑은 좋아요.");
+    expect(await qa.transcribe(wav24, "코멧 위생장갑, 레디홈 케이스형")).toBe("먼저 코멧 위생장갑은 좋아요.");
     const [url, init] = fetch.mock.calls[0]!;
     expect(url).toMatch(/\/ai\/run\/@cf\/openai\/whisper-large-v3-turbo$/);
     expect(url).not.toContain(TOKEN);
     expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
     const body = JSON.parse(String(init?.body));
     expect(body.language).toBe("ko");
+    expect(body.initial_prompt).toBe("코멧 위생장갑, 레디홈 케이스형");
     expect(parseWav(Buffer.from(body.audio, "base64")).sampleRate).toBe(16000);
     expect(await uses("whisper")).toBe(1);
   });

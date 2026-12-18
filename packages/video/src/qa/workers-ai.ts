@@ -27,7 +27,8 @@ export class WorkersAiQaError extends Error {
 }
 
 export interface QaAi {
-  transcribe(wav: Buffer): Promise<string>;
+  /** `hint`: product names (Whisper's initial_prompt) so rare names are heard as written. */
+  transcribe(wav: Buffer, hint?: string): Promise<string>;
   /** Every piece of text the model can read in a product photo ("" when none). */
   readPhotoText(image: Buffer): Promise<string>;
 }
@@ -88,8 +89,13 @@ export function createWorkersAiQa({
     return json.result;
   }
   return {
-    async transcribe(wav) {
-      const result = await run(WHISPER, "whisper", { audio: resampleTo16k(wav).toString("base64"), language: "ko", task: "transcribe" });
+    async transcribe(wav, hint) {
+      const result = await run(WHISPER, "whisper", {
+        audio: resampleTo16k(wav).toString("base64"),
+        language: "ko",
+        task: "transcribe",
+        ...(hint ? { initial_prompt: hint.slice(0, 300) } : {}),
+      });
       if (typeof result.text !== "string") throw new WorkersAiQaError(200, "Whisper answer had no text");
       return result.text;
     },

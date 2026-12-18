@@ -5,6 +5,7 @@ import { z } from "zod";
 import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
 import { DISCLOSURE_TEXT } from "./disclosure";
 import { RENDER_FPS, RENDER_HEIGHT, RENDER_MAX_MS, RENDER_WIDTH, SUBTITLE_MAX_CHARS } from "./render-constants";
+import { nameVariants } from "./spoken-name";
 import { similarity } from "./text";
 import type { RenderProps } from "./video-render";
 import type { VideoScript } from "./videos";
@@ -156,13 +157,6 @@ function bestWindowMatch(name: string, heard: string): number {
   return best;
 }
 
-/** How a product name should sound: its Hangul and digits when it has Hangul (TTS reads Latin letters as sounds). */
-function spokenKey(name: string): string {
-  const p = plain(name);
-  const hangul = p.replace(/[^\p{Script=Hangul}\p{N}]/gu, "");
-  return hangul.length >= 2 ? hangul : p;
-}
-
 // --- Report ---
 
 export const QA_VOICE_MATCH_MIN = 0.95;
@@ -280,7 +274,7 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
     const ratio = textMatchRatio(expected, transcript);
     const heard = plain(transcript);
     const misread = script.scenes.flatMap((s, i) =>
-      s.kind === "product" && bestWindowMatch(spokenKey(s.caption), heard) < QA_NAME_MATCH_MIN ? [i + 1] : [],
+      s.kind === "product" && Math.max(...nameVariants(s.caption).map((v) => bestWindowMatch(plain(v), heard))) < QA_NAME_MATCH_MIN ? [i + 1] : [],
     );
     const issues: string[] = [];
     if (ratio < QA_VOICE_MATCH_MIN) issues.push(`대본과 일치율 ${(ratio * 100).toFixed(1)}%(기준 ${QA_VOICE_MATCH_MIN * 100}%)`);

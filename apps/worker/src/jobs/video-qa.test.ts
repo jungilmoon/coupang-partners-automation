@@ -62,13 +62,21 @@ describe("runQaVideo", () => {
   const qaState = async () => QaStateSchema.parse((await db.select().from(schema.videos).where(eq(schema.videos.id, videoId)))[0]!.qaJson);
 
   it("passes a good video: transcript, product photo and computed checks, and stores the report", async () => {
-    const ai = fakeAi();
+    const hints: (string | undefined)[] = [];
+    const ai = fakeAi({
+      transcribe: async (_wav, hint) => {
+        hints.push(hint);
+        return narration;
+      },
+    });
     const requeued: number[] = [];
     const detail = await runQaVideo({ db, now: () => NOW, storage, ai, fetch: async () => jpeg(), requeueRender: async (id) => void requeued.push(id) }, { videoId });
     const state = await qaState();
     expect(state.report?.verdict).toBe("pass");
     expect(state.report?.items.map((i) => i.status)).toEqual(Array(8).fill("pass"));
     expect(ai.photos).toBe(1);
+    // Whisper gets the product names as said.
+    expect(hints[0]).toMatch(/,/);
     expect(detail).toEqual({ videoId, failed: 0, skipped: 0, retried: 0 });
     expect(requeued).toEqual([]);
   });
