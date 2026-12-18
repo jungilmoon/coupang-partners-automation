@@ -216,6 +216,7 @@ export {
 } from "./video-qa";
 export { fetchCoupangImage } from "./coupang-image";
 export {
+  buildYoutubeTags,
   buildYoutubeText,
   createSocialPost,
   decryptToken,

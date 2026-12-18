@@ -26,6 +26,25 @@ export interface YoutubeUploadDeps {
   key: Buffer;
 }
 
+/**
+ * The cover (the video's first screen) as the thumbnail. YouTube ignores a thumbnail sent while
+ * the video is still processing (seen on 9TJ, 2026-12-19), so this waits for processing first.
+ * A failure is a note, not a failed upload: the first frame is the cover anyway.
+ */
+async function setCover(deps: YoutubeUploadDeps, yt: YoutubeUploader, youtubeId: string, code: string): Promise<string | null> {
+  try {
+    const status = await yt.waitForProcessing(youtubeId, {
+      beforeCall: () => recordCall(deps.db, { provider: "youtube-upload", endpoint: "videos.list", now: deps.now() }),
+    });
+    if (status === "processing") return "유튜브가 아직 영상을 처리 중이라 표지를 지정하지 못했습니다. 몇 분 뒤 '유튜브 정보 업데이트'를 누르세요.";
+    await recordCall(deps.db, { provider: "youtube-upload", endpoint: "thumbnails.set", now: deps.now() });
+    await yt.setThumbnail(youtubeId, await deps.storage.get(videoRenderKeys(code).cover));
+    return null;
+  } catch (e) {
+    return `표지는 지정하지 못했습니다(${describeYoutubeError(e)}). 영상 첫 화면이 표지로 쓰입니다.`;
+  }
+}
+
 export async function runUploadYoutube(deps: YoutubeUploadDeps, { socialPostId }: { socialPostId: number }): Promise<JobDetail> {
   const { db } = deps;
   const post = await getSocialPostForUpload(db, socialPostId);
@@ -49,22 +68,51 @@ export async function runUploadYoutube(deps: YoutubeUploadDeps, { socialPostId }
     const yt = deps.youtube(account.token);
     const video = await deps.storage.get(post.videoKey);
     const visibility = post.visibility === "public" ? "public" : "private";
-    const { id, url } = await yt.upload({ video, title: post.title ?? post.caption.slice(0, 90), description: post.caption, privacy: visibility });
-    // The cover is the video's first frame anyway: a refused thumbnail (unverified channel,
-    // still processing) is noted, not a failed upload.
-    let note: string | null = null;
-    try {
-      await recordCall(db, { provider: "youtube-upload", endpoint: "thumbnails.set", now: deps.now() });
-      await yt.setThumbnail(id, await deps.storage.get(videoRenderKeys(post.code).cover));
-    } catch (e) {
-      note = `표지는 지정하지 못했습니다(${describeYoutubeError(e)}). 영상 첫 화면이 표지로 쓰입니다.`;
-    }
+    const text = { title: post.title ?? post.caption.slice(0, 90), description: post.caption, tags: post.tags ?? [] };
+    const { id, url } = await yt.upload({ video, ...text, privacy: visibility });
+    const note = await setCover(deps, yt, id, post.code);
     await updateSocialPost(db, socialPostId, { status: "published", externalId: id, url, error: note, publishedAt: deps.now() });
     if (visibility === "public") await markVideoDistributed(db, post.videoId, deps.now());
     return { socialPostId, videoId: post.videoId, public: visibility === "public" ? 1 : 0 };
   } catch (e) {
     const reason = e instanceof Error && e.name === "DailyLimitError" ? `오늘 유튜브 업로드 한도(${YOUTUBE_DAILY_UPLOADS}회)를 다 썼습니다.` : describeYoutubeError(e);
     await updateSocialPost(db, socialPostId, { status: "failed", error: sanitizeError(reason) });
+    throw e;
+  }
+}
+
+/**
+ * Step 13-1b: sends the row's (re-built) title, description and tags to the already uploaded
+ * video and sets the cover again. Nothing is re-uploaded.
+ */
+export async function runUpdateYoutube(deps: YoutubeUploadDeps, { socialPostId }: { socialPostId: number }): Promise<JobDetail> {
+  const { db } = deps;
+  const post = await getSocialPostForUpload(db, socialPostId);
+  if (!post) throw new Error(`업로드 기록 #${socialPostId}을 찾을 수 없습니다.`);
+  const fail = async (reason: string) => {
+    await updateSocialPost(db, socialPostId, { status: "failed", error: reason });
+    return new Error(reason);
+  };
+  if (post.platform !== "youtube" || !post.externalId) throw await fail("유튜브에 올라간 영상이 아니라 업데이트할 수 없습니다.");
+  const keep = async (reason: string) => {
+    await updateSocialPost(db, socialPostId, { status: "published", error: reason });
+    return new Error(reason);
+  };
+  if (!post.caption.startsWith(DISCLOSURE_TEXT)) throw await keep("설명 첫 줄에 대가성 문구가 없어 보내지 않았습니다.");
+  const account = await getSocialAccount(db, "youtube", deps.key);
+  if (!account) throw await keep("유튜브 채널이 연결되어 있지 않습니다. 채널 설정에서 먼저 연결하세요.");
+  try {
+    await reserveDailyCall(db, { provider: "youtube-upload", endpoint: "videos.update", limit: YOUTUBE_DAILY_UPLOADS * 3, now: deps.now() });
+    await updateSocialPost(db, socialPostId, { status: "uploading", error: null });
+    const yt = deps.youtube(account.token);
+    await yt.update(post.externalId, { title: post.title ?? post.caption.slice(0, 90), description: post.caption, tags: post.tags ?? [] });
+    const note = await setCover(deps, yt, post.externalId, post.code);
+    await updateSocialPost(db, socialPostId, { status: "published", error: note });
+    return { socialPostId, videoId: post.videoId, updated: 1 };
+  } catch (e) {
+    // The video is still on YouTube: keep it "published" (a "failed" row would re-open a
+    // duplicate public upload) and keep the reason.
+    await updateSocialPost(db, socialPostId, { status: "published", error: `정보 업데이트 실패: ${sanitizeError(describeYoutubeError(e))}` });
     throw e;
   }
 }

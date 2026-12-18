@@ -21,6 +21,8 @@ import {
   getAdminVideo,
   hasActiveSocialPost,
   hasPublicSocialPost,
+  getSocialPostForUpload,
+  updateSocialPost,
   listSocialAccounts,
   ttsUsage,
   TTS_DAILY_CALL_LIMIT,
@@ -533,9 +535,8 @@ export async function uploadYoutubeAction(videoId: number, visibility: "private"
   if (!(await listSocialAccounts(db)).some((a) => a.platform === "youtube")) return { error: "채널 연결에서 유튜브를 먼저 연결하세요." };
   if (await hasActiveSocialPost(db, videoId, "youtube")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
   if (visibility === "public" && (await hasPublicSocialPost(db, videoId, "youtube"))) return { error: "이 영상은 이미 유튜브에 공개로 올라가 있습니다." };
-  const topic = video.script.scenes[0]?.caption ?? video.postTitle;
-  const { title, description } = buildYoutubeText({ hook: video.script.hook, code: video.code, siteHost: new URL(siteUrl()).host, topic });
-  const socialPostId = await createSocialPost(db, { videoId, platform: "youtube", visibility, title, caption: description, now: new Date() });
+  const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: new URL(siteUrl()).host });
+  const socialPostId = await createSocialPost(db, { videoId, platform: "youtube", visibility, title, caption: description, tags, now: new Date() });
   try {
     await enqueueVideo("upload-youtube", { socialPostId });
   } catch {
@@ -543,4 +544,29 @@ export async function uploadYoutubeAction(videoId: number, visibility: "private"
   }
   refresh();
   return { ok: true, message: visibility === "private" ? "유튜브에 비공개로 올리는 중입니다. 1~2분 뒤 새로고침하세요." : "유튜브에 공개로 올리는 중입니다. 1~2분 뒤 새로고침하세요." };
+}
+
+/**
+ * Step 13-1b: re-send the title, description and tags (re-built from the current script) and the
+ * cover to a video already on YouTube. Nothing is re-uploaded.
+ */
+export async function updateYoutubeAction(socialPostId: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const db = getDb();
+  const post = await getSocialPostForUpload(db, socialPostId);
+  if (!post || post.platform !== "youtube" || !post.externalId) return { error: "유튜브에 올라간 영상이 아닙니다." };
+  if (post.status === "queued" || post.status === "uploading") return { error: "이미 처리 중입니다. 잠시 뒤 새로고침하세요." };
+  const video = await getAdminVideo(db, post.videoId);
+  if (!video?.script) return { error: "대본이 없습니다." };
+  const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: new URL(siteUrl()).host });
+  const previous = post.status;
+  await updateSocialPost(db, socialPostId, { status: "queued", title, caption: description, tags, error: null });
+  try {
+    await enqueueVideo("update-youtube", { socialPostId });
+  } catch {
+    await updateSocialPost(db, socialPostId, { status: previous, error: QUEUE_ERROR });
+    return { error: QUEUE_ERROR };
+  }
+  refresh();
+  return { ok: true, message: "유튜브에 제목·설명·태그와 표지를 다시 보내는 중입니다. 1~5분 뒤 새로고침하세요." };
 }

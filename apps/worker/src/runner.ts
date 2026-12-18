@@ -20,7 +20,7 @@ import { runGenerateVideoScript, type VideoDeps } from "./jobs/video-script";
 import { describeVoiceError, runGenerateVideoVoice, type VoiceDeps } from "./jobs/video-voice";
 import { describeRenderError, runRenderVideo, type RenderDeps } from "./jobs/video-render";
 import { runQaVideo, type QaDeps } from "./jobs/video-qa";
-import { runUploadYoutube, type YoutubeUploadDeps } from "./jobs/social-youtube";
+import { runUpdateYoutube, runUploadYoutube, type YoutubeUploadDeps } from "./jobs/social-youtube";
 import { describeYoutubeError } from "@repo/video";
 import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
@@ -106,7 +106,7 @@ export async function runReferenceJob(
 export function describeVideoJobError(name: string, e: unknown): string {
   if (name === "generate-video-voice") return describeVoiceError(e);
   if (name === "render-video") return describeRenderError(e);
-  if (name === "upload-youtube") return describeYoutubeError(e);
+  if (name === "upload-youtube" || name === "update-youtube") return describeYoutubeError(e);
   return sanitizeError(e);
 }
 
@@ -128,9 +128,10 @@ export async function runVideoJob(
     if (name === "generate-video-voice") {
       if (!deps.voice) throw new Error("voice clients are not configured");
       detail = await runGenerateVideoVoice({ db, now: deps.now, ...deps.voice() }, { videoId: payload.videoId! });
-    } else if (name === "upload-youtube") {
+    } else if (name === "upload-youtube" || name === "update-youtube") {
       if (!deps.social) throw new Error("social clients are not configured");
-      detail = await runUploadYoutube({ db, now: deps.now, ...deps.social() }, { socialPostId: payload.socialPostId! });
+      const run = name === "upload-youtube" ? runUploadYoutube : runUpdateYoutube;
+      detail = await run({ db, now: deps.now, ...deps.social() }, { socialPostId: payload.socialPostId! });
     } else if (name === "qa-video") {
       if (!deps.qa) throw new Error("QA clients are not configured");
       detail = await runQaVideo({ db, now: deps.now, ...deps.qa() }, { videoId: payload.videoId! });
