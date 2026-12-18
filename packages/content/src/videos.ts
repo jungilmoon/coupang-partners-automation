@@ -288,8 +288,9 @@ export async function listPublicVideos(db: ContentDb, { limit = 50 }: { limit?: 
 }
 
 export async function listAdminVideos(db: ContentDb) {
-  return db
+  const rows = await db
     .select({
+      qaJson: v.qaJson,
       id: v.id,
       code: v.code,
       status: v.status,
@@ -302,6 +303,8 @@ export async function listAdminVideos(db: ContentDb) {
     .from(v)
     .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
     .orderBy(desc(v.createdAt), desc(v.id));
+  // Step 12: the QA verdict next to the stage, so a finished video shows whether it passed.
+  return rows.map(({ qaJson, ...r }) => ({ ...r, qaVerdict: QaStateSchema.safeParse(qaJson ?? {}).data?.report?.verdict ?? null }));
 }
 
 export async function getAdminVideo(db: ContentDb, id: number) {

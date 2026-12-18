@@ -4,6 +4,7 @@ import { generateDraft, getActivePrompt, loadDraftForReview, type GuideDraft } f
 import { schema, type PostStatus } from "@repo/db";
 import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
 import { sanitizeError } from "../sanitize";
+import { runAutoApprove } from "./auto-approve";
 import { refreshBasisDates } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
@@ -75,7 +76,9 @@ export async function runGenerateDrafts(
       console.warn(`[generate-drafts] post ${target.id} failed: ${sanitizeError(e)}`);
     }
   }
-  return { generated, failed };
+  // Step 12d: new drafts go straight to the schedule when the review-queue switch is on.
+  const autoApproved = generated > 0 ? await runAutoApprove(deps) : null;
+  return { generated, failed, ...(autoApproved !== null ? { autoApproved } : {}) };
 }
 
 /** Sets the first free slug among base, base-2, base-3, … */

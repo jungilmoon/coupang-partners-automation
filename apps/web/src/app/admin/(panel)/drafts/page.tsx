@@ -1,10 +1,12 @@
 import { listPostsByStatus, listReviewQueue } from "@repo/content";
-import { POST_STATUS_LABELS } from "@repo/db";
+import { POST_STATUS_LABELS, getAutomation } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { CHECK_LABELS } from "@/lib/labels";
+import { setDraftAutoApproveAction } from "../actions";
+import { AutomationSwitch } from "../automation-switch";
 import { StatusButton } from "../posts/status-button";
 
 export const metadata = { title: "검수 큐" };
@@ -13,11 +15,22 @@ export default async function DraftsPage() {
   await requireAdmin();
   await connection();
   const db = getDb();
-  const [queue, needsUpdate] = await Promise.all([listReviewQueue(db, { now: new Date() }), listPostsByStatus(db, ["needs_update"])]);
+  const [queue, needsUpdate, automation] = await Promise.all([
+    listReviewQueue(db, { now: new Date() }),
+    listPostsByStatus(db, ["needs_update"]),
+    getAutomation(db),
+  ]);
 
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">검수 큐</h1>
+      <AutomationSwitch
+        title="초안 자동 승인"
+        on={automation.draftAutoApprove}
+        description="켜면 자동 점검 5종을 모두 통과한 새 초안을 30분 안에 승인하고, 하루 발행 상한 안의 가장 빠른 10:00(한국 시간)에 예약합니다. 점검 실패 글, 영문 주소가 없는 글, 전에 승인된 적이 있는 글(업데이트 필요에서 돌아온 글 등)은 사람이 승인합니다. 자동 승인하면 텔레그램으로 알립니다."
+        turnOn={setDraftAutoApproveAction.bind(null, true)}
+        turnOff={setDraftAutoApproveAction.bind(null, false)}
+      />
       {needsUpdate.length > 0 && (
         <section className="flex flex-col gap-2 rounded border border-amber-300 p-3 dark:border-amber-700">
           <h2 className="font-semibold">업데이트 필요 ({needsUpdate.length})</h2>

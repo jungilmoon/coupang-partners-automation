@@ -107,7 +107,7 @@ export type VideoStatus = (typeof VIDEO_STATUSES)[number];
 export const VIDEO_STATUS_LABELS: Record<VideoStatus, string> = {
   script: "대본",
   rendering: "렌더링 중",
-  in_review: "검수 대기",
+  in_review: "완성(검수 대기)",
   distributed: "배포됨",
   failed: "실패",
 };

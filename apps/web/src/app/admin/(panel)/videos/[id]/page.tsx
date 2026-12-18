@@ -101,7 +101,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
       <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
         <h2 className="font-semibold">영상(GitHub Actions 렌더링)</h2>
         <p className="text-xs text-neutral-500">
-          음성과 대본으로 GitHub Actions가 MP4, 세로 표지, 공유 이미지를 만들어 R2에 올립니다. 5분쯤 걸리고, 끝나면 검수 대기로 바뀝니다.
+          음성과 대본으로 GitHub Actions가 MP4, 세로 표지, 공유 이미지를 만들어 R2에 올립니다. 5분쯤 걸리고, 끝나면 &ldquo;완성(검수 대기)&rdquo;으로 바뀌고 QA 검사가 자동으로 돕니다.
         </p>
         {video.status === "rendering" && <p>렌더링 중입니다({video.updatedAt.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} 시작). 새로고침해서 확인하세요.</p>}
         {media.video ? (

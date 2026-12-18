@@ -35,7 +35,7 @@ import {
   updateDraft,
   type CheckResult,
 } from "@repo/content";
-import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, updateSettings, type PostStatus } from "@repo/db";
+import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, setAutomation, updateSettings, type PostStatus } from "@repo/db";
 import { refresh, updateTag } from "next/cache";
 import { JOB_NAMES, type JobName } from "@repo/jobs";
 import { requireAdmin } from "@/lib/auth";
@@ -459,4 +459,30 @@ export async function runVideoQaAction(videoId: number): Promise<ActionResult> {
     return { error: QUEUE_ERROR };
   }
   return { ok: true, message: "QA 검사를 요청했습니다. 1분쯤 뒤 새로고침하세요." };
+}
+
+/** Step 12d: the review-queue switch. On: the worker approves passing drafts (approveDraft) within 30 minutes. */
+export async function setDraftAutoApproveAction(on: boolean): Promise<ActionResult> {
+  await requireAdmin("operator");
+  await setAutomation(getDb(), { draftAutoApprove: on });
+  refresh();
+  return {
+    ok: true,
+    message: on
+      ? "초안 자동 승인을 켰습니다. 점검을 모두 통과한 초안은 30분 안에 승인되어 발행이 예약됩니다."
+      : "초안 자동 승인을 껐습니다. 이제 사람이 승인합니다.",
+  };
+}
+
+/** Step 12d: the video switch. On: publishing a post makes its video (script → voice → render → QA). */
+export async function setVideoAutoCreateAction(on: boolean): Promise<ActionResult> {
+  await requireAdmin("operator");
+  await setAutomation(getDb(), { videoAutoCreate: on });
+  refresh();
+  return {
+    ok: true,
+    message: on
+      ? "영상 자동 생성을 켰습니다. 글이 발행되면 대본, 음성, 렌더링, QA가 이어서 실행됩니다."
+      : "영상 자동 생성을 껐습니다. 이제 단계마다 직접 누릅니다.",
+  };
 }

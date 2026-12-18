@@ -309,6 +309,9 @@ export const settings = pgTable(
     // Topic auto-approval (step 9-9): 0 = off. Drafts are still approved by a person.
     topicAutoApproveDaily: integer("topic_auto_approve_daily").notNull().default(0),
     topicAutoApproveMinScorePct: integer("topic_auto_approve_min_score_pct").notNull().default(70),
+    // Step 12d: operator switches on the review queue and video pages (both off by default).
+    draftAutoApprove: boolean("draft_auto_approve").notNull().default(false),
+    videoAutoCreate: boolean("video_auto_create").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow()

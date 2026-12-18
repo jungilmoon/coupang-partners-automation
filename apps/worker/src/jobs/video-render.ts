@@ -34,6 +34,7 @@ export function describeRenderError(e: unknown): string {
     return `GitHub 실행 요청 오류입니다: ${sanitizeError(e)}`;
   }
   if (err?.name === "VideoStateError") return err.message ?? "영상 상태가 맞지 않습니다.";
+  if (err?.name === "DailyLimitError") return "오늘 렌더링 한도(하루 10회, GitHub Actions 무료 시간 보호)를 다 썼습니다. 내일(KST) 다시 렌더링하세요.";
   if (/R2 upload failed/.test(err?.message ?? "")) return `렌더링 파일 저장(R2)에 실패했습니다: ${sanitizeError(e)}`;
   return sanitizeError(e);
 }

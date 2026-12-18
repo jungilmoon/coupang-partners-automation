@@ -83,3 +83,36 @@ export async function updateSettings<T extends PgQueryResultHKT>(
   }
   return getSettings(db);
 }
+
+// --- Step 12d: automation switches (on/off, separate from the numeric limits) ---
+
+export type Automation = {
+  /** The worker approves review-queue drafts that pass every check (approveDraft). */
+  draftAutoApprove: boolean;
+  /** Publishing a post makes its video: script → voice → render → QA. */
+  videoAutoCreate: boolean;
+};
+
+export async function getAutomation<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>): Promise<Automation> {
+  const [row] = await (db as unknown as AnyDb).select().from(schema.settings).where(eq(schema.settings.id, 1));
+  return { draftAutoApprove: row?.draftAutoApprove ?? false, videoAutoCreate: row?.videoAutoCreate ?? false };
+}
+
+export async function setAutomation<T extends PgQueryResultHKT>(
+  db: PgDatabase<T, typeof schema>,
+  patch: Partial<Automation>,
+): Promise<Automation> {
+  const values: Partial<Automation> = {};
+  for (const key of ["draftAutoApprove", "videoAutoCreate"] as const) {
+    if (!(key in patch)) continue;
+    if (typeof patch[key] !== "boolean") throw new Error(`${key} must be true or false`);
+    values[key] = patch[key];
+  }
+  if (Object.keys(values).length > 0) {
+    await (db as unknown as AnyDb)
+      .insert(schema.settings)
+      .values({ id: 1, ...values })
+      .onConflictDoUpdate({ target: schema.settings.id, set: values });
+  }
+  return getAutomation(db);
+}

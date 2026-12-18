@@ -14,7 +14,9 @@ import {
   ALLOWED_TRANSITIONS,
   ApprovalBlockedError,
   ReviewError,
+  AUTO_REVIEWER,
   approveDraft,
+  autoApproveDrafts,
   changePostStatus,
   loadDraftForReview,
   nextPublishSlot,
@@ -514,6 +516,32 @@ describe("review", () => {
       }
       expect(await nextPublishSlot(db, { now: NOW, limit: 1 })).toEqual(SLOT_1127);
     });
+  });
+
+  describe("autoApproveDrafts (step 12d: the review-queue switch)", () => {
+    it("approves first-time drafts that pass every check, through approveDraft, and leaves the rest to a person", async () => {
+      const ok = await postBySlug(db, DRAFT_SLUG);
+      const blocked = await postBySlug(db, IN_REVIEW_SLUG);
+      const result = await autoApproveDrafts(db, { now: NOW });
+      expect(result.approved).toEqual([{ postId: ok.id, title: ok.title, scheduledAt: SLOT_1127 }]);
+      expect(result.skipped.map((s) => s.postId)).toContain(blocked.id);
+      expect(await postById(db, ok.id)).toMatchObject({ status: "scheduled", reviewedBy: AUTO_REVIEWER, reviewedAt: NOW });
+      expect((await postById(db, blocked.id)).status).toBe("in_review");
+    });
+
+    it("never auto-approves a post a person approved before (e.g. back from needs_update) or one without an English slug", async () => {
+      const again = await postBySlug(db, DRAFT_SLUG);
+      await db.update(schema.posts).set({ status: "in_review", reviewedBy: "editor@example.com", reviewedAt: new Date("2026-11-20T00:00:00Z") }).where(eq(schema.posts.id, again.id));
+      let result = await autoApproveDrafts(db, { now: NOW });
+      expect(result.approved).toEqual([]);
+      expect(result.skipped.find((s) => s.postId === again.id)?.reason).toMatch(/사람/);
+
+      await db.update(schema.posts).set({ reviewedBy: null, reviewedAt: null, slug: "draft-123" }).where(eq(schema.posts.id, again.id));
+      result = await autoApproveDrafts(db, { now: NOW });
+      expect(result.approved).toEqual([]);
+      expect(result.skipped.find((s) => s.postId === again.id)?.reason).toMatch(/slug|주소/);
+    });
+
   });
 
   describe("approveDraft", () => {

@@ -1,9 +1,11 @@
 import { isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
-import { VIDEO_STATUS_LABELS } from "@repo/db";
+import { VIDEO_STATUS_LABELS, getAutomation } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { setVideoAutoCreateAction } from "../actions";
+import { AutomationSwitch } from "../automation-switch";
 import { GenerateScriptForm } from "./forms";
 
 export const metadata = { title: "영상" };
@@ -19,11 +21,19 @@ const STATUS_BADGE = {
   failed: "bg-red-100 text-red-800",
 } as const;
 
+/** A rendered video waits for a person ("검수 대기"); the list shows it as finished with its QA verdict. */
+const QA_LABELS = { pass: "QA 통과", fail: "QA 실패", incomplete: "QA 일부 확인 못함" } as const;
+const QA_BADGE = {
+  pass: "bg-green-100 text-green-800",
+  fail: "bg-red-100 text-red-800",
+  incomplete: "bg-amber-100 text-amber-800",
+} as const;
+
 export default async function VideosPage() {
   await requireAdmin("operator");
   await connection();
   const db = getDb();
-  const [videos, candidates] = await Promise.all([listAdminVideos(db), listVideoCandidatePosts(db)]);
+  const [videos, candidates, automation] = await Promise.all([listAdminVideos(db), listVideoCandidatePosts(db), getAutomation(db)]);
   const options = candidates.map((p) => ({
     id: p.id,
     title: p.title,
@@ -37,12 +47,21 @@ export default async function VideosPage() {
       <p className="text-sm text-neutral-500">
         발행 글의 요약, 고르는 기준, 상품별 추천 대상과 장점을 이어 붙여 장면 5~7개짜리 대본을 만듭니다(LLM을 부르지 않아 무료). 대본에는
         가격과 입력에 없는 숫자를 넣지 않고, 상품은 6개까지 다룹니다. 대가성 문구(첫 3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상
-        템플릿이 넣습니다. 음성과 렌더링은 다음 단계(11-2, 11-3)에서 붙습니다.
+        템플릿이 넣습니다. 음성은 Google TTS, 렌더링은 GitHub Actions, 검사는 QA(무료 한도)로 합니다.
       </p>
+      <AutomationSwitch
+        title="영상 자동 생성"
+        on={automation.videoAutoCreate}
+        description="켜면 글이 발행될 때 대본 → 음성 → 렌더링 → QA 검사를 이어서 실행해 '완성' 영상과 QA 리포트를 만듭니다. 켜져 있으면 손으로 누른 대본·음성도 다음 단계로 이어집니다. 중간에 실패하면 그 단계에서 멈추고 텔레그램으로 알립니다. 플랫폼 업로드는 하지 않습니다."
+        turnOn={setVideoAutoCreateAction.bind(null, true)}
+        turnOff={setVideoAutoCreateAction.bind(null, false)}
+      />
 
       <section className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <h2 className="font-semibold">대본 만들기</h2>
-        <p className="text-sm text-neutral-500">글 하나에 영상 하나입니다. 대본 단계이거나 실패한 영상은 다시 만들면 대본을 덮어씁니다(코드는 그대로).</p>
+        <p className="text-sm text-neutral-500">
+          글 하나에 영상 하나입니다. 대본 단계, 실패, 완성(검수 대기) 영상은 다시 만들면 대본을 덮어씁니다(코드는 그대로, 음성과 QA는 지워지고 예전 영상은 새로 렌더링할 때까지 남음). 렌더링 중이거나 배포된 영상은 다시 만들 수 없습니다.
+        </p>
         <GenerateScriptForm posts={options} />
       </section>
 
@@ -73,7 +92,13 @@ export default async function VideosPage() {
               </td>
               <td>{v.postTitle}</td>
               <td>
-                <span className={`badge ${STATUS_BADGE[v.status]}`}>{VIDEO_STATUS_LABELS[v.status]}</span>
+                {v.status === "in_review" ? (
+                  <span className={`badge ${v.qaVerdict ? QA_BADGE[v.qaVerdict] : STATUS_BADGE.in_review}`}>
+                    완성 · {v.qaVerdict ? QA_LABELS[v.qaVerdict] : "QA 전"}
+                  </span>
+                ) : (
+                  <span className={`badge ${STATUS_BADGE[v.status]}`}>{VIDEO_STATUS_LABELS[v.status]}</span>
+                )}
                 {v.error && <p className="mt-1 max-w-80 text-xs text-red-600">{v.error}</p>}
               </td>
               <td>

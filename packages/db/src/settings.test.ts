@@ -10,7 +10,9 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_LIMITS,
   SettingsValidationError,
+  getAutomation,
   getSettings,
+  setAutomation,
   updateSettings,
   type Settings,
 } from "./settings";
@@ -151,5 +153,29 @@ describe("updateSettings", () => {
     const err = await updateSettings(db, { dailyPublishLimit: "5" as unknown as number }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SettingsValidationError);
     expect((err as SettingsValidationError).field).toBe("dailyPublishLimit");
+  });
+});
+
+describe("automation switches (step 12d)", () => {
+  let db: Awaited<ReturnType<typeof createTestDb>>;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  it("are both off until an operator turns them on", async () => {
+    expect(await getAutomation(db)).toEqual({ draftAutoApprove: false, videoAutoCreate: false });
+  });
+
+  it("turn on and off independently without touching the limits", async () => {
+    await updateSettings(db, { dailyPublishLimit: 5 });
+    expect(await setAutomation(db, { draftAutoApprove: true })).toEqual({ draftAutoApprove: true, videoAutoCreate: false });
+    expect(await setAutomation(db, { videoAutoCreate: true })).toEqual({ draftAutoApprove: true, videoAutoCreate: true });
+    expect(await setAutomation(db, { draftAutoApprove: false })).toEqual({ draftAutoApprove: false, videoAutoCreate: true });
+    expect((await getSettings(db)).dailyPublishLimit).toBe(5);
+  });
+
+  it("accept booleans only", async () => {
+    await expect(setAutomation(db, { draftAutoApprove: "yes" as unknown as boolean })).rejects.toThrow();
+    expect(await getAutomation(db)).toEqual({ draftAutoApprove: false, videoAutoCreate: false });
   });
 });

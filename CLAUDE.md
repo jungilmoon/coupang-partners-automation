@@ -135,9 +135,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 검사: 완료 알림이 오면 사이트가 `qa-video` 작업을 넣습니다. 워커는 R2의 렌더링 지시서(실제 렌더링 입력)와 `voice.wav`를 읽고 Workers AI를 부른 뒤 `evaluateQa`로 항목 8개를 판정합니다. 호출은 `api_usage`(cf-ai, whisper 하루 30회, llama-vision 100회)에 먼저 기록합니다.
   - 판정: 항목마다 통과/실패/확인 못함과 장면 번호를 남깁니다. 렌더링 오류(규격, 무음, 검은 화면, 멈춘 화면)는 한 번만 자동으로 다시 렌더링하고(`QA_MAX_AUTO_RETRIES`), 내용 문제는 사람이 판단합니다. 영상 상태는 "검수 대기" 그대로입니다.
   - 비전 모델(`@cf/meta/llama-3.2-11b-vision-instruct`)은 사진 속 **글자만 읽고**, 가격·할인 판정은 `photoFindingFromText`가 합니다. 모델에게 참/거짓을 바로 물으면 잘못 판정했습니다. Meta 라이선스 동의는 2026-12-18에 보냈습니다.
+- 영상 자동 생성(12d, `settings.video_auto_create`, 기본 꺼짐, 영상 화면의 버튼): 켜져 있으면 발행 시 대본 → 음성 → 렌더링 → QA를 잇습니다(`runner.ts`의 다음 작업 넣기, 발행은 `publish-scheduled`가 대본을 넣음).
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.
 - 대가성 문구(첫 3초)와 마지막 "프로필 링크 → 코드" 장면은 대본이 아니라 영상 템플릿이 넣습니다.
-- 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때만 실행하고 재시도하지 않습니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.
+- 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때, 또는 "영상 자동 생성"이 켜져 있을 때 글 발행 직후에 실행하고 재시도하지 않습니다. GitHub Actions 렌더링은 하루 10회(`api_usage` github-actions)로 제한합니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.
 - `/v/[code]`와 `/links`는 발행 글의 영상(실패 제외)만 보여 주고 noindex입니다. 페이지 진입 시 쿠팡이나 다른 곳으로 자동 이동하지 않습니다.
 
 ## 어드민 (`apps/web/src/app/admin`)
@@ -149,7 +150,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 데이터 변경은 서버 액션(`(panel)/actions.ts`)으로 하고, 로직은 `@repo/content`의 `review.ts`, `admin-queries.ts`에 둡니다(PGlite로 테스트).
 - 승인 규칙
   - 승인은 `approveDraft()` 하나로만 합니다. 서버에서 점검 5종을 다시 하고, 통과하면 하루 발행 상한(`settings`) 안의 가장 빠른 10:00 KST에 예약합니다.
-  - `published`로는 수동 전환할 수 없습니다(`ALLOWED_TRANSITIONS`). 일괄 승인은 만들지 않습니다.
+  - `published`로는 수동 전환할 수 없습니다(`ALLOWED_TRANSITIONS`). 여러 글을 한꺼번에 승인하는 버튼(일괄 승인)은 만들지 않습니다. 예외는 아래 "초안 자동 승인" 스위치로, 글마다 `approveDraft`를 따로 거칩니다.
+  - 초안 자동 승인(12d, `settings.draft_auto_approve`, 기본 꺼짐, 검수 큐 화면의 버튼)이 켜져 있으면 워커가 같은 `approveDraft`로 승인합니다(`autoApproveDrafts`). 한 번도 승인된 적 없는 검수 대기 초안만, 점검 5종 통과와 영문 slug가 있을 때만 하고, 승인자는 `자동 승인`입니다. 하루 발행 상한은 그대로입니다.
   - "업데이트 필요" 글은 검수 큐 맨 위에 보이고, "검토 시작"으로 검수 대기로 옮긴 뒤 다시 승인합니다. 가격 점검은 이런 글의 기준일도 갱신합니다.
 - `cacheComponents` 때문에 세션이나 DB를 읽는 부분은 `<Suspense>` 안에 둡니다. 패널 레이아웃이 children을 감쌉니다.
 - `src/lib/db.ts`(`getDb()`)는 서버 전용입니다. 클라이언트 컴포넌트에서는 `@repo/content`와 `@repo/db`를 `import type`으로만 씁니다.
@@ -175,7 +177,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 성과 리포트 (`@repo/content/src/reports.ts`, `/admin/reports`)
 - 클릭은 `/go` 기록(`clicks`)을, 주문과 수수료는 쿠팡 주문 리포트 원본(`report_orders`, 상품 단위)을 씁니다. 주문은 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 나누고, 클릭이 없으면 "글 밖에서 발생"으로 둡니다.
-- 주제 자동 승인(9-9단계, 기본 꺼짐): `settings.topic_auto_approve_daily`(0~3)와 최소 점수 %를 한도 화면에서 정합니다. 08:00 주제 추천이 끝난 뒤 카테고리가 있고 점수가 기준 이상인 대기 주제를 하루 개수만큼 승인하고 `topics.auto_approved_at`을 남깁니다. 초안 승인은 항상 사람이 합니다.
+- 주제 자동 승인(9-9단계, 기본 꺼짐): `settings.topic_auto_approve_daily`(0~3)와 최소 점수 %를 한도 화면에서 정합니다. 08:00 주제 추천이 끝난 뒤 카테고리가 있고 점수가 기준 이상인 대기 주제를 하루 개수만큼 승인하고 `topics.auto_approved_at`을 남깁니다. 초안 승인은 "초안 자동 승인" 버튼이 꺼져 있으면 사람이 합니다.
 - 주제 점수는 `score = min(1, base_score + 0.3 × 카테고리 성과 지수)`입니다(지난 14일, `rescoreTopics`). 대기 주제만 다시 계산하며, 승인이나 발행은 하지 않습니다.
 - CSV는 `toCsv`로 만듭니다. BOM과 CRLF를 쓰고, 글자 칸의 수식은 무력화합니다.
 - 시드는 실행 시각 기준 지난 13일의 가짜 성과 데이터를 넣습니다(`seed(db, { now })`).

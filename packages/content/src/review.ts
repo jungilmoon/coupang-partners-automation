@@ -265,6 +265,47 @@ export async function approveDraft(
   });
 }
 
+/** reviewed_by of posts approved by the review-queue switch (step 12d). */
+export const AUTO_REVIEWER = "자동 승인";
+
+/**
+ * Step 12d: the "초안 자동 승인" switch. Approves review-queue drafts through approveDraft (same
+ * checks, same daily publish limit and 10:00 KST slots) when a person never approved the post
+ * before; anything blocked stays in the queue with its reason. Oldest first.
+ */
+export async function autoApproveDrafts(
+  db: ContentDb,
+  { now = new Date(), max = 10 }: { now?: Date; max?: number } = {},
+): Promise<{ approved: { postId: number; title: string; scheduledAt: Date }[]; skipped: { postId: number; reason: string }[] }> {
+  const queue = await db
+    .select({ id: schema.posts.id, title: schema.posts.title, reviewedAt: schema.posts.reviewedAt })
+    .from(schema.posts)
+    .where(inArray(schema.posts.status, [...APPROVABLE]))
+    .orderBy(asc(schema.posts.createdAt), asc(schema.posts.id))
+    .limit(max);
+  const approved: { postId: number; title: string; scheduledAt: Date }[] = [];
+  const skipped: { postId: number; reason: string }[] = [];
+  for (const p of queue) {
+    if (p.reviewedAt) {
+      skipped.push({ postId: p.id, reason: "전에 승인된 적이 있는 글이라 사람이 다시 봅니다." });
+      continue;
+    }
+    try {
+      const { scheduledAt } = await approveDraft(db, p.id, { reviewer: AUTO_REVIEWER, now });
+      approved.push({ postId: p.id, title: p.title, scheduledAt });
+    } catch (e) {
+      const reason =
+        e instanceof ApprovalBlockedError
+          ? `자동 점검 실패: ${e.checks.map((c) => c.label).join(", ")}`
+          : e instanceof Error
+            ? e.message
+            : String(e);
+      skipped.push({ postId: p.id, reason });
+    }
+  }
+  return { approved, skipped };
+}
+
 export async function changePostStatus(
   db: ContentDb,
   postId: number,
