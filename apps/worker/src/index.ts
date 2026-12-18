@@ -125,6 +125,14 @@ async function processVideo(job: Job) {
       now: () => new Date(),
       revalidate,
       enqueueVideo,
+      notify,
+      siteHost: (() => {
+        try {
+          return new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "").host || "cashpick.kr";
+        } catch {
+          return "cashpick.kr";
+        }
+      })(),
       // Step 13-1: built per job, so missing keys fail only the upload.
       social: () => createSocialClients(process.env),
       scriptMode: videoScriptMode(process.env),

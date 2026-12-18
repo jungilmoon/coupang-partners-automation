@@ -20,6 +20,8 @@ import { runGenerateVideoScript, type VideoDeps } from "./jobs/video-script";
 import { describeVoiceError, runGenerateVideoVoice, type VoiceDeps } from "./jobs/video-voice";
 import { describeRenderError, runRenderVideo, type RenderDeps } from "./jobs/video-render";
 import { runQaVideo, type QaDeps } from "./jobs/video-qa";
+import { autoUploadAfterQa } from "./jobs/auto-upload";
+import { getVideoForQa } from "@repo/content";
 import { runUpdateYoutube, runUploadYoutube, type YoutubeUploadDeps } from "./jobs/social-youtube";
 import { describeYoutubeError } from "@repo/video";
 import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
@@ -113,7 +115,7 @@ export function describeVideoJobError(name: string, e: unknown): string {
 /** Step 11: admin-triggered video jobs, recorded in `jobs` like the others. Never retried. */
 export async function runVideoJob(
   { name, payload, attempt }: { name: VideoJobName; payload: VideoJobPayload; attempt: number },
-  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; social?: () => Omit<YoutubeUploadDeps, "db" | "now">; enqueueVideo?: JobDeps["enqueueVideo"] },
+  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; social?: () => Omit<YoutubeUploadDeps, "db" | "now">; enqueueVideo?: JobDeps["enqueueVideo"]; notify?: JobDeps["notify"]; siteHost?: string },
 ): Promise<JobDetail> {
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
   const { db } = deps;
@@ -131,7 +133,7 @@ export async function runVideoJob(
     } else if (name === "upload-youtube" || name === "update-youtube") {
       if (!deps.social) throw new Error("social clients are not configured");
       const run = name === "upload-youtube" ? runUploadYoutube : runUpdateYoutube;
-      detail = await run({ db, now: deps.now, ...deps.social() }, { socialPostId: payload.socialPostId! });
+      detail = await run({ db, now: deps.now, notify: deps.notify, ...deps.social() }, { socialPostId: payload.socialPostId! });
     } else if (name === "qa-video") {
       if (!deps.qa) throw new Error("QA clients are not configured");
       detail = await runQaVideo({ db, now: deps.now, ...deps.qa() }, { videoId: payload.videoId! });
@@ -142,6 +144,20 @@ export async function runVideoJob(
       detail = await runGenerateVideoScript(deps, { postId: payload.postId! });
     }
     await finish({ status: "succeeded", detail });
+    // Step 13-1d: a QA-passed video goes to YouTube (public) when that switch is on.
+    if (name === "qa-video" && typeof detail.videoId === "number") {
+      try {
+        // The verdict stored with the report (one source of truth with evaluateQa).
+        const verdict = (await getVideoForQa(db, detail.videoId))?.qa.report?.verdict ?? "incomplete";
+        await autoUploadAfterQa(
+          { db, now: deps.now, enqueueVideo: deps.enqueueVideo, notify: deps.notify, siteHost: deps.siteHost ?? "cashpick.kr" },
+          { videoId: detail.videoId, verdict, retried: Boolean(detail.retried) },
+        );
+      } catch (e) {
+        console.warn(`[worker] auto-upload check failed for video ${detail.videoId}: ${sanitizeError(e)}`);
+        await deps.notify?.("유튜브 자동 업로드 확인 실패", `영상 #${detail.videoId}: ${sanitizeError(e)}`).catch(() => undefined);
+      }
+    }
     // Step 12d: with the video switch on, each step queues the next (the render callback queues QA).
     const next = name === "generate-video-script" ? "generate-video-voice" : name === "generate-video-voice" ? "render-video" : null;
     if (next && typeof detail.videoId === "number" && deps.enqueueVideo) {

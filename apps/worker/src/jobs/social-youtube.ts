@@ -24,6 +24,8 @@ export interface YoutubeUploadDeps {
   /** Builds the client from the channel's refresh token. */
   youtube: (refreshToken: string) => YoutubeUploader;
   key: Buffer;
+  /** Telegram note when a video goes public (optional). */
+  notify?: (title: string, detail: string) => Promise<void>;
 }
 
 /**
@@ -72,7 +74,10 @@ export async function runUploadYoutube(deps: YoutubeUploadDeps, { socialPostId }
     const { id, url } = await yt.upload({ video, ...text, privacy: visibility });
     const note = await setCover(deps, yt, id, post.code);
     await updateSocialPost(db, socialPostId, { status: "published", externalId: id, url, error: note, publishedAt: deps.now() });
-    if (visibility === "public") await markVideoDistributed(db, post.videoId, deps.now());
+    if (visibility === "public") {
+      await markVideoDistributed(db, post.videoId, deps.now());
+      await deps.notify?.(`유튜브에 공개로 올렸습니다: ${post.code}`, `${text.title}\n${url}`).catch(() => undefined);
+    }
     return { socialPostId, videoId: post.videoId, public: visibility === "public" ? 1 : 0 };
   } catch (e) {
     const reason = e instanceof Error && e.name === "DailyLimitError" ? `오늘 유튜브 업로드 한도(${YOUTUBE_DAILY_UPLOADS}회)를 다 썼습니다.` : describeYoutubeError(e);
