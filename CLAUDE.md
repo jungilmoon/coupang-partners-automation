@@ -128,6 +128,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - AI 분위기 배경
     - Cloudflare Workers AI(FLUX.1 schnell)로 만듭니다. `createWorkersAiImages`가 호출 전에 `api_usage`(cf-ai)에 기록하고, 하루 상한은 60장입니다.
     - 프롬프트는 `backdropPrompt`의 고정 영어 문장만 씁니다. **상품, 사람, 글자, 로고는 그리지 않습니다.** 업로드할 때 AI 표시를 켭니다.
+- QA(12단계, `@repo/content/src/video-qa.ts`, `apps/worker/src/jobs/video-qa.ts`)
+  - 무료로 합니다. 영상은 대본·DB·템플릿으로 만들어지므로 대부분 계산으로 확인하고, AI는 두 곳(Whisper 받아쓰기, 상품 사진 비전 확인)에만 씁니다.
+  - 측정: GitHub Actions가 렌더링 직후 Remotion에 든 ffmpeg으로 잽니다(`packages/render/src/measure.ts`). 대상은 규격, 무음, 평균 음량, 검은 화면, 멈춘 화면입니다. 줄인 빌드라 필터가 적어서, 작은 회색조 프레임과 16kHz PCM을 뽑아 `analyzeAudio`/`analyzeFrames`로 계산합니다. 결과는 완료 알림에 담겨 `videos.qa_json.measurements`에 저장됩니다.
+  - 검사: 완료 알림이 오면 사이트가 `qa-video` 작업을 넣습니다. 워커는 R2의 렌더링 지시서(실제 렌더링 입력)와 `voice.wav`를 읽고 Workers AI를 부른 뒤 `evaluateQa`로 항목 8개를 판정합니다. 호출은 `api_usage`(cf-ai, whisper 하루 30회, llama-vision 100회)에 먼저 기록합니다.
+  - 판정: 항목마다 통과/실패/확인 못함과 장면 번호를 남깁니다. 렌더링 오류(규격, 무음, 검은 화면, 멈춘 화면)는 한 번만 자동으로 다시 렌더링하고(`QA_MAX_AUTO_RETRIES`), 내용 문제는 사람이 판단합니다. 영상 상태는 "검수 대기" 그대로입니다.
+  - 비전 모델(`@cf/meta/llama-3.2-11b-vision-instruct`)은 사진 속 **글자만 읽고**, 가격·할인 판정은 `photoFindingFromText`가 합니다. 모델에게 참/거짓을 바로 물으면 잘못 판정했습니다. Meta 라이선스 동의는 2026-12-18에 보냈습니다.
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.
 - 대가성 문구(첫 3초)와 마지막 "프로필 링크 → 코드" 장면은 대본이 아니라 영상 템플릿이 넣습니다.
 - 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때만 실행하고 재시도하지 않습니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.

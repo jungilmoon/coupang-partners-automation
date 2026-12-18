@@ -8,6 +8,8 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface ObjectStorage {
   put(key: string, body: Buffer, contentType: string): Promise<void>;
+  /** Step 12: reads back our own files (the narration and the render manifest for QA). */
+  get(key: string): Promise<Buffer>;
 }
 
 export function createR2Storage(creds: R2Credentials, { fetch = globalThis.fetch, now = () => new Date() }: { fetch?: Fetch; now?: () => Date } = {}): ObjectStorage {
@@ -16,6 +18,12 @@ export function createR2Storage(creds: R2Credentials, { fetch = globalThis.fetch
       const { url, headers } = signR2Request(creds, { method: "PUT", key, body, contentType, now: now() });
       const res = await fetch(url, { method: "PUT", headers, body });
       if (!res.ok) throw new Error(`R2 upload failed: HTTP ${res.status}`);
+    },
+    async get(key) {
+      const { url, headers } = signR2Request(creds, { method: "GET", key, now: now() });
+      const res = await fetch(url, { headers });
+      if (!res.ok) throw new Error(`R2 download failed: HTTP ${res.status}`);
+      return Buffer.from(await res.arrayBuffer());
     },
   };
 }
@@ -26,6 +34,11 @@ export function createMemoryStorage(): ObjectStorage & { objects: Map<string, { 
     objects,
     async put(key, body, contentType) {
       objects.set(key, { body, contentType });
+    },
+    async get(key) {
+      const o = objects.get(key);
+      if (!o) throw new Error(`R2 download failed: HTTP 404`);
+      return o.body;
     },
   };
 }

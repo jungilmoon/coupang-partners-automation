@@ -8,6 +8,7 @@ import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
 import type { ContentDb } from "./db";
 import { ReferenceAnalysisSchema, kstDayStart } from "./references";
 import { isCoupangImageUrl } from "./coupang-image";
+import { QaStateSchema } from "./video-qa";
 
 /** No 0/O, 1/I/L: the code is read aloud and typed from a phone. */
 export const VIDEO_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -337,6 +338,8 @@ export async function getAdminVideo(db: ContentDb, id: number) {
     voiceKey: row.video.voiceUrl,
     videoKey: row.video.videoUrl,
     renderedAt: row.video.renderedAt,
+    // Step 12: measurements and QA report (null before the first render).
+    qa: row.video.qaJson ? (QaStateSchema.safeParse(row.video.qaJson).data ?? null) : null,
     createdAt: row.video.createdAt,
     updatedAt: row.video.updatedAt,
   };

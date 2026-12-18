@@ -378,6 +378,8 @@ export const videos = pgTable(
     // Step 11-3b: the GitHub Actions run in flight (a late callback from an older run is ignored).
     renderId: text("render_id"),
     renderedAt: timestamp("rendered_at", { withTimezone: true }),
+    // Step 12: { measurements, report, autoRetries } — QA of the rendered video.
+    qaJson: jsonb("qa_json"),
   },
   (t) => [index("videos_created_idx").on(t.createdAt)],
 );

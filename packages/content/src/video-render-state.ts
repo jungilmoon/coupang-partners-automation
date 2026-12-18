@@ -2,11 +2,15 @@
 // run; the run renders the MP4 and thumbnails and reports back to /api/render-callback with an
 // HMAC-signed body. Only the run that was started last (render_id) can change the video.
 import { schema, type VideoStatus } from "@repo/db";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ne } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { ContentDb } from "./db";
 import { RenderPropsSchema, isCoupangImageUrl } from "./video-render";
+import { QA_MAX_AUTO_RETRIES, QaMeasurementsSchema, QaReportSchema, QaStateSchema, type QaReport } from "./video-qa";
+
+export { QA_MAX_AUTO_RETRIES, QaStateSchema };
+export type { QaState } from "./video-qa";
 import { VideoScriptSchema, VideoStateError, VideoVoiceSchema } from "./videos";
 
 /** A run that has not reported back in 30 minutes (the job limit is 20) can be started again. */
@@ -41,6 +45,8 @@ export const RenderCallbackSchema = z.strictObject({
   ok: z.boolean(),
   durationSec: z.number().int().positive().max(120).optional(),
   error: z.string().max(500).optional(),
+  /** Step 12: measured on GitHub Actions right after the render (spec, silences, black/frozen frames). */
+  measurements: QaMeasurementsSchema.optional(),
 });
 export type RenderCallback = z.infer<typeof RenderCallbackSchema>;
 
@@ -151,6 +157,9 @@ export async function completeVideoRender(
   if (!row) return { applied: false };
   const where = and(eq(v.id, row.id), eq(v.renderId, payload.renderId));
   if (payload.ok) {
+    // New files, new measurements: the old QA report no longer applies (the retry count stays).
+    const autoRetries = QaStateSchema.safeParse(row.qaJson).data?.autoRetries ?? 0;
+    const qaJson = { ...(payload.measurements ? { measurements: payload.measurements } : {}), autoRetries };
     await db
       .update(v)
       .set({
@@ -160,6 +169,7 @@ export async function completeVideoRender(
         renderId: null,
         error: null,
         updatedAt: now,
+        qaJson,
         ...(payload.durationSec ? { durationSec: payload.durationSec } : {}),
       })
       .where(where);
@@ -187,4 +197,55 @@ export async function setProductVideoImageOptOut(
     .where(eq(schema.products.id, productId))
     .returning({ id: schema.products.id });
   return rows.length > 0;
+}
+
+// --- Step 12: QA state on the video ---
+
+
+
+/** Everything the QA job needs: the render input parts, measurements and the allowed numbers. */
+export async function getVideoForQa(db: ContentDb, videoId: number) {
+  const video = await getVideoForRender(db, videoId);
+  if (!video) return null;
+  const [row] = await db.select({ qaJson: v.qaJson }).from(v).where(eq(v.id, videoId));
+  const names = await db
+    .select({ name: schema.products.name })
+    .from(schema.postProducts)
+    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .where(eq(schema.postProducts.postId, video.postId));
+  return {
+    ...video,
+    qa: QaStateSchema.safeParse(row?.qaJson ?? {}).data ?? { autoRetries: 0 },
+    allowedNumbersText: [video.postTitle, ...names.map((n) => n.name)].join("\n"),
+  };
+}
+
+export async function saveQaReport(
+  db: ContentDb,
+  { videoId, report, autoRetries }: { videoId: number; report: QaReport; autoRetries?: number },
+): Promise<void> {
+  const [row] = await db.select({ qaJson: v.qaJson }).from(v).where(eq(v.id, videoId));
+  if (!row) return;
+  const prev = QaStateSchema.safeParse(row.qaJson ?? {}).data ?? { autoRetries: 0 };
+  const next = QaStateSchema.parse({ ...prev, report: QaReportSchema.parse(report), autoRetries: autoRetries ?? prev.autoRetries });
+  await db.update(v).set({ qaJson: next }).where(eq(v.id, videoId));
+}
+
+const DUPLICATE_WINDOW_MS = 30 * 86_400_000;
+
+/** Narration of the other videos made in the last 30 days (duplicate check). */
+export async function recentVideoNarrations(
+  db: ContentDb,
+  { excludeVideoId, now }: { excludeVideoId: number; now: Date },
+): Promise<{ code: string; text: string }[]> {
+  const rows = await db
+    .select({ code: v.code, scriptJson: v.scriptJson })
+    .from(v)
+    .where(and(ne(v.id, excludeVideoId), gte(v.createdAt, new Date(now.getTime() - DUPLICATE_WINDOW_MS))))
+    .orderBy(desc(v.createdAt))
+    .limit(100);
+  return rows.flatMap((r) => {
+    const s = VideoScriptSchema.safeParse(r.scriptJson);
+    return s.success ? [{ code: r.code, text: s.data.scenes.map((x) => x.narration).join(" ") }] : [];
+  });
 }

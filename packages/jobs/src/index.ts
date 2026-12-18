@@ -152,7 +152,7 @@ export async function enqueueReferenceJob(
 // Admin-triggered only for now (the "day after publish" schedule comes after rendering, 11-3).
 // Own queue, one at a time, never retried (each attempt is a paid LLM call).
 
-export const VIDEO_JOB_NAMES = ["generate-video-script", "generate-video-voice", "render-video"] as const;
+export const VIDEO_JOB_NAMES = ["generate-video-script", "generate-video-voice", "render-video", "qa-video"] as const;
 export type VideoJobName = (typeof VIDEO_JOB_NAMES)[number];
 export const VIDEO_QUEUE = "video";
 
@@ -160,6 +160,7 @@ export const VIDEO_JOB_LABELS: Readonly<Record<VideoJobName, string>> = Object.f
   "generate-video-script": "영상 대본 생성",
   "generate-video-voice": "영상 음성 생성",
   "render-video": "영상 렌더링",
+  "qa-video": "영상 QA 검사",
 });
 
 export const VIDEO_JOB_OPTIONS = Object.freeze({ attempts: 1, removeOnComplete: 200, removeOnFail: 500 });
@@ -176,6 +177,7 @@ const VIDEO_JOB_ID: Record<VideoJobName, "postId" | "videoId"> = {
   "generate-video-script": "postId",
   "generate-video-voice": "videoId",
   "render-video": "videoId",
+  "qa-video": "videoId",
 };
 
 export function isVideoJobName(name: string): name is VideoJobName {

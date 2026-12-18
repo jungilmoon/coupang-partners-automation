@@ -11,8 +11,11 @@ import {
   RENDER_STALE_MS,
   RenderCallbackSchema,
   completeVideoRender,
+  getVideoForQa,
   getVideoForRender,
+  recentVideoNarrations,
   renderBlockReason,
+  saveQaReport,
   setProductVideoImageOptOut,
   revertVideoRender,
   signRenderCallback,
@@ -196,5 +199,53 @@ describe("render state", () => {
     v = await getVideoForRender(db, videoId);
     expect(v!.productImages[ids[0]!]).toBeUndefined();
     expect(await setProductVideoImageOptOut(db, { productId: 999_999, optOut: true })).toBe(false);
+  });
+
+  it("stores the QA measurements from the callback and keeps the automatic re-render count (step 12)", async () => {
+    await addVoice();
+    const measurements = {
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationSec: 16,
+      hasAudio: true,
+      meanDb: -20,
+      silences: [],
+      blackRanges: [],
+      frozenRanges: [],
+    };
+    await startVideoRender(db, { videoId, renderId: "r1", now: NOW });
+    await completeVideoRender(db, { payload: { code, renderId: "r1", ok: true, durationSec: 16, measurements }, now: NOW });
+    let qa = (await getVideoForQa(db, videoId))!;
+    expect(qa.qa).toEqual({ measurements, autoRetries: 0 });
+    expect(qa.script?.scenes).toHaveLength(sceneCount);
+    expect(qa.voiceKey).toBe(`videos/${code}/voice.wav`);
+    expect(qa.allowedNumbersText).toContain(qa.postTitle);
+
+    const report = {
+      checkedAt: NOW.toISOString(),
+      verdict: "fail" as const,
+      technicalFailure: true,
+      items: [],
+      transcript: null,
+    };
+    await saveQaReport(db, { videoId, report, autoRetries: 1 });
+    qa = (await getVideoForQa(db, videoId))!;
+    expect(qa.qa).toEqual({ measurements, report, autoRetries: 1 });
+
+    // A re-render replaces the measurements and the report but keeps the retry count.
+    await startVideoRender(db, { videoId, renderId: "r2", now: NOW });
+    await completeVideoRender(db, { payload: { code, renderId: "r2", ok: true, measurements: { ...measurements, meanDb: -18 } }, now: NOW });
+    qa = (await getVideoForQa(db, videoId))!;
+    expect(qa.qa).toEqual({ measurements: { ...measurements, meanDb: -18 }, autoRetries: 1 });
+  });
+
+  it("lists other videos' narration from the last 30 days for the duplicate check", async () => {
+    expect(await recentVideoNarrations(db, { excludeVideoId: videoId, now: NOW })).toEqual([]);
+    const [other] = await db.select().from(schema.posts).where(eq(schema.posts.slug, "winter-camping-guide"));
+    const { code: otherCode } = await saveVideoScript(db, { postId: other!.id, script: script([1, 2, 3]), model: "x", now: NOW });
+    const list = await recentVideoNarrations(db, { excludeVideoId: videoId, now: NOW });
+    expect(list).toEqual([{ code: otherCode, text: "처음 사는 분을 위해 정리했어요. 손질이 쉬워요. 손질이 쉬워요. 손질이 쉬워요. 쓰임새부터 정하세요." }]);
+    expect(await recentVideoNarrations(db, { excludeVideoId: videoId, now: later(31 * 86_400_000) })).toEqual([]);
   });
 });
