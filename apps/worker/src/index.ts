@@ -76,8 +76,19 @@ async function buildDeps(): Promise<JobDeps> {
     now: () => new Date(),
     revalidate,
     subId: process.env.COUPANG_SUB_ID || "mock",
+    notify,
+    enqueueVideo,
   };
 }
+
+/** Step 12d: automatic approvals are reported to the operator (Telegram; secrets masked). */
+const notify = async (title: string, detail: string) => {
+  // A unique key: the 10-minute duplicate guard is for failures, not for these notices.
+  await alerter.notify({ title, detail, key: `notice:${Date.now()}` });
+};
+/** Step 12d: the video switch chains jobs on the video queue. */
+const enqueueVideo: NonNullable<JobDeps["enqueueVideo"]> = (name, payload) =>
+  enqueueVideoJob(name, { ...payload, trigger: "manual" }, { connection });
 
 async function process_(job: Job, token?: string) {
   const name = job.name as JobName;
@@ -113,6 +124,7 @@ async function processVideo(job: Job) {
       llm,
       now: () => new Date(),
       revalidate,
+      enqueueVideo,
       scriptMode: videoScriptMode(process.env),
       // Built per job: a missing key in production fails only the voice job, not the worker.
       voice: () => createVoiceClients(db, process.env),

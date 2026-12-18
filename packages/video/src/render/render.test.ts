@@ -1,6 +1,11 @@
 // Step 11-3b: starting the GitHub Actions render and the clients the worker builds. Fake fetch only.
+import { PGlite } from "@electric-sql/pglite";
+import { schema } from "@repo/db";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { GithubDispatchError, createGithubDispatcher, createRenderClients } from "./github";
+import { GithubDispatchError, RENDER_DAILY_LIMIT, createGithubDispatcher, createRenderClients, withRenderDailyLimit } from "./github";
 
 const TOKEN = "github_pat_test_123456789";
 
@@ -60,5 +65,17 @@ describe("render clients from the environment", () => {
     expect(c.mock).toBe(true);
     await c.dispatcher.dispatch({ code: "K7P", render_id: "r1" });
     expect(c.images).toBeNull();
+  });
+});
+
+describe("render daily limit (step 12d safety net for automatic videos)", () => {
+  it("records each run before it starts and refuses past the daily limit", async () => {
+    const db = drizzle({ client: new PGlite(), schema });
+    await migrate(db, { migrationsFolder: fileURLToPath(new URL("../../../db/drizzle", import.meta.url)) });
+    const calls: string[] = [];
+    const limited = withRenderDailyLimit({ dispatch: async (i) => void calls.push(i.render_id) }, db, () => new Date("2026-12-19T03:00:00Z"));
+    for (let i = 0; i < RENDER_DAILY_LIMIT; i++) await limited.dispatch({ code: "K7P", render_id: `r${i}` });
+    await expect(limited.dispatch({ code: "K7P", render_id: "over" })).rejects.toThrow(/limit/);
+    expect(calls).toHaveLength(RENDER_DAILY_LIMIT);
   });
 });

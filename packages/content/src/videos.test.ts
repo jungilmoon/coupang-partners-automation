@@ -605,6 +605,7 @@ describe("videos DB helpers", () => {
           postTitle: "에어프라이어 고르는 법과 추천 5선",
           createdAt: new Date("2026-11-27T00:00:00Z"),
           updatedAt: NOW,
+          qaVerdict: null,
         },
         {
           id: expect.any(Number),
@@ -615,8 +616,16 @@ describe("videos DB helpers", () => {
           postTitle: "동계 캠핑 준비물 고르는 법과 추천 5선",
           createdAt: new Date("2026-11-26T00:00:00Z"),
           updatedAt: NOW,
+          qaVerdict: null,
         },
       ]);
+    });
+
+    it("listAdminVideos shows the QA verdict of a finished video", async () => {
+      await saveVideoScript(db, { postId: fryerId, script: makeScript(fryerProducts), model: "m", now: NOW, random: () => 0 });
+      const report = { checkedAt: NOW.toISOString(), verdict: "pass", technicalFailure: false, items: [], transcript: null };
+      await setVideo(fryerId, { status: "in_review", qaJson: { report, autoRetries: 0 } });
+      expect((await listAdminVideos(db))[0]).toMatchObject({ status: "in_review", qaVerdict: "pass" });
     });
 
     it("listAdminVideos is empty without videos", async () => {

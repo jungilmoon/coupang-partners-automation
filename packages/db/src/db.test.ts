@@ -93,7 +93,7 @@ describe("migrations", () => {
     expect(VIDEO_STATUS_LABELS).toEqual({
       script: "대본",
       rendering: "렌더링 중",
-      in_review: "검수 대기",
+      in_review: "완성(검수 대기)",
       distributed: "배포됨",
       failed: "실패",
     });

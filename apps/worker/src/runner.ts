@@ -1,6 +1,6 @@
 // Runs one job and records it in the jobs table (start, finish, status, sanitized error).
 import { RateLimitDeferredError } from "@repo/coupang";
-import { schema } from "@repo/db";
+import { getAutomation, schema } from "@repo/db";
 import {
   isJobName,
   isReferenceJobName,
@@ -110,7 +110,7 @@ export function describeVideoJobError(name: string, e: unknown): string {
 /** Step 11: admin-triggered video jobs, recorded in `jobs` like the others. Never retried. */
 export async function runVideoJob(
   { name, payload, attempt }: { name: VideoJobName; payload: VideoJobPayload; attempt: number },
-  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now"> },
+  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; enqueueVideo?: JobDeps["enqueueVideo"] },
 ): Promise<JobDetail> {
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
   const { db } = deps;
@@ -135,6 +135,16 @@ export async function runVideoJob(
       detail = await runGenerateVideoScript(deps, { postId: payload.postId! });
     }
     await finish({ status: "succeeded", detail });
+    // Step 12d: with the video switch on, each step queues the next (the render callback queues QA).
+    const next = name === "generate-video-script" ? "generate-video-voice" : name === "generate-video-voice" ? "render-video" : null;
+    if (next && typeof detail.videoId === "number" && deps.enqueueVideo) {
+      // A failure here must not turn the finished job into a failed one.
+      try {
+        if ((await getAutomation(db)).videoAutoCreate) await deps.enqueueVideo(next, { videoId: detail.videoId });
+      } catch (e) {
+        console.warn(`[worker] could not queue ${next} for video ${detail.videoId}: ${sanitizeError(e)}`);
+      }
+    }
     return detail;
   } catch (e) {
     await finish({ status: "failed", error: sanitizeError(describeVideoJobError(name, e)) });

@@ -3,6 +3,7 @@
 // without R2 or the token refuses to run, so a render never silently goes nowhere.
 import { r2CredentialsFromEnv, type ContentDb } from "@repo/content";
 import { createWorkersAiImages, type BackdropImages } from "../backdrops/workers-ai";
+import { reserveDailyCall } from "../references/usage";
 import { createMemoryStorage, createR2Storage, type ObjectStorage } from "../voice/clients";
 
 type Env = Record<string, string | undefined>;
@@ -10,6 +11,18 @@ type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export const RENDER_WORKFLOW = "render.yml";
 export const DEFAULT_RENDER_REPO = "jungilmoon/coupang-partners-automation";
+/** Renders per KST day (about 8 Actions minutes each; the free 2,000 minutes a month are shared with CI). */
+export const RENDER_DAILY_LIMIT = 10;
+
+/** Records each run in api_usage before it starts and stops at RENDER_DAILY_LIMIT a day. */
+export function withRenderDailyLimit(dispatcher: RenderDispatcher, db: ContentDb, now: () => Date = () => new Date()): RenderDispatcher {
+  return {
+    async dispatch(inputs) {
+      await reserveDailyCall(db, { provider: "github-actions", endpoint: "render", limit: RENDER_DAILY_LIMIT, now: now() });
+      await dispatcher.dispatch(inputs);
+    },
+  };
+}
 
 export class GithubDispatchError extends Error {
   constructor(
@@ -86,7 +99,7 @@ export function createRenderClients(db: ContentDb, env: Env, { fetch = globalThi
   return {
     storage: createR2Storage(r2, { fetch }),
     images,
-    dispatcher: createGithubDispatcher({ token, repo: env.GITHUB_RENDER_REPO?.trim() || DEFAULT_RENDER_REPO, fetch }),
+    dispatcher: withRenderDailyLimit(createGithubDispatcher({ token, repo: env.GITHUB_RENDER_REPO?.trim() || DEFAULT_RENDER_REPO, fetch }), db),
     mock: false,
   };
 }

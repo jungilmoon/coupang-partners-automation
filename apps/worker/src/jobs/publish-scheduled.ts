@@ -1,8 +1,9 @@
 // Every 30 min — publish approved posts whose time has come. Re-runs every check right before
 // publishing and re-checks the daily publish limit (no bulk publishing).
 import { allChecksPassed, loadDraftForReview } from "@repo/content";
-import { getSettings, schema } from "@repo/db";
+import { getAutomation, getSettings, schema } from "@repo/db";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { runAutoApprove } from "./auto-approve";
 import { kstDate } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
@@ -10,6 +11,13 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
   const { db } = deps;
   const now = deps.now();
   const today = kstDate(now);
+  // Step 12d: with the switch on, the review queue is approved first (at most 30 minutes after
+  // turning it on, every waiting draft is scheduled).
+  // A problem there must not stop the publications that are due.
+  const autoApproved = await runAutoApprove(deps).catch((e: unknown) => {
+    console.warn(`[publish-scheduled] auto-approval skipped: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  });
 
   const due = await db
     .select({ id: schema.posts.id })
@@ -27,6 +35,7 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
   let publishedToday = Number(row?.n ?? 0);
 
   let published = 0;
+  const publishedIds: number[] = [];
   let flagged = 0;
   let skipped = 0;
   for (const { id } of due) {
@@ -50,10 +59,30 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
       .returning({ id: schema.posts.id });
     if (updated.length > 0) {
       published++;
+      publishedIds.push(id);
       publishedToday++;
     }
   }
 
   if (published > 0 || flagged > 0) await deps.revalidate();
-  return { published, flagged, skipped };
+  // Step 12d: the video switch starts script → voice → render → QA for each new publication.
+  let videosQueued: number | null = null;
+  if ((await getAutomation(db)).videoAutoCreate && deps.enqueueVideo) {
+    videosQueued = 0;
+    for (const postId of publishedIds) {
+      try {
+        await deps.enqueueVideo("generate-video-script", { postId });
+        videosQueued++;
+      } catch (e) {
+        console.warn(`[publish-scheduled] could not queue the video of post ${postId}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  }
+  return {
+    published,
+    flagged,
+    skipped,
+    ...(autoApproved !== null ? { autoApproved } : {}),
+    ...(videosQueued !== null ? { videosQueued } : {}),
+  };
 }
