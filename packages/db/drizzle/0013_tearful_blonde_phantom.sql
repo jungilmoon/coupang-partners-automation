@@ -1,0 +1,1 @@
+ALTER TABLE "products" ADD COLUMN "video_image_opt_out" boolean DEFAULT false NOT NULL;

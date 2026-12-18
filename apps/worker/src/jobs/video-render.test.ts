@@ -97,6 +97,16 @@ describe("runRenderVideo", () => {
     expect(dispatcher.calls).toEqual([]);
   });
 
+  it("passes the Coupang images of products that are not blinded (step 11-3d)", async () => {
+    const [first] = await db.select().from(schema.postProducts).where(eq(schema.postProducts.postId, (await row()).postId)).orderBy(schema.postProducts.rank);
+    const url = "https://ads-partners.coupang.com/image1/a.jpg";
+    await db.update(schema.products).set({ imageUrl: url }).where(eq(schema.products.id, first!.productId));
+    const storage = createMemoryStorage();
+    await runRenderVideo({ db, now: () => NOW, storage, images: null, dispatcher: fakeDispatcher(), newId: () => "r" }, { videoId });
+    const manifest = RenderManifestSchema.parse(JSON.parse(storage.objects.get(`videos/${code}/render.json`)!.body.toString("utf8")));
+    expect(manifest.props.scenes.filter((s) => s.productImage === url)).toHaveLength(1);
+  });
+
   it("explains GitHub errors in Korean", () => {
     expect(describeRenderError(new GithubDispatchError(403, "x"))).toMatch(/GitHub 토큰/);
     expect(describeRenderError(new GithubDispatchError(404, "x"))).toMatch(/render\.yml/);

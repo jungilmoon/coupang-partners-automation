@@ -19,7 +19,7 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../../action-button";
-import { generateVideoVoiceAction, renderVideoAction } from "../../actions";
+import { generateVideoVoiceAction, renderVideoAction, setProductVideoImageAction } from "../../actions";
 
 export const metadata = { title: "영상 대본" };
 
@@ -119,6 +119,31 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
         ) : (
           video.status !== "rendering" && <p className="text-neutral-500">아직 영상이 없습니다.</p>
         )}
+        <div className="flex flex-col gap-1 border-t border-neutral-200 pt-2 dark:border-neutral-800">
+          <p className="text-xs text-neutral-500">
+            상품 이미지(쿠팡 API 이미지, 쿠팡 파트너스 답변으로 사용). 판매자나 쿠팡이 블라인드를 요청하면 &quot;이미지 빼기&quot;를 누르고 다시 렌더링하세요.
+          </p>
+          <ul className="flex flex-col gap-1">
+            {video.products.map((p) => (
+              <li key={p.productId} className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                {!p.hasImage ? (
+                  <span className="text-xs text-neutral-500">이미지 없음(아이콘)</span>
+                ) : p.videoImageOptOut ? (
+                  <>
+                    <span className="text-xs text-red-600">이미지 뺌</span>
+                    <ActionButton action={setProductVideoImageAction.bind(null, p.productId, false)} label="이미지 다시 쓰기" />
+                  </>
+                ) : (
+                  <>
+                    <span className="text-xs text-green-700">이미지 사용</span>
+                    <ActionButton action={setProductVideoImageAction.bind(null, p.productId, true)} label="이미지 빼기" />
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
         {renderBlocked ? (
           video.status !== "rendering" && <p className="text-xs text-neutral-500">{renderBlocked}</p>
         ) : (

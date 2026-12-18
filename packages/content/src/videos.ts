@@ -7,6 +7,7 @@ import { z } from "zod";
 import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
 import type { ContentDb } from "./db";
 import { ReferenceAnalysisSchema, kstDayStart } from "./references";
+import { isCoupangImageUrl } from "./coupang-image";
 
 /** No 0/O, 1/I/L: the code is read aloud and typed from a phone. */
 export const VIDEO_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -309,12 +310,20 @@ export async function getAdminVideo(db: ContentDb, id: number) {
   if (!row) return null;
   const parsed = VideoScriptSchema.safeParse(row.video.scriptJson);
   const products = await db
-    .select({ productId: schema.products.id, name: schema.products.name })
+    .select({
+      productId: schema.products.id,
+      name: schema.products.name,
+      // Step 11-3d: whether a Coupang image exists and whether it is blinded for videos.
+      imageUrl: schema.products.imageUrl,
+      videoImageOptOut: schema.products.videoImageOptOut,
+    })
     .from(schema.postProducts)
     .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
     .where(eq(schema.postProducts.postId, row.video.postId))
     .orderBy(asc(schema.postProducts.rank));
   return {
+    // hasImage = an image the renderer will actually accept (a Coupang API image URL).
+    products: products.map(({ imageUrl, ...p }) => ({ ...p, hasImage: imageUrl !== null && isCoupangImageUrl(imageUrl) })),
     id: row.video.id,
     code: row.video.code,
     status: row.video.status,
@@ -328,7 +337,6 @@ export async function getAdminVideo(db: ContentDb, id: number) {
     voiceKey: row.video.voiceUrl,
     videoKey: row.video.videoUrl,
     renderedAt: row.video.renderedAt,
-    products,
     createdAt: row.video.createdAt,
     updatedAt: row.video.updatedAt,
   };

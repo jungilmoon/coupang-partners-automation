@@ -2,11 +2,11 @@
 // run; the run renders the MP4 and thumbnails and reports back to /api/render-callback with an
 // HMAC-signed body. Only the run that was started last (render_id) can change the video.
 import { schema, type VideoStatus } from "@repo/db";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { ContentDb } from "./db";
-import { RenderPropsSchema } from "./video-render";
+import { RenderPropsSchema, isCoupangImageUrl } from "./video-render";
 import { VideoScriptSchema, VideoStateError, VideoVoiceSchema } from "./videos";
 
 /** A run that has not reported back in 30 minutes (the job limit is 20) can be started again. */
@@ -66,7 +66,17 @@ export async function getVideoForRender(db: ContentDb, videoId: number) {
     .where(eq(v.id, videoId));
   if (!row) return null;
   const x = row.video;
+  // Coupang API images of the post's products, except products a seller asked us to blind.
+  const products = await db
+    .select({ id: schema.products.id, imageUrl: schema.products.imageUrl, optOut: schema.products.videoImageOptOut })
+    .from(schema.postProducts)
+    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .where(eq(schema.postProducts.postId, x.postId))
+    .orderBy(asc(schema.postProducts.rank));
+  const productImages: Record<number, string> = {};
+  for (const p of products) if (p.imageUrl && !p.optOut && isCoupangImageUrl(p.imageUrl)) productImages[p.id] = p.imageUrl;
   return {
+    productImages,
     id: x.id,
     code: x.code,
     postId: x.postId,
@@ -163,4 +173,18 @@ export async function completeVideoRender(
     .set({ status, renderId: null, error: `렌더링에 실패했습니다: ${reason}`, updatedAt: now })
     .where(where);
   return { applied: true, videoId: row.id, status };
+}
+
+/** Blind request from a seller or Coupang: stop (or resume) using the product's image in videos. */
+export async function setProductVideoImageOptOut(
+  db: ContentDb,
+  { productId, optOut }: { productId: number; optOut: boolean },
+): Promise<boolean> {
+  if (!Number.isInteger(productId)) return false;
+  const rows = await db
+    .update(schema.products)
+    .set({ videoImageOptOut: optOut })
+    .where(eq(schema.products.id, productId))
+    .returning({ id: schema.products.id });
+  return rows.length > 0;
 }

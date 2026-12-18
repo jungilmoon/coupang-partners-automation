@@ -3,6 +3,7 @@
 // (the schema accepts nothing else), and there is no price or product id in the render input.
 import { z } from "zod";
 import { extractMoney } from "./checks";
+import { isCoupangImageUrl } from "./coupang-image";
 import { DISCLOSURE_TEXT } from "./disclosure";
 import { backdropPrompt, isKnownBackdrop } from "./video-backdrops";
 import { SCENE_ICONS, pickSceneIcon } from "./video-icons";
@@ -18,6 +19,7 @@ import {
   SUBTITLE_MAX_CHARS,
 } from "./render-constants";
 
+export { isCoupangImageUrl };
 export { DISCLOSURE_MIN_MS, END_CARD_MS, RENDER_FPS, RENDER_HEIGHT, RENDER_MAX_MS, RENDER_WIDTH, SUBTITLE_MAX_CHARS };
 
 const SubtitleSchema = z.strictObject({ text: z.string().min(1), startMs: z.number().int().min(0), durationMs: z.number().int().positive() });
@@ -45,6 +47,8 @@ export const RenderPropsSchema = z.strictObject({
         backdrop: z.string().refine(isKnownBackdrop, { message: "backdrop must be one of the fixed prompts (no product names or brands)" }),
         caption: z.string().min(1),
         narration: z.string().min(1),
+        /** Product scenes only: the Coupang API image of that product (never stored by us). */
+        productImage: z.string().refine(isCoupangImageUrl, { message: "product images must be Coupang API image URLs" }).optional(),
         startMs: z.number().int().min(0),
         durationMs: z.number().int().positive(),
         subtitles: z.array(SubtitleSchema).min(1),
@@ -99,6 +103,7 @@ export function buildRenderProps({
   siteName = "캐시픽",
   siteHost = "cashpick.kr",
   topic = script.hook,
+  productImages = {},
 }: {
   code: string;
   script: VideoScript;
@@ -107,6 +112,8 @@ export function buildRenderProps({
   siteHost?: string;
   /** What the post is about (its title); picks product icons when a name says nothing. */
   topic?: string;
+  /** productId → Coupang image URL, already filtered (opted-out products are left out). */
+  productImages?: Record<number, string>;
 }): RenderProps {
   if (voice.scenes.length !== script.scenes.length) {
     throw new VideoStateError("음성 장면 수가 대본과 맞지 않습니다. 음성을 다시 만드세요.");
@@ -120,6 +127,7 @@ export function buildRenderProps({
     const t = voice.scenes[i]!;
     // Same icon twice in a row gets the next shot, so neighbouring backgrounds differ.
     const shot = icons.slice(0, i + 1).filter((x) => x === icons[i]).length - 1;
+    const image = s.kind === "product" && s.productId !== undefined ? productImages[s.productId] : undefined;
     return {
       kind: s.kind,
       icon: icons[i]!,
@@ -129,6 +137,7 @@ export function buildRenderProps({
       startMs: t.startMs,
       durationMs: t.durationMs,
       subtitles: splitSubtitles(s.narration, t.startMs, t.durationMs),
+      ...(image && isCoupangImageUrl(image) ? { productImage: image } : {}),
     };
   });
   return RenderPropsSchema.parse({

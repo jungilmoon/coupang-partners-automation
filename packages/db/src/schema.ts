@@ -92,6 +92,8 @@ export const products = pgTable("products", {
   triedByMe: boolean("tried_by_me").notNull().default(false),
   // "manual": typed in by an admin from the Coupang page before API approval (step 9-2).
   source: productSource("source").notNull().default("api"),
+  // Step 11-3d: a seller or Coupang asked us not to show this product's image in videos ("블라인드").
+  videoImageOptOut: boolean("video_image_opt_out").notNull().default(false),
 });
 
 export const productPrices = pgTable(

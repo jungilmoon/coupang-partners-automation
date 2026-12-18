@@ -8,6 +8,7 @@ import {
   RenderPropsSchema,
   SUBTITLE_MAX_CHARS,
   buildRenderProps,
+  isCoupangImageUrl,
   splitSubtitles,
 } from "./video-render";
 import { VideoStateError, type VideoScript, type VideoVoice } from "./videos";
@@ -114,5 +115,43 @@ describe("buildRenderProps", () => {
   it("rejects a disclosure other than the fixed text", () => {
     const props = buildRenderProps({ code: "9TJ", script, voice });
     expect(RenderPropsSchema.safeParse({ ...props, disclosure: "광고" }).success).toBe(false);
+  });
+});
+
+describe("product images (step 11-3d, Coupang Partners written answer)", () => {
+  const IMG1 = "https://ads-partners.coupang.com/image1/abc.jpg";
+  const IMG2 = "https://thumbnail6.coupangcdn.com/thumbnails/remote/492x492ex/image/a.jpg";
+
+  it("accepts only https image URLs from Coupang's own hosts", () => {
+    expect(isCoupangImageUrl(IMG1)).toBe(true);
+    expect(isCoupangImageUrl(IMG2)).toBe(true);
+    expect(isCoupangImageUrl("https://img3c.coupangcdn.com/x.png")).toBe(true);
+    for (const bad of [
+      "http://ads-partners.coupang.com/x.jpg",
+      "https://coupangcdn.com.evil.example/x.jpg",
+      "https://evilcoupangcdn.com/x.jpg",
+      "https://example.com/x.jpg",
+      "https://www.coupang.com/vp/products/1",
+      "https://user:pw@image1.coupangcdn.com/x.jpg",
+      "https://image1.coupangcdn.com:8443/x.jpg",
+      "not a url",
+    ]) {
+      expect(isCoupangImageUrl(bad), bad).toBe(false);
+    }
+  });
+
+  it("puts each product's image on its own scene only", () => {
+    const props = buildRenderProps({ code: "9TJ", script, voice, productImages: { 1: IMG1, 2: IMG2, 99: IMG1 } });
+    expect(props.scenes.map((s) => s.productImage ?? null)).toEqual([null, IMG1, IMG2, null, null]);
+    // Still no product id or price in the render input.
+    expect(JSON.stringify(props)).not.toMatch(/productId|price/i);
+  });
+
+  it("skips a product without an image and refuses a non-Coupang URL in a hand-made render input", () => {
+    const props = buildRenderProps({ code: "9TJ", script, voice, productImages: { 2: IMG2 } });
+    expect(props.scenes[1]!.productImage).toBeUndefined();
+    const bad = structuredClone(props);
+    bad.scenes[2]!.productImage = "https://example.com/x.jpg";
+    expect(RenderPropsSchema.safeParse(bad).success).toBe(false);
   });
 });
