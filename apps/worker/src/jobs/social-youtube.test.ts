@@ -6,24 +6,34 @@ import { count, eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NOW, createSeededDb, postBySlug, type TestDb } from "../test-helpers";
-import { runUploadYoutube } from "./social-youtube";
+import { runUpdateYoutube, runUploadYoutube } from "./social-youtube";
 
 const KEY = randomBytes(32);
 
-function fakeYoutube(fail?: Error): YoutubeUploader & { uploads: { privacy: string; title: string }[]; thumbs: number } {
+function fakeYoutube(fail?: Error, processing = "succeeded") {
   const yt = {
-    uploads: [] as { privacy: string; title: string }[],
+    uploads: [] as { privacy: string; title: string; tags: string[] }[],
+    updates: [] as { id: string; title: string; tags: string[] }[],
     thumbs: 0,
-    async upload(i: { video: Buffer; title: string; description: string; privacy: "private" | "public" }) {
+    waits: 0,
+    async upload(i: { video: Buffer; title: string; description: string; tags: string[]; privacy: "private" | "public" }) {
       if (fail) throw fail;
-      yt.uploads.push({ privacy: i.privacy, title: i.title });
+      yt.uploads.push({ privacy: i.privacy, title: i.title, tags: i.tags });
       return { id: "abc123", url: "https://www.youtube.com/shorts/abc123" };
+    },
+    async waitForProcessing(_id: string, opts?: { beforeCall?: () => Promise<void> }) {
+      await opts?.beforeCall?.();
+      yt.waits++;
+      return processing;
     },
     async setThumbnail() {
       yt.thumbs++;
     },
+    async update(id: string, t: { title: string; description: string; tags: string[] }) {
+      yt.updates.push({ id, title: t.title, tags: t.tags });
+    },
   };
-  return yt;
+  return yt satisfies YoutubeUploader;
 }
 
 describe("runUploadYoutube", () => {
@@ -48,20 +58,22 @@ describe("runUploadYoutube", () => {
   });
 
   const newPost = (visibility: "private" | "public") =>
-    createSocialPost(db, { videoId, platform: "youtube", visibility, title: "에어프라이어 #Shorts", caption: `${DISCLOSURE_TEXT}\n\n설명`, now: NOW });
+    createSocialPost(db, { videoId, platform: "youtube", visibility, title: "에어프라이어 #Shorts", caption: `${DISCLOSURE_TEXT}\n\n설명`, tags: ["쿠팡파트너스", "EZn"], now: NOW });
   const videoStatus = async () => (await db.select().from(schema.videos).where(eq(schema.videos.id, videoId)))[0]!.status;
 
   it("uploads privately in test mode, sets the cover, records the URL and leaves the video in review", async () => {
     const yt = fakeYoutube();
     const id = await newPost("private");
     const detail = await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: id });
-    expect(yt.uploads).toEqual([{ privacy: "private", title: "에어프라이어 #Shorts" }]);
+    expect(yt.uploads).toEqual([{ privacy: "private", title: "에어프라이어 #Shorts", tags: ["쿠팡파트너스", "EZn"] }]);
+    // The cover is set only after YouTube finished processing (it is ignored before that).
+    expect(yt.waits).toBe(1);
     expect(yt.thumbs).toBe(1);
     expect((await listSocialPosts(db, videoId))[0]).toMatchObject({ status: "published", url: "https://www.youtube.com/shorts/abc123" });
     expect(await videoStatus()).toBe("in_review");
     expect(detail).toEqual({ socialPostId: id, videoId, public: 0 });
     const [usage] = await db.select({ n: count() }).from(schema.apiUsage).where(eq(schema.apiUsage.provider, "youtube-upload"));
-    expect(Number(usage!.n)).toBe(2); // the upload and the thumbnail
+    expect(Number(usage!.n)).toBe(3); // the upload, one processing check and the thumbnail
   });
 
   it("a public upload marks the video distributed", async () => {
@@ -94,9 +106,31 @@ describe("runUploadYoutube", () => {
   });
 
   it("refuses a description that does not open with the disclosure", async () => {
-    const id = await createSocialPost(db, { videoId, platform: "youtube", visibility: "private", title: "t", caption: "설명만", now: NOW });
+    const id = await createSocialPost(db, { videoId, platform: "youtube", visibility: "private", title: "t", caption: "설명만", tags: [], now: NOW });
     const yt = fakeYoutube();
     await expect(runUploadYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: id })).rejects.toThrow(/대가성/);
     expect(yt.uploads).toEqual([]);
+  });
+
+  it("notes when YouTube is still processing, so the cover can be set later with an update", async () => {
+    const yt = fakeYoutube(undefined, "processing");
+    const id = await newPost("private");
+    await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: id });
+    expect(yt.thumbs).toBe(0);
+    const row = (await listSocialPosts(db, videoId))[0]!;
+    expect(row.status).toBe("published");
+    expect(row.error).toMatch(/정보 업데이트/);
+  });
+
+  it("update-youtube sends the new title, description and tags to the same video and sets the cover", async () => {
+    const id = await newPost("private");
+    await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => fakeYoutube(), key: KEY }, { socialPostId: id });
+    await db.update(schema.socialPosts).set({ title: "새 제목 #Shorts", caption: `${DISCLOSURE_TEXT}\n\n대본 전체`, tags: ["쿠팡파트너스", "캐시픽"], status: "queued" }).where(eq(schema.socialPosts.id, id));
+    const yt = fakeYoutube();
+    await runUpdateYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: id });
+    expect(yt.uploads).toEqual([]);
+    expect(yt.updates).toEqual([{ id: "abc123", title: "새 제목 #Shorts", tags: ["쿠팡파트너스", "캐시픽"] }]);
+    expect(yt.thumbs).toBe(1);
+    expect((await listSocialPosts(db, videoId))[0]).toMatchObject({ status: "published", url: "https://www.youtube.com/shorts/abc123", error: null });
   });
 });

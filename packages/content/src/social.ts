@@ -38,33 +38,78 @@ export function socialTokenKeyFromEnv(env: Record<string, string | undefined>): 
 
 const YOUTUBE_TITLE_MAX = 100;
 const SHORTS_TAG = "#Shorts";
+/** YouTube's tag box: 500 characters in all (a tag with a space counts as quoted). */
+const YOUTUBE_TAGS_MAX_CHARS = 500;
+export const YOUTUBE_KOREAN_TAGS = 15;
+export const YOUTUBE_ENGLISH_TAGS = 5;
+const FIXED_KOREAN = ["쿠팡파트너스", "캐시픽", "구매가이드"];
+const FILL_KOREAN = ["추천", "비교", "쇼핑팁", "추천템", "살림템", "생활꿀템", "리뷰", "쇼츠", "가성비", "꿀팁"];
+// No "Coupang" on its own: the Partners guide restricts trademark use, and the agreed tag is the
+// Korean 쿠팡파트너스 (until Coupang answers about standalone use).
+const FIXED_ENGLISH = ["CashPick", "BuyingGuide", "ProductReview", "KoreaShopping", "ShoppingTips", "Shorts"];
 
-/** Hashtag from a topic: letters and digits only. */
+const clean = (s: string) => s.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
+/** Hashtag form: letters and digits only. */
 const hashtag = (s: string) => `#${s.replace(/[^\p{L}\p{N}]/gu, "")}`;
 
+interface ScriptLike {
+  hook: string;
+  scenes: { kind: "intro" | "product" | "compare" | "summary"; caption: string; narration: string }[];
+}
+
+/** 15 Korean + 5 English tags: fixed ones, the topic, every product, the criteria, then fillers. */
+export function buildYoutubeTags(script: ScriptLike): string[] {
+  const topic = clean(script.scenes.find((s) => s.kind === "intro")?.caption ?? "");
+  const core = topic.split(" ").at(-1) ?? "";
+  const products = script.scenes.filter((s) => s.kind === "product").map((s) => clean(s.caption));
+  const criteria = script.scenes.filter((s) => s.kind === "compare").map((s) => clean(s.caption));
+  const korean: string[] = [];
+  const add = (list: string[], t: string, max: number) => {
+    const tag = clean(t).replace(/[,#]/g, "").slice(0, 30);
+    if (tag.length >= 2 && list.length < max && !list.some((x) => x.toLowerCase() === tag.toLowerCase())) list.push(tag);
+  };
+  // Order matters for YouTube: the topic and 쿠팡파트너스 first.
+  for (const t of [topic, ...FIXED_KOREAN, core, ...products, ...criteria, ...(core ? [`${core} 추천`, `${core} 비교`] : []), ...FILL_KOREAN]) {
+    add(korean, t, YOUTUBE_KOREAN_TAGS);
+  }
+  const english: string[] = [];
+  const latin = products.flatMap((p) => p.match(/[A-Za-z][A-Za-z0-9]+/g) ?? []);
+  for (const t of [...latin, ...FIXED_ENGLISH]) add(english, t, YOUTUBE_ENGLISH_TAGS);
+  const tags = [...korean, ...english];
+  const size = (list: string[]) => list.reduce((n, t) => n + t.length + (t.includes(" ") ? 2 : 0), 0) + Math.max(0, list.length - 1);
+  while (size(tags) > YOUTUBE_TAGS_MAX_CHARS) tags.splice(YOUTUBE_KOREAN_TAGS - 1, 1);
+  return tags;
+}
+
 /**
- * Title: the hook + #Shorts (≤100). Description: the disclosure on the first line, then where the
- * products are (profile link → code, the landing page), then hashtags. No prices (videos outlive
- * them) and no angle brackets (YouTube rejects them).
+ * Title: the hook + #Shorts (≤100). Description: the disclosure on the first line, where the
+ * products are (profile link → code, the landing page), the whole script scene by scene, the
+ * products shown, then the tags as hashtags. No prices (videos outlive them) and no angle
+ * brackets (YouTube rejects them).
  */
-export function buildYoutubeText({ hook, code, siteHost, topic }: { hook: string; code: string; siteHost: string; topic: string }): {
+export function buildYoutubeText({ script, code, siteHost }: { script: ScriptLike; code: string; siteHost: string }): {
   title: string;
   description: string;
+  tags: string[];
 } {
-  const clean = (s: string) => s.replace(/[<>]/g, "").trim();
   const room = YOUTUBE_TITLE_MAX - SHORTS_TAG.length - 1;
-  const h = [...clean(hook)];
+  const h = [...clean(script.hook)];
   const title = `${h.length > room ? h.slice(0, room - 1).join("") + "…" : h.join("")} ${SHORTS_TAG}`;
-  const tags = [hashtag(topic), "#캐시픽", "#구매가이드", SHORTS_TAG].filter((t, i, a) => t.length > 1 && a.indexOf(t) === i);
+  const tags = buildYoutubeTags(script);
+  const products = script.scenes.filter((s) => s.kind === "product").map((s) => clean(s.caption));
   const description = [
     DISCLOSURE_TEXT,
     "",
     `영상 속 상품은 프로필 링크 → 코드 ${code}`,
     `바로 보기: https://${siteHost}/v/${code}`,
     "",
-    tags.join(" "),
+    "■ 영상 내용",
+    ...script.scenes.map((s) => clean(s.narration)),
+    "",
+    ...(products.length ? ["■ 소개한 상품", ...products.map((p) => `- ${p}`), ""] : []),
+    tags.map(hashtag).join(" "),
   ].join("\n");
-  return { title, description: clean(description) };
+  return { title, description: description.replace(/[<>]/g, ""), tags };
 }
 
 // --- Rows ---
@@ -115,12 +160,13 @@ export async function createSocialPost(
     visibility,
     title,
     caption,
+    tags,
     now,
-  }: { videoId: number; platform: SocialPlatform; visibility: "private" | "public"; title: string | null; caption: string; now: Date },
+  }: { videoId: number; platform: SocialPlatform; visibility: "private" | "public"; title: string | null; caption: string; tags: string[]; now: Date },
 ): Promise<number> {
   const [row] = await db
     .insert(p)
-    .values({ videoId, platform, visibility, title, caption, status: "queued", createdAt: now })
+    .values({ videoId, platform, visibility, title, caption, tags, status: "queued", createdAt: now })
     .returning({ id: p.id });
   return row!.id;
 }
@@ -128,7 +174,16 @@ export async function createSocialPost(
 export async function updateSocialPost(
   db: ContentDb,
   id: number,
-  patch: { status: SocialPostStatus; externalId?: string; url?: string; error?: string | null; publishedAt?: Date },
+  patch: {
+    status: SocialPostStatus;
+    externalId?: string;
+    url?: string;
+    error?: string | null;
+    publishedAt?: Date;
+    title?: string | null;
+    caption?: string;
+    tags?: string[];
+  },
 ): Promise<void> {
   await db.update(p).set(patch).where(eq(p.id, id));
 }

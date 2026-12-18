@@ -51,23 +51,60 @@ describe("token encryption", () => {
   });
 });
 
-describe("YouTube title and description", () => {
-  const t = buildYoutubeText({ hook: "손이 편한 위생장갑, 고르기 전에 이것만 보세요", code: "9TJ", siteHost: "cashpick.kr", topic: "위생장갑" });
+describe("YouTube title, description and tags (13-1b)", () => {
+  // The real 9TJ script shape (2026-12-19): intro, five products, compare, summary.
+  const script = {
+    hook: "손이 편한 위생장갑, 고르기 전에 이것만 보세요",
+    scenes: [
+      { kind: "intro" as const, narration: "손이 편한 위생장갑 고를 때 뭘 봐야 할지 헷갈리시죠?", caption: "손이 편한 위생장갑" },
+      { kind: "product" as const, productId: 1, narration: "먼저 이지엔 플러스는 대용량을 쟁여 두고 쓰는 분께 잘 맞아요.", caption: "EZn이지엔 플러스" },
+      { kind: "product" as const, productId: 2, narration: "이지엔 라이트가 좋아요.", caption: "EZn이지엔 라이트" },
+      { kind: "product" as const, productId: 3, narration: "레디홈 케이스형은 빠르게 뽑아 쓰고 싶은 분께 어울려요.", caption: "레디홈 케이스형" },
+      { kind: "product" as const, productId: 4, narration: "브릭글로 도톰형을 권해요.", caption: "브릭글로 도톰형" },
+      { kind: "product" as const, productId: 5, narration: "마지막으로 코멧 위생장갑을 추천해요.", caption: "코멧 위생장갑" },
+      { kind: "compare" as const, narration: "두께와 질감을 먼저 보세요.", caption: "두께와 질감" },
+      { kind: "summary" as const, narration: "정리하면 포장 방식부터 보시면 돼요.", caption: "두께·포장 확인" },
+    ],
+  };
+  const t = buildYoutubeText({ script, code: "9TJ", siteHost: "cashpick.kr" });
 
-  it("puts the disclosure on the first line, then the profile link and code, then the landing", () => {
+  it("opens with the disclosure, then where the products are, then the whole script and the product list", () => {
     const lines = t.description.split("\n");
     expect(lines[0]).toBe(DISCLOSURE_TEXT);
     expect(t.description).toContain("프로필 링크 → 코드 9TJ");
-    expect(t.description).toContain("cashpick.kr/v/9TJ");
-    expect(t.description).toMatch(/#위생장갑/);
+    expect(t.description).toContain("https://cashpick.kr/v/9TJ");
+    for (const s of script.scenes) expect(t.description).toContain(s.narration);
+    for (const name of ["EZn이지엔 플러스", "레디홈 케이스형", "코멧 위생장갑"]) expect(t.description).toContain(`- ${name}`);
+    expect(t.description.indexOf(script.scenes[1]!.narration)).toBeLessThan(t.description.indexOf(script.scenes[5]!.narration));
   });
 
-  it("keeps the title within 100 characters with #Shorts, and has no price", () => {
-    expect(t.title.endsWith("#Shorts")).toBe(true);
-    expect([...t.title].length).toBeLessThanOrEqual(100);
-    const long = buildYoutubeText({ hook: "가".repeat(120), code: "9TJ", siteHost: "cashpick.kr", topic: "x" });
+  it("makes 20 tags: 15 Korean (fixed ones, the topic, every product, the criteria) and 5 English", () => {
+    expect(t.tags).toHaveLength(20);
+    const korean = t.tags.slice(0, 15);
+    const english = t.tags.slice(15);
+    expect(korean).toEqual(expect.arrayContaining(["쿠팡파트너스", "캐시픽", "구매가이드", "손이 편한 위생장갑", "EZn이지엔 플러스", "레디홈 케이스형", "브릭글로 도톰형", "코멧 위생장갑", "두께와 질감"]));
+    expect(english).toHaveLength(5);
+    expect(english[0]).toBe("EZn");
+    expect(english).toEqual(expect.arrayContaining(["CashPick", "BuyingGuide"]));
+    expect(english).not.toContain("Coupang");
+    for (const tag of english) expect(tag).toMatch(/^[A-Za-z0-9 ]+$/);
+    expect(new Set(t.tags).size).toBe(20);
+    // YouTube counts a tag with a space as if quoted; the whole list must stay within 500.
+    expect(t.tags.reduce((n, tag) => n + tag.length + (tag.includes(" ") ? 2 : 0), 0) + t.tags.length - 1).toBeLessThanOrEqual(500);
+  });
+
+  it("ends the description with the same tags as hashtags, topic and 쿠팡파트너스 first", () => {
+    const last = t.description.trim().split("\n").at(-1)!;
+    const tags = last.split(" ");
+    expect(tags).toHaveLength(20);
+    expect(tags.slice(0, 3)).toEqual(["#손이편한위생장갑", "#쿠팡파트너스", "#캐시픽"]);
+  });
+
+  it("keeps the title within 100 characters with #Shorts and never shows a price or angle brackets", () => {
+    expect(t.title).toBe("손이 편한 위생장갑, 고르기 전에 이것만 보세요 #Shorts");
+    const long = buildYoutubeText({ script: { ...script, hook: "가".repeat(120) }, code: "9TJ", siteHost: "cashpick.kr" });
     expect([...long.title].length).toBeLessThanOrEqual(100);
-    expect(`${t.title}\n${t.description}`).not.toMatch(/\d+\s*원/);
+    expect(`${t.title}\n${t.description}`).not.toMatch(/\d[\d,]*\s*원/);
     expect(t.description).not.toMatch(/[<>]/);
   });
 });
@@ -104,10 +141,10 @@ describe("social accounts and posts", () => {
       model: "m",
       now: NOW,
     });
-    const id = await createSocialPost(db, { videoId, platform: "youtube", visibility: "private", title: "제목 #Shorts", caption: "설명", now: NOW });
+    const id = await createSocialPost(db, { videoId, platform: "youtube", visibility: "private", title: "제목 #Shorts", caption: "설명", tags: ["쿠팡파트너스"], now: NOW });
     await updateSocialPost(db, id, { status: "published", externalId: "abc", url: "https://youtube.com/shorts/abc", publishedAt: NOW });
     expect(await hasPublicSocialPost(db, videoId, "youtube")).toBe(false);
-    const pub = await createSocialPost(db, { videoId, platform: "youtube", visibility: "public", title: "t", caption: "c", now: NOW });
+    const pub = await createSocialPost(db, { videoId, platform: "youtube", visibility: "public", title: "t", caption: "c", tags: [], now: NOW });
     expect(await hasPublicSocialPost(db, videoId, "youtube")).toBe(false);
     await updateSocialPost(db, pub, { status: "published" });
     expect(await hasPublicSocialPost(db, videoId, "youtube")).toBe(true);

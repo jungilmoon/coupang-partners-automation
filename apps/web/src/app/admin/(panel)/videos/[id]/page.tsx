@@ -21,7 +21,14 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../../action-button";
-import { generateVideoVoiceAction, renderVideoAction, runVideoQaAction, setProductVideoImageAction, uploadYoutubeAction } from "../../actions";
+import {
+  generateVideoVoiceAction,
+  renderVideoAction,
+  runVideoQaAction,
+  setProductVideoImageAction,
+  updateYoutubeAction,
+  uploadYoutubeAction,
+} from "../../actions";
 
 export const metadata = { title: "영상 대본" };
 
@@ -210,7 +217,8 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
         <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
           <h2 className="font-semibold">플랫폼에 올리기</h2>
           <p className="text-xs text-neutral-500">
-            제목은 훅 + #Shorts, 설명 첫 줄은 대가성 문구이고 &ldquo;프로필 링크 → 코드&rdquo;와 /v 주소가 붙습니다. AI 생성 표시를 켭니다. 처음에는
+            제목은 훅 + #Shorts, 설명은 대가성 문구 → &ldquo;프로필 링크 → 코드&rdquo;와 /v 주소 → 대본 전체 → 상품 목록 → 해시태그이고, 태그 20개(한글 15·영어
+            5)와 표지(영상 첫 화면)를 함께 보냅니다. AI 생성 표시를 켭니다. 처음에는
             비공개로 올려 확인하세요(공개로 올리면 영상 상태가 &ldquo;배포됨&rdquo;이 되고 대본을 다시 만들 수 없습니다).
           </p>
           {video.qa?.report?.verdict === "fail" && <p className="text-xs text-red-600">QA에 실패한 영상입니다. QA 리포트를 확인한 뒤 올리세요.</p>}
@@ -238,6 +246,9 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
                     </a>
                   )}
                   {p.error && <span className={p.status === "failed" ? "text-red-600" : "text-amber-600"}>{p.error}</span>}
+                  {p.platform === "youtube" && p.url && p.status !== "queued" && p.status !== "uploading" && (
+                    <ActionButton action={updateYoutubeAction.bind(null, p.id)} label="유튜브 정보 업데이트" />
+                  )}
                 </li>
               ))}
             </ul>

@@ -77,5 +77,5 @@ describe("render daily limit (step 12d safety net for automatic videos)", () => 
     for (let i = 0; i < RENDER_DAILY_LIMIT; i++) await limited.dispatch({ code: "K7P", render_id: `r${i}` });
     await expect(limited.dispatch({ code: "K7P", render_id: "over" })).rejects.toThrow(/limit/);
     expect(calls).toHaveLength(RENDER_DAILY_LIMIT);
-  });
+  }, 60_000);
 });

@@ -417,6 +417,8 @@ export const socialPosts = pgTable(
     visibility: text("visibility").notNull(),
     title: text("title"),
     caption: text("caption").notNull(),
+    /** Step 13-1b: the tag list sent with the post (YouTube tags). */
+    tags: jsonb("tags").$type<string[]>().notNull().default([]),
     status: socialPostStatus("status").notNull().default("queued"),
     externalId: text("external_id"),
     url: text("url"),

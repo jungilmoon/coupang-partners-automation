@@ -147,7 +147,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 유튜브 연결은 Google OAuth입니다. `/admin/settings/channels/youtube/start`에서 시작하고, `callback`에서 state 쿠키를 확인한 뒤 갱신 토큰과 채널 이름을 받습니다. 둘 다 `requireAdmin("operator")`를 거칩니다.
 - 업로드는 워커 `upload-youtube`(video 큐, `socialPostId`)가 합니다. 어드민 액션은 `social_posts` 행을 먼저 만듭니다(제목·설명은 `buildYoutubeText`: 첫 줄 대가성 문구, 프로필 링크 → 코드, /v 주소, 해시태그, 가격 없음).
   - `containsSyntheticMedia`(AI 생성 표시)를 켭니다.
-  - 표지 지정이 실패해도 업로드는 성공으로 둡니다.
+  - 설명은 대가성 문구 → 프로필 링크·/v → 대본 전체 → 상품 목록 → 해시태그이고, 태그는 `buildYoutubeTags`가 20개(한글 15: 쿠팡파트너스·캐시픽·구매가이드 고정 + 주제·상품·기준, 영어 5)를 만듭니다(13-1b).
+  - 표지는 유튜브가 영상 처리를 끝낸 뒤에 지정합니다(`waitForProcessing`, 처리 중에 보내면 무시됨). 지정에 실패해도 업로드는 성공으로 둡니다.
+  - 이미 올린 영상은 `update-youtube`(영상 상세 "유튜브 정보 업데이트")로 제목·설명·태그·표지만 다시 보냅니다.
   - 하루 10회(`api_usage` youtube-upload)로 제한합니다.
   - 공개로 올리면 영상 상태가 `distributed`가 됩니다.
 

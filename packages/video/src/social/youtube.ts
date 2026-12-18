@@ -42,9 +42,19 @@ async function failure(res: Response, secrets: string[]): Promise<YoutubeError> 
   return new YoutubeError(res.status, reason, message.slice(0, 300));
 }
 
+export interface YoutubeText {
+  title: string;
+  description: string;
+  tags: string[];
+}
+
 export interface YoutubeUploader {
-  upload(input: { video: Buffer; title: string; description: string; privacy: "private" | "public" }): Promise<{ id: string; url: string }>;
+  upload(input: YoutubeText & { video: Buffer; privacy: "private" | "public" }): Promise<{ id: string; url: string }>;
+  /** Polls processingDetails until it is no longer "processing" (or the wait runs out). */
+  waitForProcessing(videoId: string, opts?: { maxWaitMs?: number; intervalMs?: number; beforeCall?: () => Promise<void> }): Promise<string>;
   setThumbnail(videoId: string, image: Buffer): Promise<void>;
+  /** Replaces the title, description and tags of an uploaded video (videos.update, 50 quota units). */
+  update(videoId: string, text: YoutubeText): Promise<void>;
 }
 
 export function createYoutubeUploader({
@@ -52,12 +62,16 @@ export function createYoutubeUploader({
   clientSecret,
   refreshToken,
   fetch = globalThis.fetch,
+  sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
 }: {
   clientId: string;
   clientSecret: string;
   refreshToken: string;
   fetch?: Fetch;
+  sleep?: (ms: number) => Promise<void>;
 }): YoutubeUploader {
+  // 26 = Howto & Style.
+  const snippetOf = ({ title, description, tags }: YoutubeText) => ({ title, description, tags, categoryId: "26", defaultLanguage: "ko", defaultAudioLanguage: "ko" });
   let cached: { token: string; until: number } | null = null;
   const secrets = () => [clientSecret, refreshToken, cached?.token ?? ""];
 
@@ -76,7 +90,7 @@ export function createYoutubeUploader({
   }
 
   return {
-    async upload({ video, title, description, privacy }) {
+    async upload({ video, title, description, tags, privacy }) {
       const token = await accessToken();
       const start = await fetch(
         `https://www.googleapis.com/upload/youtube/v3/videos?${new URLSearchParams({ uploadType: "resumable", part: "snippet,status" })}`,
@@ -89,8 +103,7 @@ export function createYoutubeUploader({
             "x-upload-content-length": String(video.length),
           },
           body: JSON.stringify({
-            // 26 = Howto & Style.
-            snippet: { title, description, categoryId: "26", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
+            snippet: snippetOf({ title, description, tags }),
             status: { privacyStatus: privacy, selfDeclaredMadeForKids: false, containsSyntheticMedia: true },
           }),
         },
@@ -103,6 +116,32 @@ export function createYoutubeUploader({
       const j = (await put.json()) as { id?: string };
       if (!j.id) throw new YoutubeError(put.status, "no_id", "YouTube returned no video id");
       return { id: j.id, url: `https://www.youtube.com/shorts/${j.id}` };
+    },
+    async waitForProcessing(videoId, { maxWaitMs = 300_000, intervalMs = 15_000, beforeCall } = {}) {
+      let waited = 0;
+      for (;;) {
+        // Each check is a videos.list call (1 quota unit): the caller records it first.
+        await beforeCall?.();
+        const token = await accessToken();
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=processingDetails&${new URLSearchParams({ id: videoId })}`, {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) throw await failure(res, secrets());
+        const j = (await res.json()) as { items?: { processingDetails?: { processingStatus?: string } }[] };
+        const status = j.items?.[0]?.processingDetails?.processingStatus ?? "unknown";
+        if (status !== "processing" || waited + intervalMs > maxWaitMs) return status;
+        await sleep(intervalMs);
+        waited += intervalMs;
+      }
+    },
+    async update(videoId, text) {
+      const token = await accessToken();
+      const res = await fetch("https://www.googleapis.com/youtube/v3/videos?part=snippet", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json; charset=UTF-8" },
+        body: JSON.stringify({ id: videoId, snippet: snippetOf(text) }),
+      });
+      if (!res.ok) throw await failure(res, secrets());
     },
     async setThumbnail(videoId, image) {
       const token = await accessToken();
