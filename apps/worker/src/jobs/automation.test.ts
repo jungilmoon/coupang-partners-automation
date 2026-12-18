@@ -66,7 +66,7 @@ describe("video auto-creation switch", () => {
   it("when on, a finished script queues the voice and a finished voice queues the render", async () => {
     await setAutomation(db, { videoAutoCreate: true });
     const airFryer = (await postBySlug(db, "air-fryer-guide")).id;
-    const enqueueVideo = vi.fn(async (_name: string, _payload: { videoId?: number; postId?: number }) => {});
+    const enqueueVideo = vi.fn(async (_name: string, _payload: { videoId?: number; postId?: number; socialPostId?: number }) => {});
     const tts: Tts = { voice: "ko-KR-Chirp3-HD-Orus", sampleRate: 24_000, synthesize: async () => silence(2000, 24_000) };
     const base = { ...makeDeps(db), enqueueVideo, voice: () => ({ tts, storage: createMemoryStorage() }) };
 

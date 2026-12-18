@@ -163,19 +163,23 @@ describe("automation switches (step 12d)", () => {
   });
 
   it("are both off until an operator turns them on", async () => {
-    expect(await getAutomation(db)).toEqual({ draftAutoApprove: false, videoAutoCreate: false });
+    expect(await getAutomation(db)).toEqual({ draftAutoApprove: false, videoAutoCreate: false, youtubeAutoUpload: false });
+  });
+
+  it("has a YouTube auto-upload switch of its own (step 13-1d)", async () => {
+    expect(await setAutomation(db, { youtubeAutoUpload: true })).toEqual({ draftAutoApprove: false, videoAutoCreate: false, youtubeAutoUpload: true });
   });
 
   it("turn on and off independently without touching the limits", async () => {
     await updateSettings(db, { dailyPublishLimit: 5 });
-    expect(await setAutomation(db, { draftAutoApprove: true })).toEqual({ draftAutoApprove: true, videoAutoCreate: false });
-    expect(await setAutomation(db, { videoAutoCreate: true })).toEqual({ draftAutoApprove: true, videoAutoCreate: true });
-    expect(await setAutomation(db, { draftAutoApprove: false })).toEqual({ draftAutoApprove: false, videoAutoCreate: true });
+    expect(await setAutomation(db, { draftAutoApprove: true })).toMatchObject({ draftAutoApprove: true, videoAutoCreate: false });
+    expect(await setAutomation(db, { videoAutoCreate: true })).toMatchObject({ draftAutoApprove: true, videoAutoCreate: true });
+    expect(await setAutomation(db, { draftAutoApprove: false })).toMatchObject({ draftAutoApprove: false, videoAutoCreate: true });
     expect((await getSettings(db)).dailyPublishLimit).toBe(5);
   });
 
   it("accept booleans only", async () => {
     await expect(setAutomation(db, { draftAutoApprove: "yes" as unknown as boolean })).rejects.toThrow();
-    expect(await getAutomation(db)).toEqual({ draftAutoApprove: false, videoAutoCreate: false });
+    expect(await getAutomation(db)).toEqual({ draftAutoApprove: false, videoAutoCreate: false, youtubeAutoUpload: false });
   });
 });

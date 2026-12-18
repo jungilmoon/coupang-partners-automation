@@ -127,6 +127,13 @@
       "when": 1797616575886,
       "tag": "0017_violet_wallop",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797620918064,
+      "tag": "0018_foamy_forge",
+      "breakpoints": true
     }
   ]
 }

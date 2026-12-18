@@ -316,6 +316,8 @@ export const settings = pgTable(
     // Step 12d: operator switches on the review queue and video pages (both off by default).
     draftAutoApprove: boolean("draft_auto_approve").notNull().default(false),
     videoAutoCreate: boolean("video_auto_create").notNull().default(false),
+    // Step 13-1d: upload QA-passed videos to YouTube, public (off by default).
+    youtubeAutoUpload: boolean("youtube_auto_upload").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow()

@@ -14,7 +14,10 @@ export interface JobDeps {
   /** Step 12d: operator message (Telegram) for automatic approvals. Optional in tests. */
   notify?: (title: string, detail: string) => Promise<void>;
   /** Step 12d: queues a video job (the video switch starts the chain on publication). */
-  enqueueVideo?: (name: "generate-video-script" | "generate-video-voice" | "render-video", payload: { postId: number } | { videoId: number }) => Promise<void>;
+  enqueueVideo?: (
+    name: "generate-video-script" | "generate-video-voice" | "render-video" | "upload-youtube",
+    payload: { postId: number } | { videoId: number } | { socialPostId: number },
+  ) => Promise<void>;
 }
 
 export type JobDetail = Record<string, number>;

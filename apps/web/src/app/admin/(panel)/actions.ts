@@ -570,3 +570,16 @@ export async function updateYoutubeAction(socialPostId: number): Promise<ActionR
   refresh();
   return { ok: true, message: "유튜브에 제목·설명·태그와 표지를 다시 보내는 중입니다. 1~5분 뒤 새로고침하세요." };
 }
+
+/** Step 13-1d: per-platform auto-upload. On: a QA-passed video goes to YouTube, public. */
+export async function setYoutubeAutoUploadAction(on: boolean): Promise<ActionResult> {
+  await requireAdmin("operator");
+  await setAutomation(getDb(), { youtubeAutoUpload: on });
+  refresh();
+  return {
+    ok: true,
+    message: on
+      ? "유튜브 자동 업로드를 켰습니다. QA를 통과한 영상은 유튜브에 공개로 올라갑니다."
+      : "유튜브 자동 업로드를 껐습니다. 영상 상세에서 직접 올립니다.",
+  };
+}

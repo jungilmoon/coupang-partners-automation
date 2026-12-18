@@ -150,6 +150,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 설명은 대가성 문구 → 프로필 링크·/v → 대본 전체 → 상품 목록 → 해시태그이고, 태그는 `buildYoutubeTags`가 20개(한글 15: 쿠팡파트너스·캐시픽·구매가이드 고정 + 주제·상품·기준, 영어 5)를 만듭니다(13-1b).
   - 표지는 유튜브가 영상 처리를 끝낸 뒤에 지정합니다(`waitForProcessing`, 처리 중에 보내면 무시됨). 지정에 실패해도 업로드는 성공으로 둡니다.
   - 이미 올린 영상은 `update-youtube`(영상 상세 "유튜브 정보 업데이트")로 제목·설명·태그·표지만 다시 보냅니다.
+- 자동 업로드(13-1d): 영상 화면의 플랫폼별 버튼(`settings.youtube_auto_upload`, 기본 꺼짐)이 켜져 있으면 QA 판정이 **통과**일 때만 공개로 올립니다(`autoUploadAfterQa`, `runner.ts`의 qa-video 뒤). 통과가 아니거나 채널이 없으면 텔레그램으로 알리고 올리지 않습니다. 이미 공개된 영상은 다시 올리지 않습니다. 나중에 "전체 자동 업로드" 버튼을 더합니다(13-5).
   - 하루 10회(`api_usage` youtube-upload)로 제한합니다.
   - 공개로 올리면 영상 상태가 `distributed`가 됩니다.
 
