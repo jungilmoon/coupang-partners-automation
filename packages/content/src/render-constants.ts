@@ -11,3 +11,5 @@ export const END_CARD_MS = 3_000;
 export const DISCLOSURE_MIN_MS = 3_500;
 /** One line at 56px fits the safe width (about 15 Korean characters). */
 export const SUBTITLE_MAX_CHARS = 14;
+/** Thumbnail-style cover at the very start of the video (narration already runs under it). */
+export const COVER_MS = 1_200;

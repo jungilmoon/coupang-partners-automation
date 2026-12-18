@@ -96,3 +96,11 @@ export function arrowFor(index: number): { motion: ArrowMotion; head: ArrowHead 
 
 /** Eyes closed for 4 frames every ~3 seconds, but never in the first half second (frame 0 is the cover). */
 export const isBlinking = (frame: number) => frame >= 15 && (frame - 15) % 96 >= 92;
+
+/** The opening cover holds still, then grows and fades out over its last 8 frames. */
+export function coverExit(frame: number, coverFrames: number): { opacity: number; scale: number } {
+  const OUT = 8;
+  const t = Math.min(1, Math.max(0, (frame - (coverFrames - OUT)) / OUT));
+  if (t <= 0) return { opacity: 1, scale: 1 };
+  return { opacity: 1 - t, scale: 1 + 0.18 * t * t };
+}

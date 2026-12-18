@@ -6,7 +6,7 @@
 // Layout keeps text out of the platform button zones.
 // The disclosure is the DISCLOSURE_TEXT constant, on top from the first frame for at least
 // DISCLOSURE_MIN_MS: it is not taken from the script, so no edit can remove or reword it.
-import { DISCLOSURE_TEXT, type RenderProps, type SceneIcon } from "@repo/content/browser";
+import { COVER_MS, DISCLOSURE_TEXT, type RenderProps, type SceneIcon } from "@repo/content/browser";
 import { loadFont } from "@remotion/google-fonts/NotoSansKR";
 import {
   ArrowRight,
@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Backdrop, CameraMove, FilmGrain, LightLeak, Vignette } from "./Cinematic";
+import { ShortCover } from "./Cover";
 import { Arrow, Checklist, DrawCircle, Highlight } from "./Emphasis";
 import { HAND, PresenterSilent, PresenterWithAudio, type Pose } from "./Presenter";
 import {
@@ -530,6 +531,15 @@ export function CashPickShort(props: ShortProps) {
           );
         }),
       )}
+      {/* Thumbnail-style cover over the opening (the narration already plays under it). */}
+      <Sequence from={0} durationInFrames={msToFrames(COVER_MS, fps)} name="Cover">
+        <ShortCover props={props} coverFrames={msToFrames(COVER_MS, fps)} />
+      </Sequence>
+      {props.sfx ? (
+        <Sequence from={msToFrames(COVER_MS, fps) - 8} durationInFrames={20}>
+          <Audio src={staticFile("whoosh.wav")} volume={0.35} />
+        </Sequence>
+      ) : null}
       <Vignette />
       <FilmGrain />
       <ProgressBar total={props.durationInFrames} />
