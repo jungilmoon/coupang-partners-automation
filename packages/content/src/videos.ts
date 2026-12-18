@@ -196,7 +196,9 @@ export async function loadVideoScriptInput(db: ContentDb, postId: number): Promi
 }
 
 const v = schema.videos;
-const REWRITABLE: readonly VideoStatus[] = ["script", "failed"];
+/** A video in review can get a new script (it is not distributed yet); rendering/distributed cannot. */
+const REWRITABLE: readonly VideoStatus[] = ["script", "failed", "in_review"];
+export const isScriptRewritable = (status: VideoStatus) => REWRITABLE.includes(status);
 const CODE_ATTEMPTS = 20;
 
 /** Stores a script: a new video gets a fresh code; a script/failed video is rewritten in place. */
@@ -213,12 +215,13 @@ export async function saveVideoScript(
   const [existing] = await db.select().from(v).where(eq(v.postId, postId));
   if (existing) {
     if (!REWRITABLE.includes(existing.status)) {
-      throw new VideoStateError("이미 렌더링 단계로 넘어간 영상은 대본을 다시 만들 수 없습니다.");
+      throw new VideoStateError("렌더링 중이거나 배포된 영상은 대본을 다시 만들 수 없습니다.");
     }
     await db
       .update(v)
       // A new script makes the old narration wrong: drop it (the R2 object is overwritten later).
-      .set({ scriptJson: script, llmModel: model, error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null })
+      // The old MP4 stays until a new render replaces it; its QA report no longer applies.
+      .set({ scriptJson: script, llmModel: model, error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null, qaJson: null })
       .where(eq(v.id, existing.id));
     return { videoId: existing.id, code: existing.code, created: false };
   }
