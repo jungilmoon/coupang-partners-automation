@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { redact, runCiRender, type RenderFn } from "./ci-core";
+import { fetchProductImage, redact, runCiRender, type RenderFn } from "./ci-core";
 
 const env = {
   R2_ACCOUNT_ID: "a".repeat(32),
@@ -118,5 +118,54 @@ describe("runCiRender", () => {
   it("redacts signed URLs and secrets", () => {
     expect(redact("GET ...?X-Amz-Signature=abcdef0123 failed", env)).toBe("GET ...?X-Amz-Signature=[redacted] failed");
     expect(redact(`key ${env.R2_ACCESS_KEY_ID}`, env)).toBe("key [redacted]");
+  });
+});
+
+describe("product images on GitHub Actions (step 11-3d)", () => {
+  const URL1 = "https://ads-partners.coupang.com/image1/a.jpg";
+  const jpeg = (url = URL1, type = "image/jpeg") => {
+    const r = new Response(new Uint8Array([0xff, 0xd8, 0xff]), { status: 200, headers: { "content-type": type } });
+    Object.defineProperty(r, "url", { value: url });
+    return r;
+  };
+
+  it("fetches a Coupang image, following redirects only between Coupang hosts", async () => {
+    const CDN = "https://image3.coupangcdn.com/a.jpg";
+    const redirect = (to: string) => new Response(null, { status: 302, headers: { location: to } });
+    expect(await fetchProductImage(URL1, async () => jpeg())).toHaveLength(3);
+    expect(await fetchProductImage(URL1, async (u) => (u === URL1 ? redirect(CDN) : jpeg(CDN)))).toHaveLength(3);
+    const seen: string[] = [];
+    const viaOutside = async (u: string) => {
+      seen.push(u);
+      return u === URL1 ? redirect("https://example.com/a.jpg") : jpeg();
+    };
+    expect(await fetchProductImage(URL1, viaOutside)).toBeNull();
+    expect(seen).toEqual([URL1]);
+    expect(await fetchProductImage(URL1, async () => redirect(URL1))).toBeNull();
+    expect(await fetchProductImage("https://example.com/a.jpg", async () => jpeg())).toBeNull();
+    expect(await fetchProductImage(URL1, async () => jpeg(URL1, "text/html"))).toBeNull();
+    expect(await fetchProductImage(URL1, async () => new Response("", { status: 404 }))).toBeNull();
+    const huge = new Response(new Uint8Array([1]), { status: 200, headers: { "content-type": "image/jpeg", "content-length": String(9 * 1024 * 1024) } });
+    expect(await fetchProductImage(URL1, async () => huge)).toBeNull();
+    expect(
+      await fetchProductImage(URL1, async () => {
+        throw new Error("network");
+      }),
+    ).toBeNull();
+  });
+
+  it("puts the product image next to the backgrounds for the renderer", async () => {
+    const withImage = structuredClone(props);
+    withImage.scenes[1]!.productImage = URL1;
+    const manifest = { renderId: "run-1", code: "K7P", props: withImage, voiceKey: "videos/K7P/voice.wav", backdropKeys: [null, null, null, null, null] };
+    const w = fakeWorld(manifest);
+    const fetch = async (url: string, init?: RequestInit) => (url === URL1 ? jpeg() : w.fetch(url, init));
+    let files: string[] = [];
+    const render: RenderFn = async (a) => {
+      files = (await import("node:fs")).readdirSync(a.imagesDir);
+      return fakeRender(a);
+    };
+    await runCiRender({ code: "K7P", renderId: "run-1", env, workDir: workDir(), render, fetch });
+    expect(files).toEqual(["product-1.jpg"]);
   });
 });

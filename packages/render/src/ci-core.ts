@@ -1,7 +1,7 @@
 // Step 11-3b: the GitHub Actions side of a render, without Remotion so it can be tested. Reads the
 // manifest the worker left in R2, checks it is the run that was asked for, downloads the inputs,
 // renders (injected), uploads the MP4 and thumbnails, and reports to the site with a signed body.
-import { RenderManifestSchema, r2CredentialsFromEnv, signR2Request, signRenderCallback, videoRenderKeys, type R2Credentials } from "@repo/content";
+import { RenderManifestSchema, isCoupangImageUrl, r2CredentialsFromEnv, signR2Request, signRenderCallback, videoRenderKeys, type R2Credentials } from "@repo/content";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -24,6 +24,38 @@ async function r2Put(creds: R2Credentials, key: string, body: Buffer, contentTyp
   const { url, headers } = signR2Request(creds, { method: "PUT", key, body, contentType });
   const res = await fetch(url, { method: "PUT", headers, body: new Uint8Array(body) });
   if (!res.ok) throw new Error(`R2 upload failed for ${key}: HTTP ${res.status}`);
+}
+
+const MAX_PRODUCT_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
+
+/**
+ * A Coupang API product image for one scene (step 11-3d). Only Coupang hosts on every redirect
+ * hop (at most 3), image/* up to 8MB; kept only in the run's temp folder. null when it cannot be used (the scene falls
+ * back to its icon instead of failing the whole video).
+ */
+export async function fetchProductImage(url: string, fetch: Fetch): Promise<Buffer | null> {
+  try {
+    // Redirects are followed by hand so every hop must be a Coupang image host.
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (!isCoupangImageUrl(current)) return null;
+      const res = await fetch(current, { redirect: "manual" });
+      if (res.status >= 300 && res.status < 400) {
+        const next = res.headers.get("location");
+        if (!next) return null;
+        current = new URL(next, current).toString();
+        continue;
+      }
+      if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/")) return null;
+      if (Number(res.headers.get("content-length") ?? "0") > MAX_PRODUCT_IMAGE_BYTES) return null;
+      const body = Buffer.from(await res.arrayBuffer());
+      return body.length > 0 && body.length <= MAX_PRODUCT_IMAGE_BYTES ? body : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /** Error text for the callback: short, and never a secret from the environment. */
@@ -86,6 +118,12 @@ export async function runCiRender({
     writeFileSync(audioPath, await r2Get(creds, manifest.voiceKey, fetch));
     for (const [i, key] of manifest.backdropKeys.entries()) {
       if (key) writeFileSync(join(imagesDir, `backdrop-${i}.jpg`), await r2Get(creds, key, fetch));
+    }
+    for (const [i, scene] of manifest.props.scenes.entries()) {
+      if (!scene.productImage) continue;
+      const img = await fetchProductImage(scene.productImage, fetch);
+      if (img) writeFileSync(join(imagesDir, `product-${i}.jpg`), img);
+      else console.warn(`scene ${i + 1}: product image unavailable, using the icon`);
     }
     const r = await render({ propsPath, audioPath, outPath, imagesDir, thumbsDir });
     // Everything is rendered before the first upload; the MP4 (the largest, most likely to fail)

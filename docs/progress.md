@@ -2,6 +2,42 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 11-3d. 영상에 상품 이미지 넣기 — 코드 완료 (2026-12-18, 브랜치 `step-11-3d-product-images`)
+
+### 기획
+- 쿠팡 파트너스 서면 답변(2026-12-18, `docs/coupang-inquiry-2026-12-18.md`)
+  - 파트너스 활동 목적의 상세페이지와 제품 이미지 컷은 사용 가능할 것으로 보인다
+  - 판매자나 쿠팡이 블라인드를 요청할 수 있다
+  - 상품평은 무단 사용 금지
+- 운영자 결정: 쿠팡 API 이미지만 쓰고, 블라인드 요청 시 상품별로 뺌. CLAUDE.md 절대 규칙에 이 예외 하나를 적음
+
+### 한 일
+- DB: `products.video_image_opt_out`(기본 false, 마이그레이션 0013)
+- `@repo/content`
+  - `isCoupangImageUrl`: https, `ads-partners.coupang.com`과 `*.coupangcdn.com`만 허용. 계정 정보나 포트가 붙은 주소, 비슷한 이름의 도메인은 거부
+  - `RenderPropsSchema` 장면에 `productImage`(상품 장면만, 쿠팡 주소만)
+  - `buildRenderProps({ productImages })`
+  - `getVideoForRender`가 블라인드하지 않은 상품의 쿠팡 이미지를 넘김
+  - `setProductVideoImageOptOut` 추가. 어드민 영상의 상품 목록에 `hasImage`와 `videoImageOptOut` 표시
+- 워커: 렌더링 지시서에 상품 이미지 주소를 넣음(이미지 파일은 저장하지 않음)
+- `@repo/render`
+  - `fetchProductImage`
+    - 쿠팡 주소인지 요청 전과 리다이렉트 뒤에 모두 확인
+    - `image/*` 형식, 8MB 이하만 받음
+    - 실패하면 그 장면만 아이콘으로 렌더링
+    - Actions 임시 폴더에만 둠
+  - 템플릿: 상품 장면의 아이콘 자리에 흰 액자 사진(튀어나오기, 흔들림), 아이콘은 모서리 배지. 사진 위에는 아무것도 그리지 않음
+- 어드민 영상 상세: 상품마다 "이미지 빼기"/"이미지 다시 쓰기"(`requireAdmin("operator")`)
+- 확인
+  - 9TJ 상품 5개의 실제 이미지를 받아 봄. `ads-partners.coupang.com`에서 `imageN.coupangcdn.com`으로 리다이렉트되고, JPEG 4개와 PNG 1개
+  - 정지 화면으로 배치를 확인
+- 테스트: 주소 검사·렌더링 입력 3개, 블라인드 1개, 워커 1개, Actions 다운로드 2개. 먼저 실패를 확인함
+
+### 남은 일
+- 9TJ를 다시 렌더링해 영상으로 확인
+- 판매자 이미지 안에 가격이나 할인 문구가 그려져 있을 수 있음. 검수 때 보고, 있으면 "이미지 빼기"를 누름(12단계 QA에서 자동 검사 후보)
+- '로켓배송' 표기는 쿠팡 답변에 없었음. 지금 표기를 유지
+
 ## 11-3c. 영상 맨 앞 표지(썸네일처럼) — 코드 완료 (2026-12-18, 브랜치 `step-11-3c-cover-intro`)
 
 ### 한 일

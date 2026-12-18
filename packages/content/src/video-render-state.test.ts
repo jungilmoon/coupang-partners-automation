@@ -13,6 +13,7 @@ import {
   completeVideoRender,
   getVideoForRender,
   renderBlockReason,
+  setProductVideoImageOptOut,
   revertVideoRender,
   signRenderCallback,
   startVideoRender,
@@ -178,5 +179,22 @@ describe("render state", () => {
     await startVideoRender(db, { videoId, renderId: "r1", now: NOW });
     const [post] = await db.select().from(schema.posts).where(eq(schema.posts.slug, "air-fryer-guide"));
     await expect(saveVideoScript(db, { postId: post!.id, script: script([]), model: "x", now: NOW })).rejects.toThrow();
+  });
+
+  it("hands the renderer each product's Coupang image unless the product is opted out", async () => {
+    const [post] = await db.select().from(schema.posts).where(eq(schema.posts.slug, "air-fryer-guide"));
+    const ids = (await db.select().from(schema.postProducts).where(eq(schema.postProducts.postId, post!.id))).map((r) => r.productId);
+    await db.update(schema.products).set({ imageUrl: "https://ads-partners.coupang.com/image1/a.jpg" }).where(eq(schema.products.id, ids[0]!));
+    await db.update(schema.products).set({ imageUrl: "https://example.com/not-coupang.jpg" }).where(eq(schema.products.id, ids[1]!));
+    await db.update(schema.products).set({ imageUrl: null }).where(eq(schema.products.id, ids[2]!));
+    let v = await getVideoForRender(db, videoId);
+    expect(v!.productImages[ids[0]!]).toBe("https://ads-partners.coupang.com/image1/a.jpg");
+    expect(v!.productImages[ids[1]!]).toBeUndefined();
+    expect(v!.productImages[ids[2]!]).toBeUndefined();
+
+    expect(await setProductVideoImageOptOut(db, { productId: ids[0]!, optOut: true })).toBe(true);
+    v = await getVideoForRender(db, videoId);
+    expect(v!.productImages[ids[0]!]).toBeUndefined();
+    expect(await setProductVideoImageOptOut(db, { productId: 999_999, optOut: true })).toBe(false);
   });
 });

@@ -45,7 +45,7 @@ export async function runRenderVideo(deps: RenderDeps, { videoId }: { videoId: n
   if (!video.script) throw new Error("영상에 대본이 없습니다. 대본부터 만드세요.");
   if (!video.voice || !video.voiceKey) throw new Error("영상에 음성이 없습니다. 음성부터 만드세요.");
   // Checks the timing and the 60-second budget before anything is spent.
-  const props = buildRenderProps({ code: video.code, script: video.script, voice: video.voice, topic: video.postTitle });
+  const props = buildRenderProps({ code: video.code, script: video.script, voice: video.voice, topic: video.postTitle, productImages: video.productImages });
 
   const renderId = (deps.newId ?? randomUUID)();
   const { previousStatus } = await startVideoRender(db, { videoId, renderId, now: deps.now() });

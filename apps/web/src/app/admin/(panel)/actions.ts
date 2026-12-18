@@ -11,6 +11,7 @@ import {
   getVideoForVoice,
   getVideoForRender,
   renderBlockReason,
+  setProductVideoImageOptOut,
   ttsUsage,
   TTS_DAILY_CALL_LIMIT,
   TTS_MONTHLY_CALL_LIMIT,
@@ -432,4 +433,15 @@ export async function renderVideoAction(videoId: number): Promise<ActionResult> 
   }
   refresh();
   return { ok: true, message: "렌더링을 요청했습니다. GitHub Actions에서 5분쯤 걸립니다. 끝나면 이 화면에서 영상을 볼 수 있습니다." };
+}
+
+/** Step 11-3d: blind request from a seller or Coupang — stop (or resume) a product's image in videos. */
+export async function setProductVideoImageAction(productId: number, optOut: boolean): Promise<ActionResult> {
+  await requireAdmin("operator");
+  if (!(await setProductVideoImageOptOut(getDb(), { productId, optOut }))) return { error: "상품을 찾을 수 없습니다." };
+  refresh();
+  return {
+    ok: true,
+    message: optOut ? "이 상품은 영상에 이미지 없이 아이콘으로 나옵니다. 다시 렌더링하면 반영됩니다." : "이 상품 이미지를 영상에 다시 씁니다. 다시 렌더링하면 반영됩니다.",
+  };
 }

@@ -22,16 +22,20 @@ async function prepare({ propsPath, audioPath, imagesDir }: { propsPath: string;
   copyFileSync(audioPath, join(publicDir, "voice.wav"));
   for (const name of Object.keys(SFX) as SfxName[]) writeFileSync(join(publicDir, `${name}.wav`), wavFile(synthesize(name)));
   const backdrops: string[] = [];
+  // Step 11-3d: Coupang API product images, fetched for this run only (product-{i}.jpg).
+  const productImages: string[] = [];
   if (imagesDir) {
     props.scenes.forEach((_, i) => {
-      const file = join(imagesDir, `backdrop-${i}.jpg`);
-      if (!existsSync(file)) return;
-      copyFileSync(file, join(publicDir, `backdrop-${i}.jpg`));
-      backdrops[i] = `backdrop-${i}.jpg`;
+      for (const [prefix, list] of [["backdrop", backdrops], ["product", productImages]] as const) {
+        const file = join(imagesDir, `${prefix}-${i}.jpg`);
+        if (!existsSync(file)) continue;
+        copyFileSync(file, join(publicDir, `${prefix}-${i}.jpg`));
+        list[i] = `${prefix}-${i}.jpg`;
+      }
     });
   }
   const serveUrl = await bundle({ entryPoint: fileURLToPath(new URL("./entry.ts", import.meta.url)), publicDir });
-  return { serveUrl, inputProps: { ...props, audioSrc: "voice.wav", sfx: true, backdrops } };
+  return { serveUrl, inputProps: { ...props, audioSrc: "voice.wav", sfx: true, backdrops, productImages } };
 }
 
 export async function renderShort({
@@ -44,7 +48,7 @@ export async function renderShort({
   propsPath: string;
   audioPath: string;
   outPath: string;
-  /** Optional folder with backdrop-0.jpg, backdrop-1.jpg … (AI mood backgrounds per scene). */
+  /** Optional folder with backdrop-{i}.jpg (AI mood backgrounds) and product-{i}.jpg (Coupang product images). */
   imagesDir?: string;
   /** When set, also writes cover.jpg (first frame, 1080×1920) and og.jpg (1200×630) here. */
   thumbsDir?: string;

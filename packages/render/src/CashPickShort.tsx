@@ -30,7 +30,7 @@ import {
   Volume2,
   type LucideIcon,
 } from "lucide-react";
-import { AbsoluteFill, Audio, Easing, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Backdrop, CameraMove, FilmGrain, LightLeak, Vignette } from "./Cinematic";
 import { ShortCover } from "./Cover";
 import { Arrow, Checklist, DrawCircle, Highlight } from "./Emphasis";
@@ -54,9 +54,10 @@ export const { fontFamily } = loadFont("normal", { weights: ["700", "900"], subs
 /**
  * audioSrc is a file name in the bundle's public dir (empty = silent preview); sfx turns on the
  * synthesized effects (whoosh.wav, pop.wav, ding.wav written next to it by render.ts); backdrops
- * are AI mood images per scene in the same dir (optional).
+ * are AI mood images per scene in the same dir (optional); productImages are the Coupang API
+ * product images per scene (step 11-3d, optional; the icon is used when missing).
  */
-export type ShortProps = RenderProps & { audioSrc: string; sfx?: boolean; backdrops?: string[] };
+export type ShortProps = RenderProps & { audioSrc: string; sfx?: boolean; backdrops?: string[]; productImages?: string[] };
 
 const ICONS: Record<SceneIcon, LucideIcon> = {
   search: Search,
@@ -278,6 +279,42 @@ function IntroScene({ hook, icon }: { hook: string; icon: SceneIcon }) {
 /** Card position; the presenter's arrow points at its lower edge. */
 const CARD = { top: 520, arrowX: 700, arrowY: 900 } as const;
 
+/**
+ * Step 11-3d: the product's own Coupang image in a white frame (products usually sit on white),
+ * popping in and bobbing like the icon did; the scene icon stays as a small corner badge. Nothing
+ * is drawn over the photo (no price, review or rating).
+ */
+function ProductPhoto({ src, icon }: { src: string; icon: SceneIcon }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const pop = spring({ frame, fps, config: { damping: 11, stiffness: 120 } });
+  const bob = Math.sin(frame / 14) * 6;
+  const tilt = (1 - pop) * -8 + Math.sin(frame / 30) * 1.2;
+  const SIZE = 400;
+  return (
+    <div style={{ position: "relative", width: SIZE, height: SIZE, transform: `translateY(${bob}px) scale(${pop}) rotate(${tilt}deg)` }}>
+      <div
+        style={{
+          width: SIZE,
+          height: SIZE,
+          borderRadius: 40,
+          background: "#ffffff",
+          boxShadow: "0 30px 80px rgba(0,0,0,0.45), 0 0 0 6px rgba(255,122,26,0.9)",
+          overflow: "hidden",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Img src={staticFile(src)} style={{ width: "88%", height: "88%", objectFit: "contain" }} />
+      </div>
+      <div style={{ position: "absolute", right: -34, bottom: -30 }}>
+        <IconBadge icon={icon} size={120} instant />
+      </div>
+    </div>
+  );
+}
+
 function SceneCard({
   index,
   kind,
@@ -286,6 +323,7 @@ function SceneCard({
   icon,
   durationInFrames,
   dots,
+  photo,
 }: {
   index: number;
   kind: "product" | "compare" | "summary";
@@ -294,6 +332,7 @@ function SceneCard({
   icon: SceneIcon;
   durationInFrames: number;
   dots: { count: number; active: number } | null;
+  photo?: string;
 }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -304,12 +343,18 @@ function SceneCard({
   return (
     <AbsoluteFill style={{ opacity: out }}>
       <AbsoluteFill style={enterTransform(enterStyleFor(index), s)}>
-        <div style={{ position: "absolute", top: 270, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
-          <div style={{ position: "relative", width: iconSize, height: iconSize }}>
-            <IconBadge icon={icon} size={iconSize} />
-            {kind === "compare" ? <DrawCircle size={iconSize} delay={12} /> : null}
+        {photo ? (
+          <div style={{ position: "absolute", top: 96, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+            <ProductPhoto src={photo} icon={icon} />
           </div>
-        </div>
+        ) : (
+          <div style={{ position: "absolute", top: 270, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+            <div style={{ position: "relative", width: iconSize, height: iconSize }}>
+              <IconBadge icon={icon} size={iconSize} />
+              {kind === "compare" ? <DrawCircle size={iconSize} delay={12} /> : null}
+            </div>
+          </div>
+        )}
         <div
           style={{
             position: "absolute",
@@ -493,6 +538,7 @@ export function CashPickShort(props: ShortProps) {
                 icon={s.icon}
                 durationInFrames={windows[i]!.durationInFrames}
                 dots={s.kind === "product" && productIdx.length > 1 ? { count: productIdx.length, active: productIdx.indexOf(i) } : null}
+                photo={s.kind === "product" ? props.productImages?.[i] : undefined}
               />
             )}
           </CameraMove>
