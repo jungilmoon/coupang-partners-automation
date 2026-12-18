@@ -11,6 +11,7 @@ import {
   photoFindingFromText,
   recentVideoNarrations,
   saveQaReport,
+  sayableName,
   videoRenderKeys,
   type ContentDb,
   type ProductPhotoFinding,
@@ -46,7 +47,9 @@ export async function runQaVideo(deps: QaDeps, { videoId }: { videoId: number })
   let transcript: string | null = null;
   if (ai) {
     try {
-      transcript = await ai.transcribe(await storage.get(video.voiceKey));
+      // Product names as a hint: Whisper otherwise mishears rare names ("레디홈" → "레디온", 2026-12-18).
+      const hint = video.script.scenes.filter((s) => s.kind === "product").map((s) => sayableName(s.caption)).join(", ");
+      transcript = await ai.transcribe(await storage.get(video.voiceKey), hint);
     } catch (e) {
       console.warn(`[worker] qa ${video.code}: transcript skipped (${sanitizeError(e)})`);
     }
