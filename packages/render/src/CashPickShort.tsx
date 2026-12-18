@@ -278,6 +278,8 @@ function IntroScene({ hook, icon }: { hook: string; icon: SceneIcon }) {
 
 /** Card position; the presenter's arrow points at its lower edge. */
 const CARD = { top: 520, arrowX: 700, arrowY: 900 } as const;
+/** Product scenes with a photo: a bigger photo on top, the name card lower and tighter. */
+const PHOTO = { top: 84, size: 520, cardTop: 622, arrowY: 860 } as const;
 
 /**
  * Step 11-3d: the product's own Coupang image in a white frame (products usually sit on white),
@@ -290,7 +292,7 @@ function ProductPhoto({ src, icon }: { src: string; icon: SceneIcon }) {
   const pop = spring({ frame, fps, config: { damping: 11, stiffness: 120 } });
   const bob = Math.sin(frame / 14) * 6;
   const tilt = (1 - pop) * -8 + Math.sin(frame / 30) * 1.2;
-  const SIZE = 400;
+  const SIZE = PHOTO.size;
   return (
     <div style={{ position: "relative", width: SIZE, height: SIZE, transform: `translateY(${bob}px) scale(${pop}) rotate(${tilt}deg)` }}>
       <div
@@ -308,8 +310,8 @@ function ProductPhoto({ src, icon }: { src: string; icon: SceneIcon }) {
       >
         <Img src={staticFile(src)} style={{ width: "88%", height: "88%", objectFit: "contain" }} />
       </div>
-      <div style={{ position: "absolute", right: -34, bottom: -30 }}>
-        <IconBadge icon={icon} size={120} instant />
+      <div style={{ position: "absolute", right: -36, top: -6 }}>
+        <IconBadge icon={icon} size={130} instant />
       </div>
     </div>
   );
@@ -344,7 +346,7 @@ function SceneCard({
     <AbsoluteFill style={{ opacity: out }}>
       <AbsoluteFill style={enterTransform(enterStyleFor(index), s)}>
         {photo ? (
-          <div style={{ position: "absolute", top: 96, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+          <div style={{ position: "absolute", top: PHOTO.top, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
             <ProductPhoto src={photo} icon={icon} />
           </div>
         ) : (
@@ -358,9 +360,9 @@ function SceneCard({
         <div
           style={{
             position: "absolute",
-            top: CARD.top - (kind === "summary" ? 30 : 0),
+            top: photo ? PHOTO.cardTop : CARD.top - (kind === "summary" ? 30 : 0),
             ...box,
-            padding: "40px 44px",
+            padding: photo ? "24px 44px 22px" : "40px 44px",
             borderRadius: 36,
             background: "rgba(255,255,255,0.07)",
             border: "2px solid rgba(255,255,255,0.12)",
@@ -375,7 +377,7 @@ function SceneCard({
               color: "#1a0d00",
               fontSize: 36,
               fontWeight: 900,
-              marginBottom: 24,
+              marginBottom: photo ? 16 : 24,
               transform: `scale(${chip})`,
               transformOrigin: "left center",
             }}
@@ -397,7 +399,7 @@ function SceneCard({
             </>
           )}
           {dots && (
-            <div style={{ display: "flex", gap: 14, marginTop: 30 }}>
+            <div style={{ display: "flex", gap: 14, marginTop: photo ? 18 : 30 }}>
               {Array.from({ length: dots.count }, (_, i) => (
                 <div
                   key={i}
@@ -413,7 +415,7 @@ function SceneCard({
           )}
         </div>
       </AbsoluteFill>
-      {kind !== "summary" ? <Arrow x1={HAND.x} y1={HAND.y} x2={CARD.arrowX} y2={CARD.arrowY} delay={10} {...arrowFor(index)} /> : null}
+      {kind !== "summary" ? <Arrow x1={HAND.x} y1={HAND.y} x2={CARD.arrowX} y2={photo ? PHOTO.arrowY : CARD.arrowY} delay={10} {...arrowFor(index)} /> : null}
     </AbsoluteFill>
   );
 }
