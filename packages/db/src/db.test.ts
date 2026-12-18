@@ -453,6 +453,9 @@ describe("constraints", () => {
       "updated_at",
       // Step 11-2: per-scene narration timing; the audio itself lives in R2 (voice_url is its key).
       "voice_json",
+      // Step 11-3b: the GitHub Actions render in flight and when its MP4 arrived (files live in R2).
+      "render_id",
+      "rendered_at",
     ]);
     expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
   });

@@ -117,16 +117,18 @@ describe("createAlerter: secrets never reach Telegram", () => {
       R2_ACCESS_KEY_ID: "r2-access-123456",
       R2_SECRET_ACCESS_KEY: "r2-secret-123456",
       CLOUDFLARE_AI_TOKEN: "cf-ai-token-123456",
+      GITHUB_RENDER_TOKEN: "github_pat_render_123456",
+      RENDER_CALLBACK_SECRET: "render-cb-secret-123456",
       DATABASE_URL: "postgresql://postgres.abc:SuperS3cretPw@aws-0.pooler.supabase.com:5432/postgres",
     };
     const fetchMock = okFetch();
     const alerter = createAlerter({ env, fetch: fetchMock as unknown as typeof fetch });
     await alerter.notify({
       title: "오류",
-      detail: "rv-0123456789abcdef cp-secret-zzzz cp-access-yyyy plainkey-without-prefix eyJtunneltoken SuperS3cretPw yt-key-123456 gm-key-123456 tts-key-123456 r2-access-123456 r2-secret-123456 cf-ai-token-123456",
+      detail: "rv-0123456789abcdef cp-secret-zzzz cp-access-yyyy plainkey-without-prefix eyJtunneltoken SuperS3cretPw yt-key-123456 gm-key-123456 tts-key-123456 r2-access-123456 r2-secret-123456 cf-ai-token-123456 github_pat_render_123456 render-cb-secret-123456",
     });
     const body = rawBody(fetchMock);
-    for (const v of ["rv-0123456789abcdef", "cp-secret-zzzz", "cp-access-yyyy", "plainkey-without-prefix", "eyJtunneltoken", "SuperS3cretPw", "yt-key-123456", "gm-key-123456", "tts-key-123456", "r2-access-123456", "r2-secret-123456", "cf-ai-token-123456"]) {
+    for (const v of ["rv-0123456789abcdef", "cp-secret-zzzz", "cp-access-yyyy", "plainkey-without-prefix", "eyJtunneltoken", "SuperS3cretPw", "yt-key-123456", "gm-key-123456", "tts-key-123456", "r2-access-123456", "r2-secret-123456", "cf-ai-token-123456", "github_pat_render_123456", "render-cb-secret-123456"]) {
       expect(body).not.toContain(v);
     }
   });

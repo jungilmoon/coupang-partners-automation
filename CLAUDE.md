@@ -85,7 +85,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `apps/web`은 `@repo/video`를 import할 수 없습니다(eslint). 화면은 `@repo/content`의 DB 함수만 씁니다.
 
 ## 숏폼 영상 (11단계, `@repo/content/src/videos.ts`, `@repo/video/src/script`, `/admin/videos`)
-- 11-3a(Remotion 템플릿)까지 했습니다. 11-3b는 GitHub Actions 렌더링 연결입니다. **렌더링은 GitHub Actions에서 하고, 운영 서버에서는 하지 않습니다.**
+- 11-3b(GitHub Actions 렌더링 연결)까지 했습니다. **렌더링은 GitHub Actions에서 하고, 운영 서버에서는 하지 않습니다.**
+- 렌더링 연결(11-3b, `@repo/content/src/video-render-state.ts`, `apps/worker/src/jobs/video-render.ts`, `.github/workflows/render.yml`)
+  - 어드민 "영상 만들기(렌더링)" → `render-video` 작업 → 워커가 AI 배경과 지시서(`videos/{코드}/render.json`)를 R2에 올림 → 영상을 `rendering`으로 바꾸고 `render_id`를 저장 → `render.yml` 실행
+  - Actions(`packages/render/src/ci.ts`)가 `video.mp4`, `cover.jpg`, `og.jpg`를 R2에 올리고 `/api/render-callback`에 HMAC 서명(`RENDER_CALLBACK_SECRET`)으로 알립니다. 콜백은 같은 `render_id`의 `rendering` 영상만 바꿉니다(`completeVideoRender`).
+  - GitHub 토큰(`GITHUB_RENDER_TOKEN`)은 이 저장소 Actions 권한만 가진 fine-grained 토큰이고 운영 서버에만 둡니다. 저장소 Secrets에는 R2 키와 콜백 비밀값만 둡니다.
+  - 30분 넘게 끝나지 않은 렌더링은 다시 시작할 수 있습니다(`RENDER_STALE_MS`). 실패하면 이전 단계로 돌아가고, 예전 MP4는 그대로 둡니다.
+  - `/v/{코드}/og.jpg`는 R2의 공유 이미지를 사이트 주소로 전달합니다(og:image).
 - `videos`는 글 하나에 영상 하나입니다. 코드는 3자리(`VIDEO_CODE_ALPHABET`, 0·O·1·I·L 없음)이고, `/v/[code]`는 대소문자를 가리지 않습니다.
 - 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
 - **영상 제작은 무료로 합니다(운영자 결정).**
@@ -107,7 +113,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 대가성 문구는 템플릿이 `DISCLOSURE_TEXT` 상수로 첫 3.5초 동안 고정합니다. 입력 스키마도 이 문구만 허용합니다.
   - 템플릿 코드는 브라우저 번들이라 `@repo/content/browser`만 import합니다(본 진입점은 DB 코드를 끌어옴).
   - 이 패키지는 GitHub Actions에서만 실행합니다. 워커나 웹이 의존하지 않게 둡니다(운영 이미지 크기 보호).
-  - 로컬 렌더링: `pnpm --filter @repo/render render -- --props render.json --audio voice.wav --out video.mp4`
+  - 로컬 렌더링: `pnpm --filter @repo/render render --props render.json --audio voice.wav --out video.mp4 [--images 폴더] [--thumbs 폴더]`
   - 그림은 자체 그래픽만 씁니다. 장면마다 `pickSceneIcon`이 고른 lucide 아이콘을 쓰고, 쿠팡 상품 이미지는 쓰지 않습니다.
     - 쿠팡 이용가이드가 쿠팡 IP가 담긴 사진과 타인 저작물 광고를 금지하므로, 서면 허용을 받기 전까지는 붙이지 않습니다.
   - 모션: 장면별로 바뀌는 등장 방식, 글자별 등장, 읽는 낱말 강조 자막, 진행 막대, 움직이는 배경을 씁니다.

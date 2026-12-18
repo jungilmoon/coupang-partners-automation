@@ -18,6 +18,7 @@ import { describeReferenceError } from "@repo/video";
 import { runReferenceAnalyze, runReferenceSearch, type ReferenceDeps } from "./jobs/references";
 import { runGenerateVideoScript, type VideoDeps } from "./jobs/video-script";
 import { describeVoiceError, runGenerateVideoVoice, type VoiceDeps } from "./jobs/video-voice";
+import { describeRenderError, runRenderVideo, type RenderDeps } from "./jobs/video-render";
 import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
 
@@ -98,10 +99,17 @@ export async function runReferenceJob(
   }
 }
 
+/** Korean reason for a failed video job (jobs table and alerts). */
+export function describeVideoJobError(name: string, e: unknown): string {
+  if (name === "generate-video-voice") return describeVoiceError(e);
+  if (name === "render-video") return describeRenderError(e);
+  return sanitizeError(e);
+}
+
 /** Step 11: admin-triggered video jobs, recorded in `jobs` like the others. Never retried. */
 export async function runVideoJob(
   { name, payload, attempt }: { name: VideoJobName; payload: VideoJobPayload; attempt: number },
-  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now"> },
+  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now"> },
 ): Promise<JobDetail> {
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
   const { db } = deps;
@@ -116,13 +124,16 @@ export async function runVideoJob(
     if (name === "generate-video-voice") {
       if (!deps.voice) throw new Error("voice clients are not configured");
       detail = await runGenerateVideoVoice({ db, now: deps.now, ...deps.voice() }, { videoId: payload.videoId! });
+    } else if (name === "render-video") {
+      if (!deps.render) throw new Error("render clients are not configured");
+      detail = await runRenderVideo({ db, now: deps.now, ...deps.render() }, { videoId: payload.videoId! });
     } else {
       detail = await runGenerateVideoScript(deps, { postId: payload.postId! });
     }
     await finish({ status: "succeeded", detail });
     return detail;
   } catch (e) {
-    await finish({ status: "failed", error: sanitizeError(name === "generate-video-voice" ? describeVoiceError(e) : e) });
+    await finish({ status: "failed", error: sanitizeError(describeVideoJobError(name, e)) });
     throw e;
   }
 }

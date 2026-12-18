@@ -22,7 +22,10 @@ const robots = { index: false, follow: true };
 export async function generateMetadata({ params }: PageProps<"/v/[code]">): Promise<Metadata> {
   const video = await cachedVideo((await params).code);
   if (!video) return { title: "영상을 찾을 수 없습니다", robots };
-  return { title: `영상 ${video.code} · ${video.postTitle}`, robots };
+  const title = `영상 ${video.code} · ${video.postTitle}`;
+  // The share image exists once GitHub Actions has rendered the video (step 11-3b).
+  const images = video.rendered ? [{ url: `/v/${video.code}/og.jpg`, width: 1200, height: 630 }] : undefined;
+  return { title, robots, openGraph: { title, images }, twitter: images ? { card: "summary_large_image", images } : undefined };
 }
 
 export default async function VideoLandingPage({ params }: PageProps<"/v/[code]">) {

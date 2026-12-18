@@ -516,6 +516,7 @@ describe("videos DB helpers", () => {
         postSlug: "air-fryer-guide",
         postTitle: "에어프라이어 고르는 법과 추천 5선",
         createdAt: new Date("2026-11-26T00:00:00Z"),
+        rendered: false,
       });
     });
 
@@ -555,6 +556,7 @@ describe("videos DB helpers", () => {
           postSlug: "winter-camping-guide",
           postTitle: "동계 캠핑 준비물 고르는 법과 추천 5선",
           createdAt: new Date("2026-11-27T00:00:00Z"),
+          rendered: false,
         },
         {
           code: "AAA",
@@ -562,6 +564,7 @@ describe("videos DB helpers", () => {
           postSlug: "air-fryer-guide",
           postTitle: "에어프라이어 고르는 법과 추천 5선",
           createdAt: new Date("2026-11-26T00:00:00Z"),
+          rendered: false,
         },
       ]);
     });
@@ -625,6 +628,8 @@ describe("videos DB helpers", () => {
         script,
         voice: null,
         voiceKey: null,
+        videoKey: null,
+        renderedAt: null,
         products: [
           { productId: fryerProducts[0], name: "에어프라이어 5L" },
           { productId: fryerProducts[1], name: "전기포트 1.7L" },

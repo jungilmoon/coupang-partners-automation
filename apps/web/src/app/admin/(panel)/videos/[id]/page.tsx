@@ -8,7 +8,9 @@ import {
   getAdminVideo,
   presignR2Url,
   r2CredentialsFromEnv,
+  renderBlockReason,
   ttsUsage,
+  videoRenderKeys,
 } from "@repo/content";
 import { VIDEO_STATUS_LABELS } from "@repo/db";
 import Link from "next/link";
@@ -17,7 +19,7 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../../action-button";
-import { generateVideoVoiceAction } from "../../actions";
+import { generateVideoVoiceAction, renderVideoAction } from "../../actions";
 
 export const metadata = { title: "영상 대본" };
 
@@ -33,6 +35,11 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
   // The bucket is private: the admin plays narration through a 10-minute signed URL.
   const r2 = r2CredentialsFromEnv(process.env);
   const voiceUrl = video.voiceKey && r2 ? presignR2Url(r2, { key: video.voiceKey, expiresSec: 600 }) : null;
+  const files = videoRenderKeys(video.code);
+  const signed = (key: string) => (r2 && video.videoKey ? presignR2Url(r2, { key, expiresSec: 600 }) : null);
+  const media = { video: signed(files.video), cover: signed(files.cover), og: signed(files.og) };
+  const now = new Date();
+  const renderBlocked = renderBlockReason(video, now);
   const sec = (ms: number) => (ms / 1000).toFixed(1);
   const names = new Map(video.products.map((p) => [p.productId, p.name]));
   const script = video.script;
@@ -79,6 +86,43 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
         )}
         {video.status === "script" && script && (
           <ActionButton action={generateVideoVoiceAction.bind(null, video.id)} label={video.voice ? "음성 다시 만들기" : "음성 만들기"} />
+        )}
+      </section>
+
+      <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
+        <h2 className="font-semibold">영상(GitHub Actions 렌더링)</h2>
+        <p className="text-xs text-neutral-500">
+          음성과 대본으로 GitHub Actions가 MP4, 세로 표지, 공유 이미지를 만들어 R2에 올립니다. 5분쯤 걸리고, 끝나면 검수 대기로 바뀝니다.
+        </p>
+        {video.status === "rendering" && <p>렌더링 중입니다({video.updatedAt.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })} 시작). 새로고침해서 확인하세요.</p>}
+        {media.video ? (
+          <div className="flex flex-wrap items-start gap-4">
+            <video controls preload="none" poster={media.cover ?? undefined} src={media.video} className="h-[480px] rounded bg-black" />
+            <div className="flex flex-col gap-2">
+              {video.renderedAt && <p className="text-xs text-neutral-500">렌더링 {video.renderedAt.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" })}</p>}
+              {media.og && (
+                <>
+                  <p className="text-xs text-neutral-500">공유 이미지(og:image)</p>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from the private bucket */}
+                  <img src={media.og} alt="공유 이미지" width={360} height={189} className="rounded border border-neutral-300 dark:border-neutral-700" />
+                </>
+              )}
+              {media.cover && (
+                <a href={media.cover} target="_blank" rel="noreferrer" className="underline">
+                  세로 표지 열기
+                </a>
+              )}
+            </div>
+          </div>
+        ) : video.videoKey ? (
+          <p className="text-xs text-neutral-500">R2 설정이 없어 영상을 볼 수 없습니다.</p>
+        ) : (
+          video.status !== "rendering" && <p className="text-neutral-500">아직 영상이 없습니다.</p>
+        )}
+        {renderBlocked ? (
+          video.status !== "rendering" && <p className="text-xs text-neutral-500">{renderBlocked}</p>
+        ) : (
+          <ActionButton action={renderVideoAction.bind(null, video.id)} label={video.videoKey ? "다시 렌더링" : "영상 만들기(렌더링)"} />
         )}
       </section>
 

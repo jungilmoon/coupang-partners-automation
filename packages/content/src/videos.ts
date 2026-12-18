@@ -2,7 +2,7 @@
 // LLM call lives in @repo/video and runs in the worker. A script names products only by productId
 // and never carries prices — a video is permanent while prices change, so amounts are rejected.
 import { schema, type VideoStatus } from "@repo/db";
-import { and, asc, count, desc, eq, gte, inArray, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
 import type { ContentDb } from "./db";
@@ -247,6 +247,8 @@ export interface PublicVideo {
   postSlug: string;
   postTitle: string;
   createdAt: Date;
+  /** The MP4 and thumbnails exist in R2 (step 11-3b): /v uses the share image. */
+  rendered: boolean;
 }
 
 const publicColumns = {
@@ -255,6 +257,7 @@ const publicColumns = {
   postSlug: schema.posts.slug,
   postTitle: schema.posts.title,
   createdAt: v.createdAt,
+  rendered: sql<boolean>`${v.videoUrl} is not null`,
 };
 const publicWhere = and(eq(schema.posts.status, "published"), eq(schema.posts.type, "guide"), ne(v.status, "failed"));
 
@@ -323,6 +326,8 @@ export async function getAdminVideo(db: ContentDb, id: number) {
     script: parsed.success ? parsed.data : null,
     voice: VideoVoiceSchema.safeParse(row.video.voiceJson).data ?? null,
     voiceKey: row.video.voiceUrl,
+    videoKey: row.video.videoUrl,
+    renderedAt: row.video.renderedAt,
     products,
     createdAt: row.video.createdAt,
     updatedAt: row.video.updatedAt,

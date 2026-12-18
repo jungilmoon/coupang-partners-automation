@@ -48,7 +48,7 @@ import {
   type EnterStyle,
 } from "./timing";
 
-const { fontFamily } = loadFont("normal", { weights: ["700", "900"], subsets: ["korean", "latin"], ignoreTooManyRequestsWarning: true });
+export const { fontFamily } = loadFont("normal", { weights: ["700", "900"], subsets: ["korean", "latin"], ignoreTooManyRequestsWarning: true });
 
 /**
  * audioSrc is a file name in the bundle's public dir (empty = silent preview); sfx turns on the
@@ -167,7 +167,7 @@ function Disclosure() {
 
 // --- Graphic: icon in a glowing circle that pops in, bobs and pulses ---
 
-function IconBadge({ icon, size = 300, instant = false }: { icon: SceneIcon; size?: number; instant?: boolean }) {
+export function IconBadge({ icon, size = 300, instant = false }: { icon: SceneIcon; size?: number; instant?: boolean }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const pop = instant ? 1 : spring({ frame, fps, config: { damping: 9, stiffness: 120 } });
