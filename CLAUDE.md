@@ -141,6 +141,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때, 또는 "영상 자동 생성"이 켜져 있을 때 글 발행 직후에 실행하고 재시도하지 않습니다. GitHub Actions 렌더링은 하루 10회(`api_usage` github-actions)로 제한합니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.
 - `/v/[code]`와 `/links`는 발행 글의 영상(실패 제외)만 보여 주고 noindex입니다. 페이지 진입 시 쿠팡이나 다른 곳으로 자동 이동하지 않습니다.
 
+## 소셜 배포 (13단계, `@repo/content/src/social.ts`, `@repo/video/src/social`, `/admin/settings/channels`)
+- 한 플랫폼씩 붙입니다. 13-1 유튜브 쇼츠(캐시픽 전용 채널) → 13-2 스레드 → 13-3 인스타그램 릴스 → 13-4 업로드 키트 → 13-5 자동 업로드 버튼. 처음에는 비공개(테스트)로 올립니다.
+- 채널 토큰은 `SOCIAL_TOKEN_KEY`(32바이트, base64)로 AES-256-GCM 암호화해 `social_accounts`에 둡니다. 화면과 로그에는 토큰을 내보내지 않습니다(`listSocialAccounts`는 토큰 없이 반환).
+- 유튜브 연결은 Google OAuth입니다. `/admin/settings/channels/youtube/start`에서 시작하고, `callback`에서 state 쿠키를 확인한 뒤 갱신 토큰과 채널 이름을 받습니다. 둘 다 `requireAdmin("operator")`를 거칩니다.
+- 업로드는 워커 `upload-youtube`(video 큐, `socialPostId`)가 합니다. 어드민 액션은 `social_posts` 행을 먼저 만듭니다(제목·설명은 `buildYoutubeText`: 첫 줄 대가성 문구, 프로필 링크 → 코드, /v 주소, 해시태그, 가격 없음).
+  - `containsSyntheticMedia`(AI 생성 표시)를 켭니다.
+  - 표지 지정이 실패해도 업로드는 성공으로 둡니다.
+  - 하루 10회(`api_usage` youtube-upload)로 제한합니다.
+  - 공개로 올리면 영상 상태가 `distributed`가 됩니다.
+
 ## 어드민 (`apps/web/src/app/admin`)
 - 인증
   - Supabase Auth(이메일·비밀번호 + TOTP)를 쓰고, Supabase는 인증에만 씁니다.

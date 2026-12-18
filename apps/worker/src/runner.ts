@@ -20,6 +20,8 @@ import { runGenerateVideoScript, type VideoDeps } from "./jobs/video-script";
 import { describeVoiceError, runGenerateVideoVoice, type VoiceDeps } from "./jobs/video-voice";
 import { describeRenderError, runRenderVideo, type RenderDeps } from "./jobs/video-render";
 import { runQaVideo, type QaDeps } from "./jobs/video-qa";
+import { runUploadYoutube, type YoutubeUploadDeps } from "./jobs/social-youtube";
+import { describeYoutubeError } from "@repo/video";
 import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
 
@@ -104,13 +106,14 @@ export async function runReferenceJob(
 export function describeVideoJobError(name: string, e: unknown): string {
   if (name === "generate-video-voice") return describeVoiceError(e);
   if (name === "render-video") return describeRenderError(e);
+  if (name === "upload-youtube") return describeYoutubeError(e);
   return sanitizeError(e);
 }
 
 /** Step 11: admin-triggered video jobs, recorded in `jobs` like the others. Never retried. */
 export async function runVideoJob(
   { name, payload, attempt }: { name: VideoJobName; payload: VideoJobPayload; attempt: number },
-  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; enqueueVideo?: JobDeps["enqueueVideo"] },
+  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; social?: () => Omit<YoutubeUploadDeps, "db" | "now">; enqueueVideo?: JobDeps["enqueueVideo"] },
 ): Promise<JobDetail> {
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
   const { db } = deps;
@@ -125,6 +128,9 @@ export async function runVideoJob(
     if (name === "generate-video-voice") {
       if (!deps.voice) throw new Error("voice clients are not configured");
       detail = await runGenerateVideoVoice({ db, now: deps.now, ...deps.voice() }, { videoId: payload.videoId! });
+    } else if (name === "upload-youtube") {
+      if (!deps.social) throw new Error("social clients are not configured");
+      detail = await runUploadYoutube({ db, now: deps.now, ...deps.social() }, { socialPostId: payload.socialPostId! });
     } else if (name === "qa-video") {
       if (!deps.qa) throw new Error("QA clients are not configured");
       detail = await runQaVideo({ db, now: deps.now, ...deps.qa() }, { videoId: payload.videoId! });

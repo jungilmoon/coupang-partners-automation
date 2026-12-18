@@ -8,18 +8,20 @@ import {
   getAdminVideo,
   presignR2Url,
   r2CredentialsFromEnv,
+  listSocialAccounts,
+  listSocialPosts,
   renderBlockReason,
   ttsUsage,
   videoRenderKeys,
 } from "@repo/content";
-import { VIDEO_STATUS_LABELS } from "@repo/db";
+import { SOCIAL_PLATFORM_LABELS, SOCIAL_POST_STATUS_LABELS, VIDEO_STATUS_LABELS } from "@repo/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../../action-button";
-import { generateVideoVoiceAction, renderVideoAction, runVideoQaAction, setProductVideoImageAction } from "../../actions";
+import { generateVideoVoiceAction, renderVideoAction, runVideoQaAction, setProductVideoImageAction, uploadYoutubeAction } from "../../actions";
 
 export const metadata = { title: "영상 대본" };
 
@@ -40,7 +42,8 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
   const db = getDb();
   const video = await getAdminVideo(db, Number.parseInt((await params).id, 10));
   if (!video) notFound();
-  const usage = await ttsUsage(db, new Date());
+  const [usage, socialPosts, accounts] = await Promise.all([ttsUsage(db, new Date()), listSocialPosts(db, video.id), listSocialAccounts(db)]);
+  const youtube = accounts.find((a) => a.platform === "youtube");
   // The bucket is private: the admin plays narration through a 10-minute signed URL.
   const r2 = r2CredentialsFromEnv(process.env);
   const voiceUrl = video.voiceKey && r2 ? presignR2Url(r2, { key: video.voiceKey, expiresSec: 600 }) : null;
@@ -200,6 +203,45 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
             </details>
           )}
           {video.status === "in_review" && <ActionButton action={runVideoQaAction.bind(null, video.id)} label="QA 다시 검사" />}
+        </section>
+      )}
+
+      {video.videoKey && (video.status === "in_review" || video.status === "distributed") && (
+        <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
+          <h2 className="font-semibold">플랫폼에 올리기</h2>
+          <p className="text-xs text-neutral-500">
+            제목은 훅 + #Shorts, 설명 첫 줄은 대가성 문구이고 &ldquo;프로필 링크 → 코드&rdquo;와 /v 주소가 붙습니다. AI 생성 표시를 켭니다. 처음에는
+            비공개로 올려 확인하세요(공개로 올리면 영상 상태가 &ldquo;배포됨&rdquo;이 되고 대본을 다시 만들 수 없습니다).
+          </p>
+          {video.qa?.report?.verdict === "fail" && <p className="text-xs text-red-600">QA에 실패한 영상입니다. QA 리포트를 확인한 뒤 올리세요.</p>}
+          {youtube ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-neutral-500">유튜브: {youtube.accountName}</span>
+              <ActionButton action={uploadYoutubeAction.bind(null, video.id, "private")} label="유튜브에 비공개로 올리기" />
+              <ActionButton action={uploadYoutubeAction.bind(null, video.id, "public")} label="유튜브에 공개로 올리기" />
+            </div>
+          ) : (
+            <p className="text-xs text-neutral-500">
+              <Link href="/admin/settings/channels" className="underline">채널 연결</Link>에서 유튜브를 먼저 연결하세요.
+            </p>
+          )}
+          {socialPosts.length > 0 && (
+            <ul className="flex flex-col gap-1">
+              {socialPosts.map((p) => (
+                <li key={p.id} className="flex flex-wrap gap-2 text-xs">
+                  <span className="w-24 shrink-0">{SOCIAL_PLATFORM_LABELS[p.platform]}</span>
+                  <span className="w-14 shrink-0">{p.visibility === "private" ? "비공개" : "공개"}</span>
+                  <span className="w-16 shrink-0">{SOCIAL_POST_STATUS_LABELS[p.status]}</span>
+                  {p.url && (
+                    <a href={p.url} target="_blank" rel="noreferrer" className="underline">
+                      {p.url}
+                    </a>
+                  )}
+                  {p.error && <span className={p.status === "failed" ? "text-red-600" : "text-amber-600"}>{p.error}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
 

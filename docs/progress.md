@@ -2,6 +2,38 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 13-1. 유튜브 쇼츠 업로드(비공개 테스트) — 코드 완료 (2026-12-19, 브랜치 `step-13-1-youtube`)
+
+### 기획
+- 세 플랫폼의 공식 문서를 확인함(`docs/plan.md` 13단계 "구현 결정")
+  - 내 계정에 올리는 데는 앱 심사가 필요 없음
+  - 테스트 방식이 다름: 유튜브는 비공개, 스레드는 올린 뒤 삭제, 인스타그램은 테스트 계정
+- 운영자 결정: 캐시픽 전용 유튜브 채널을 새로 만들어 연결
+
+### 한 일
+- DB: `social_platform`·`social_post_status` enum, `social_accounts`(플랫폼마다 하나, 토큰 암호화), `social_posts`(업로드 기록). 마이그레이션 0016
+- `@repo/content` `social.ts`
+  - 토큰 암호화(AES-256-GCM, `SOCIAL_TOKEN_KEY`)
+  - `buildYoutubeText`: 제목은 훅 + #Shorts(100자 이내), 설명 첫 줄은 대가성 문구, 가격과 꺾쇠괄호 없음
+  - 계정·업로드 기록 함수, 공개 업로드 시 `distributed`
+- `@repo/video` `social/youtube.ts`
+  - 갱신 토큰으로 접근 토큰 받기, 이어 올리기 업로드(비공개/공개, 카테고리 26, 아동용 아님, AI 생성 표시), 썸네일 지정
+  - 한국어 오류 안내(연결 끊김, 할당량, 업로드 한도)
+  - `createSocialClients`
+- 워커 `upload-youtube` 작업: 하루 10회 제한. 표지 지정이 실패하면 메모만 남기고 업로드는 성공으로 처리
+- 웹
+  - `/admin/settings/channels`(채널 연결, 연결 끊기)
+  - Google OAuth 시작·콜백 라우트(state 쿠키, 운영자만)
+  - 영상 상세 "플랫폼에 올리기"(비공개/공개 버튼, 업로드 기록과 링크, QA 실패 경고)
+- 환경변수 `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `SOCIAL_TOKEN_KEY`(비밀값 가림 목록에 추가). `SOCIAL_TOKEN_KEY`는 새로 만들어 `.env.local`에 넣음
+- 테스트: 토큰 암호화·캡션·DB 7개, 유튜브 클라이언트 3개, 업로드 작업 4개, OAuth 2개, 작업 이름 1개
+  - 대부분 구현과 같이 써서, 실패부터 확인하지는 못함
+
+### 남은 일
+- 운영자: 캐시픽 채널, YouTube Data API 사용 설정, OAuth 동의 화면(프로덕션), 웹 OAuth 클라이언트를 만들고 `.env.local`에 키를 넣기
+- 로컬에서 채널을 연결하고 9TJ를 비공개로 올려 확인 → 운영 서버에 키 3개 추가(운영자 확인 뒤) → 운영에서 다시 연결
+- 13-2 스레드
+
 ## 12d. 초안 자동 승인 · 영상 자동 생성 버튼 — 코드 완료 (2026-12-19, 브랜치 `step-12d-auto-approve`)
 
 ### 기획 (운영자 요청)

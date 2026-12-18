@@ -152,7 +152,7 @@ export async function enqueueReferenceJob(
 // Admin-triggered only for now (the "day after publish" schedule comes after rendering, 11-3).
 // Own queue, one at a time, never retried (each attempt is a paid LLM call).
 
-export const VIDEO_JOB_NAMES = ["generate-video-script", "generate-video-voice", "render-video", "qa-video"] as const;
+export const VIDEO_JOB_NAMES = ["generate-video-script", "generate-video-voice", "render-video", "qa-video", "upload-youtube"] as const;
 export type VideoJobName = (typeof VIDEO_JOB_NAMES)[number];
 export const VIDEO_QUEUE = "video";
 
@@ -161,6 +161,7 @@ export const VIDEO_JOB_LABELS: Readonly<Record<VideoJobName, string>> = Object.f
   "generate-video-voice": "영상 음성 생성",
   "render-video": "영상 렌더링",
   "qa-video": "영상 QA 검사",
+  "upload-youtube": "유튜브 업로드",
 });
 
 export const VIDEO_JOB_OPTIONS = Object.freeze({ attempts: 1, removeOnComplete: 200, removeOnFail: 500 });
@@ -168,16 +169,19 @@ export const VIDEO_JOB_OPTIONS = Object.freeze({ attempts: 1, removeOnComplete: 
 export const VideoJobPayloadSchema = z.strictObject({
   postId: z.number().int().positive().optional(),
   videoId: z.number().int().positive().optional(),
+  /** Step 13: the social_posts row an upload job fills in. */
+  socialPostId: z.number().int().positive().optional(),
   trigger: z.literal("manual").default("manual"),
 });
 export type VideoJobPayload = z.infer<typeof VideoJobPayloadSchema>;
 
 /** Which id each video job takes (exactly that one). */
-const VIDEO_JOB_ID: Record<VideoJobName, "postId" | "videoId"> = {
+const VIDEO_JOB_ID: Record<VideoJobName, "postId" | "videoId" | "socialPostId"> = {
   "generate-video-script": "postId",
   "generate-video-voice": "videoId",
   "render-video": "videoId",
   "qa-video": "videoId",
+  "upload-youtube": "socialPostId",
 };
 
 export function isVideoJobName(name: string): name is VideoJobName {
@@ -189,7 +193,7 @@ export function parseVideoJobPayload(name: VideoJobName, raw: unknown): VideoJob
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
   const payload = VideoJobPayloadSchema.parse(raw ?? {});
   const want = VIDEO_JOB_ID[name];
-  for (const key of ["postId", "videoId"] as const) {
+  for (const key of ["postId", "videoId", "socialPostId"] as const) {
     if ((payload[key] !== undefined) !== (key === want)) throw new Error(`${name} takes only a ${want}`);
   }
   return payload;

@@ -37,6 +37,9 @@ const EXPECTED_TABLES = [
   "report_daily",
   "report_orders",
   "settings",
+  // Step 13 (plan data model): connected accounts and uploads.
+  "social_accounts",
+  "social_posts",
   "topics",
   "video_references",
   "videos",
@@ -53,7 +56,7 @@ describe("migrations", () => {
     db = await createTestDb();
   });
 
-  it("create the 16 tables of the plan's data model (incl. deals, report_orders) plus api_cache, settings, video_references and videos", async () => {
+  it("create the tables of the plan's data model (incl. deals, report_orders, social_accounts, social_posts) plus api_cache, settings, video_references and videos", async () => {
     const rows = await db.execute<{ table_name: string }>(
       sql`select table_name from information_schema.tables where table_schema = 'public' order by table_name`,
     );

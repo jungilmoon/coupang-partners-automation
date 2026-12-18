@@ -13,6 +13,15 @@ import {
   getVideoForRender,
   renderBlockReason,
   setProductVideoImageOptOut,
+  buildYoutubeText,
+  createSocialPost,
+  deleteSocialAccount,
+  getSocialAccount,
+  socialTokenKeyFromEnv,
+  getAdminVideo,
+  hasActiveSocialPost,
+  hasPublicSocialPost,
+  listSocialAccounts,
   ttsUsage,
   TTS_DAILY_CALL_LIMIT,
   TTS_MONTHLY_CALL_LIMIT,
@@ -40,6 +49,8 @@ import { refresh, updateTag } from "next/cache";
 import { JOB_NAMES, type JobName } from "@repo/jobs";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { siteUrl } from "@/lib/site";
+import { revokeGoogleToken } from "@/lib/youtube-oauth";
 import { PUBLIC_TAG } from "@/lib/cache-tags";
 import { enqueue, enqueueReference, enqueueVideo } from "@/lib/queue";
 
@@ -485,4 +496,51 @@ export async function setVideoAutoCreateAction(on: boolean): Promise<ActionResul
       ? "영상 자동 생성을 켰습니다. 글이 발행되면 대본, 음성, 렌더링, QA가 이어서 실행됩니다."
       : "영상 자동 생성을 껐습니다. 이제 단계마다 직접 누릅니다.",
   };
+}
+
+/** Step 13: disconnect a social channel (its encrypted token is deleted). */
+export async function disconnectSocialAction(platform: "youtube" | "instagram" | "threads"): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const db = getDb();
+  // Also revoke the token at Google, so a deleted row leaves no working credential behind.
+  let revoked = true;
+  if (platform === "youtube") {
+    try {
+      const key = socialTokenKeyFromEnv(process.env);
+      const account = key ? await getSocialAccount(db, "youtube", key) : null;
+      if (account) revoked = await revokeGoogleToken(account.token);
+    } catch {
+      revoked = false;
+    }
+  }
+  await deleteSocialAccount(db, platform);
+  refresh();
+  return {
+    ok: true,
+    message: revoked ? "연결을 끊었습니다." : "연결을 끊었습니다. Google 쪽 권한은 Google 계정의 '타사 앱 연결'에서 직접 지워 주세요.",
+  };
+}
+
+/** Step 13-1: upload a finished video to the connected YouTube channel (private = test mode). */
+export async function uploadYoutubeAction(videoId: number, visibility: "private" | "public"): Promise<ActionResult> {
+  await requireAdmin("operator");
+  if (visibility !== "private" && visibility !== "public") return { error: "공개 범위가 올바르지 않습니다." };
+  const db = getDb();
+  const video = await getAdminVideo(db, videoId);
+  if (!video) return { error: "영상을 찾을 수 없습니다." };
+  if (!video.videoKey || (video.status !== "in_review" && video.status !== "distributed")) return { error: "렌더링이 끝난 영상만 올릴 수 있습니다." };
+  if (!video.script) return { error: "대본이 없습니다." };
+  if (!(await listSocialAccounts(db)).some((a) => a.platform === "youtube")) return { error: "채널 연결에서 유튜브를 먼저 연결하세요." };
+  if (await hasActiveSocialPost(db, videoId, "youtube")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
+  if (visibility === "public" && (await hasPublicSocialPost(db, videoId, "youtube"))) return { error: "이 영상은 이미 유튜브에 공개로 올라가 있습니다." };
+  const topic = video.script.scenes[0]?.caption ?? video.postTitle;
+  const { title, description } = buildYoutubeText({ hook: video.script.hook, code: video.code, siteHost: new URL(siteUrl()).host, topic });
+  const socialPostId = await createSocialPost(db, { videoId, platform: "youtube", visibility, title, caption: description, now: new Date() });
+  try {
+    await enqueueVideo("upload-youtube", { socialPostId });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  refresh();
+  return { ok: true, message: visibility === "private" ? "유튜브에 비공개로 올리는 중입니다. 1~2분 뒤 새로고침하세요." : "유튜브에 공개로 올리는 중입니다. 1~2분 뒤 새로고침하세요." };
 }
