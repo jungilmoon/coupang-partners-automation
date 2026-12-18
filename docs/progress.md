@@ -2,6 +2,38 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 11-3b. GitHub Actions 렌더링 연결과 썸네일 — 코드 완료 (2026-12-18, 브랜치 `step-11-3b-gha-render`)
+
+### 한 일
+- DB: `videos.render_id`(진행 중인 Actions 실행), `videos.rendered_at` 추가(마이그레이션 0012)
+- `@repo/content` `video-render-state.ts`
+  - R2 파일 이름 `videoRenderKeys`(render.json, voice.wav, video.mp4, cover.jpg, og.jpg, backdrop-i.jpg)
+  - 지시서 스키마 `RenderManifestSchema`(렌더링 입력은 `RenderPropsSchema`로 다시 검증)
+  - 상태 전환: `startVideoRender`(같은 상태일 때만 바꿈, 30분 지난 렌더링은 다시 시작 가능), `revertVideoRender`, `completeVideoRender`(같은 `render_id`의 렌더링 중인 영상만)
+  - 콜백 서명 `signRenderCallback`/`verifyRenderCallback`(HMAC-SHA256, 길이 고정 비교)
+  - 공개 영상에 `rendered` 표시, 어드민 영상에 `videoKey`, `renderedAt`
+- `@repo/video` `render/github.ts`: `workflow_dispatch` 호출(토큰은 헤더로만, 오류 문구에서 토큰 제거), `createRenderClients`(운영에서 R2나 GitHub 토큰이 없으면 거부, AI 토큰은 선택)
+- 워커 `render-video` 작업(`video` 큐, 재시도 없음): 렌더링 입력 → AI 배경(실패하면 배경 없이) → 지시서 업로드 → Actions 실행. 실행에 실패하면 이전 단계로 되돌리고 한국어 사유를 남김
+- `@repo/render`
+  - `ci-core.ts`/`ci.ts`: R2에서 지시서·음성·배경을 받아 렌더링하고, 표지·공유 이미지·MP4를 올린 뒤 서명한 결과를 사이트에 알림. 실패도 알리고, 오류 문구에서 비밀값과 서명 주소를 지움
+  - `render.ts`: `--thumbs` 폴더에 `cover.jpg`(영상 첫 화면)와 `og.jpg` 저장
+  - 공유 이미지 화면 `CashPickOg`(1200×630): 훅, 코드, 주소, 진행자, 첫 장면 아이콘과 배경, 대가성 문구
+- `.github/workflows/render.yml`: 입력 형식 검사, `@repo/render`만 설치, 20분 제한, 같은 코드는 마지막 실행만
+- 웹
+  - 어드민 영상 상세에 "영상 만들기(렌더링)"/"다시 렌더링" 버튼, MP4 재생(표지 포스터), 공유 이미지 미리보기
+  - `/api/render-callback`(서명 확인, 4KB 제한, 반영 뒤 공개 캐시 갱신)
+  - `/v/[code]/og.jpg`(R2 공유 이미지 전달)와 og:image 메타데이터
+- 환경변수: `GITHUB_RENDER_TOKEN`, `GITHUB_RENDER_REPO`, `RENDER_CALLBACK_SECRET`(알림 비밀값 가림 목록에 추가)
+- 테스트: 렌더링 상태 11개, GitHub 실행 5개, 워커 작업 5개, Actions 흐름 5개, 작업 이름 1개
+
+### 남은 일
+- 운영 준비(운영자)
+  - GitHub fine-grained 토큰 만들기: 이 저장소만, Actions 읽기·쓰기
+  - 운영 `.env.production`에 `GITHUB_RENDER_TOKEN`, `RENDER_CALLBACK_SECRET`, `CLOUDFLARE_AI_TOKEN` 추가
+  - 저장소 Secrets에 R2 키 4개와 `RENDER_CALLBACK_SECRET` 등록
+- 배포 뒤 9TJ로 실제 렌더링을 확인(Actions 시간, 화질, 콜백)
+- 12단계 QA는 "검수 대기" 영상을 대상으로 함
+
 ## 11-3a. Remotion 영상 템플릿 — 코드 완료 (2026-12-18, 브랜치 `step-11-3a-remotion-template`)
 
 ### 기획

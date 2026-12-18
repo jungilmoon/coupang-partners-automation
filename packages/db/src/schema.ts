@@ -373,6 +373,9 @@ export const videos = pgTable(
     // Step 11-2: narration timing per scene ({ voice, sampleRate, totalMs, scenes[] }). The audio
     // file is in R2 and voice_url holds its object key.
     voiceJson: jsonb("voice_json"),
+    // Step 11-3b: the GitHub Actions run in flight (a late callback from an older run is ignored).
+    renderId: text("render_id"),
+    renderedAt: timestamp("rendered_at", { withTimezone: true }),
   },
   (t) => [index("videos_created_idx").on(t.createdAt)],
 );

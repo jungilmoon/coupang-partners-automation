@@ -256,13 +256,14 @@ describe("reference jobs", () => {
 // Step 11-1: the video script job runs only when an admin asks (no cron), on its own queue, without retries.
 describe("video jobs", () => {
   it("are separate from the scheduled and reference jobs and have Korean labels", () => {
-    expect([...VIDEO_JOB_NAMES]).toEqual(["generate-video-script", "generate-video-voice"]);
+    expect([...VIDEO_JOB_NAMES]).toEqual(["generate-video-script", "generate-video-voice", "render-video"]);
     for (const name of VIDEO_JOB_NAMES) {
       expect((JOB_NAMES as readonly string[]).includes(name)).toBe(false);
       expect((REFERENCE_JOB_NAMES as readonly string[]).includes(name)).toBe(false);
     }
     expect(VIDEO_JOB_LABELS["generate-video-script"]).toBe("영상 대본 생성");
     expect(VIDEO_JOB_LABELS["generate-video-voice"]).toBe("영상 음성 생성");
+    expect(VIDEO_JOB_LABELS["render-video"]).toBe("영상 렌더링");
     expect(VIDEO_QUEUE).toBe("video");
     expect([REFERENCE_QUEUE, "coupang", "general"]).not.toContain(VIDEO_QUEUE);
   });
@@ -286,6 +287,12 @@ describe("video jobs", () => {
     expect(() => parseVideoJobPayload("generate-video-voice", { videoId: 4, postId: 1 })).toThrow();
     expect(() => parseVideoJobPayload("generate-video-voice", { videoId: 0 })).toThrow();
     expect(() => parseVideoJobPayload("generate-video-script", { postId: 1, videoId: 4 })).toThrow();
+  });
+
+  it("render-video takes exactly a videoId (step 11-3b)", () => {
+    expect(isVideoJobName("render-video")).toBe(true);
+    expect(parseVideoJobPayload("render-video", { videoId: 9 })).toEqual({ videoId: 9, trigger: "manual" });
+    expect(() => parseVideoJobPayload("render-video", { postId: 9 })).toThrow();
   });
 
   it("VideoJobPayloadSchema takes a positive postId and defaults trigger to manual", () => {

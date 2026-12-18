@@ -1,0 +1,53 @@
+# Step 11-3b: renders one short-form video. Started only by the worker (workflow_dispatch with the
+# video code and the render run id it stored); reads the inputs from R2, uploads video.mp4,
+# cover.jpg and og.jpg back to R2 and reports to the site (/api/render-callback, HMAC-signed).
+# Secrets: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, RENDER_CALLBACK_SECRET.
+name: Render video
+
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: Video code (3 characters)
+        required: true
+      render_id:
+        description: Render run id stored on the video
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-${{ inputs.code }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CODE: ${{ inputs.code }}
+      RENDER_ID: ${{ inputs.render_id }}
+    steps:
+      # Inputs reach the shell only through env and must match a strict shape.
+      - name: Check inputs
+        run: |
+          [[ "$CODE" =~ ^[A-Z0-9]{3,8}$ ]] || { echo "invalid code"; exit 1; }
+          [[ "$RENDER_ID" =~ ^[A-Za-z0-9-]{1,64}$ ]] || { echo "invalid render id"; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter "@repo/render..."
+      - run: pnpm --filter @repo/render exec remotion browser ensure
+      - name: Render and upload
+        run: pnpm --filter @repo/render ci-render --code "$CODE" --render-id "$RENDER_ID"
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          RENDER_CALLBACK_SECRET: ${{ secrets.RENDER_CALLBACK_SECRET }}
+          RENDER_CALLBACK_URL: ${{ vars.RENDER_CALLBACK_URL || 'https://cashpick.kr/api/render-callback' }}

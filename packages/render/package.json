@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "render": "tsx src/render.ts",
-    "studio": "remotion studio src/entry.ts"
+    "studio": "remotion studio src/entry.ts",
+    "ci-render": "tsx src/ci.ts"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.550",

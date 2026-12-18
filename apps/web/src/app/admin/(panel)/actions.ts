@@ -9,6 +9,8 @@ import {
   addManualProduct,
   listVideoCandidatePosts,
   getVideoForVoice,
+  getVideoForRender,
+  renderBlockReason,
   ttsUsage,
   TTS_DAILY_CALL_LIMIT,
   TTS_MONTHLY_CALL_LIMIT,
@@ -414,4 +416,20 @@ export async function generateVideoVoiceAction(videoId: number): Promise<ActionR
     return { error: QUEUE_ERROR };
   }
   return { ok: true, message: "음성 생성을 요청했습니다. 30초쯤 뒤 새로고침하세요." };
+}
+
+/** Step 11-3b: render on GitHub Actions. The worker uploads the inputs to R2 and starts the run. */
+export async function renderVideoAction(videoId: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const video = await getVideoForRender(getDb(), videoId);
+  if (!video) return { error: "영상을 찾을 수 없습니다." };
+  const reason = renderBlockReason(video, new Date());
+  if (reason) return { error: reason };
+  try {
+    await enqueueVideo("render-video", { videoId });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  refresh();
+  return { ok: true, message: "렌더링을 요청했습니다. GitHub Actions에서 5분쯤 걸립니다. 끝나면 이 화면에서 영상을 볼 수 있습니다." };
 }

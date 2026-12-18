@@ -172,3 +172,18 @@ export {
 } from "./video-render";
 export { SCENE_ICONS, pickSceneIcon, type SceneIcon } from "./video-icons";
 export { BACKDROP_RULES, backdropPrompt, isKnownBackdrop } from "./video-backdrops";
+export {
+  RENDER_STALE_MS,
+  RenderCallbackSchema,
+  RenderManifestSchema,
+  completeVideoRender,
+  getVideoForRender,
+  renderBlockReason,
+  revertVideoRender,
+  signRenderCallback,
+  startVideoRender,
+  verifyRenderCallback,
+  videoRenderKeys,
+  type RenderCallback,
+  type RenderManifest,
+} from "./video-render-state";

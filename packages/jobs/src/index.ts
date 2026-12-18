@@ -152,13 +152,14 @@ export async function enqueueReferenceJob(
 // Admin-triggered only for now (the "day after publish" schedule comes after rendering, 11-3).
 // Own queue, one at a time, never retried (each attempt is a paid LLM call).
 
-export const VIDEO_JOB_NAMES = ["generate-video-script", "generate-video-voice"] as const;
+export const VIDEO_JOB_NAMES = ["generate-video-script", "generate-video-voice", "render-video"] as const;
 export type VideoJobName = (typeof VIDEO_JOB_NAMES)[number];
 export const VIDEO_QUEUE = "video";
 
 export const VIDEO_JOB_LABELS: Readonly<Record<VideoJobName, string>> = Object.freeze({
   "generate-video-script": "영상 대본 생성",
   "generate-video-voice": "영상 음성 생성",
+  "render-video": "영상 렌더링",
 });
 
 export const VIDEO_JOB_OPTIONS = Object.freeze({ attempts: 1, removeOnComplete: 200, removeOnFail: 500 });
@@ -174,13 +175,14 @@ export type VideoJobPayload = z.infer<typeof VideoJobPayloadSchema>;
 const VIDEO_JOB_ID: Record<VideoJobName, "postId" | "videoId"> = {
   "generate-video-script": "postId",
   "generate-video-voice": "videoId",
+  "render-video": "videoId",
 };
 
 export function isVideoJobName(name: string): name is VideoJobName {
   return (VIDEO_JOB_NAMES as readonly string[]).includes(name);
 }
 
-/** generate-video-script takes exactly a postId; generate-video-voice exactly a videoId. */
+/** generate-video-script takes exactly a postId; the voice and render jobs exactly a videoId. */
 export function parseVideoJobPayload(name: VideoJobName, raw: unknown): VideoJobPayload {
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
   const payload = VideoJobPayloadSchema.parse(raw ?? {});
