@@ -1,4 +1,4 @@
-import { listAdminVideos, listVideoCandidatePosts } from "@repo/content";
+import { isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
 import { VIDEO_STATUS_LABELS } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -28,7 +28,7 @@ export default async function VideosPage() {
     id: p.id,
     title: p.title,
     label: p.videoStatus === null ? "" : `(영상: ${VIDEO_STATUS_LABELS[p.videoStatus]})`,
-    disabled: p.videoStatus !== null && p.videoStatus !== "script" && p.videoStatus !== "failed",
+    disabled: p.videoStatus !== null && !isScriptRewritable(p.videoStatus),
   }));
 
   return (

@@ -129,6 +129,7 @@ export {
   listPublicVideos,
   listVideoCandidatePosts,
   loadVideoScriptInput,
+  isScriptRewritable,
   markVideoFailed,
   normalizeVideoCode,
   saveVideoScript,

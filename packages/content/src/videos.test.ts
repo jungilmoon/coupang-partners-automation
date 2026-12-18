@@ -26,6 +26,7 @@ import {
   listPublicVideos,
   listVideoCandidatePosts,
   loadVideoScriptInput,
+  isScriptRewritable,
   markVideoFailed,
   normalizeVideoCode,
   saveVideoScript,
@@ -473,7 +474,17 @@ describe("videos DB helpers", () => {
       expect(await videoOf(fryerId)).toMatchObject({ status: "script", error: null, llmModel: "m2" });
     });
 
-    it.each(["rendering", "in_review", "distributed"] as const)("refuses to overwrite a video in status %s", async (status) => {
+    it("rewrites a video in review (it was not distributed yet), dropping the stale voice and QA but keeping the old MP4 until a new render", async () => {
+      const first = await saveVideoScript(db, { postId: fryerId, script: makeScript(fryerProducts), model: "m1", now: NOW, random: () => 0 });
+      await setVideo(fryerId, { status: "in_review", videoUrl: "videos/AAA/video.mp4", voiceUrl: "videos/AAA/voice.wav", qaJson: { autoRetries: 1 } });
+      expect(isScriptRewritable("in_review")).toBe(true);
+      const second = await saveVideoScript(db, { postId: fryerId, script: makeScript(fryerProducts), model: "m2", now: LATER });
+      expect(second).toEqual({ videoId: first.videoId, code: "AAA", created: false });
+      expect(await videoOf(fryerId)).toMatchObject({ status: "script", voiceUrl: null, qaJson: null, videoUrl: "videos/AAA/video.mp4", llmModel: "m2" });
+    });
+
+    it.each(["rendering", "distributed"] as const)("refuses to overwrite a video in status %s", async (status) => {
+      expect(isScriptRewritable(status)).toBe(false);
       const script = makeScript(fryerProducts);
       await saveVideoScript(db, { postId: fryerId, script, model: "m1", now: NOW, random: () => 0 });
       await setVideo(fryerId, { status });

@@ -8,6 +8,7 @@ import {
   ReferenceInputError,
   addManualProduct,
   listVideoCandidatePosts,
+  isScriptRewritable,
   getVideoForVoice,
   getVideoForRender,
   renderBlockReason,
@@ -388,8 +389,8 @@ export async function generateVideoScriptAction(_prev: ActionResult, formData: F
   if (!Number.isInteger(postId)) return { error: "발행 글을 고르세요." };
   const post = (await listVideoCandidatePosts(getDb())).find((p) => p.id === postId);
   if (!post) return { error: "발행된 글만 영상 대본을 만들 수 있습니다." };
-  if (post.videoStatus !== null && post.videoStatus !== "script" && post.videoStatus !== "failed") {
-    return { error: "이미 렌더링 단계로 넘어간 영상은 대본을 다시 만들 수 없습니다." };
+  if (post.videoStatus !== null && !isScriptRewritable(post.videoStatus)) {
+    return { error: "렌더링 중이거나 배포된 영상은 대본을 다시 만들 수 없습니다." };
   }
   try {
     await enqueueVideo("generate-video-script", { postId });
