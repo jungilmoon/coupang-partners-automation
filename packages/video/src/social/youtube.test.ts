@@ -97,5 +97,6 @@ describe("YouTube client", () => {
     const quota = new YoutubeError(403, "quotaExceeded", "quota");
     expect(describeYoutubeError(quota)).toMatch(/할당량/);
     expect(describeYoutubeError(new YoutubeError(400, "uploadLimitExceeded", "x"))).toMatch(/업로드 한도/);
+    expect(describeYoutubeError(new YoutubeError(403, "unknown", "Request had insufficient authentication scopes."))).toMatch(/다시 연결/);
   });
 });

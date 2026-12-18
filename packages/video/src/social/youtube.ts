@@ -18,6 +18,9 @@ export class YoutubeError extends Error {
 export function describeYoutubeError(e: unknown): string {
   if (!(e instanceof YoutubeError)) return e instanceof Error ? e.message : String(e);
   if (e.reason === "invalid_grant" || e.status === 401) return "유튜브 연결이 끊겼습니다. 채널 설정에서 유튜브를 다시 연결하세요.";
+  if (/insufficient authentication scopes/i.test(e.message) || e.reason === "insufficientPermissions") {
+    return "유튜브 권한이 부족합니다. 채널 설정에서 유튜브를 다시 연결해 새 권한(동영상 수정)을 허용하세요.";
+  }
   if (e.reason === "quotaExceeded") return "YouTube API 하루 할당량을 다 썼습니다. 내일(태평양 시간 자정 이후) 다시 올리세요.";
   if (e.reason === "uploadLimitExceeded") return "유튜브 채널의 하루 업로드 한도에 걸렸습니다. 내일 다시 올리세요.";
   if (e.reason === "forbidden" || e.status === 403) return `유튜브가 업로드를 거부했습니다(권한 또는 채널 상태 확인): ${e.message}`;

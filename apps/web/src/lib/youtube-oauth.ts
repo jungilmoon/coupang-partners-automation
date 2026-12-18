@@ -1,7 +1,16 @@
 // Step 13-1: Google OAuth for the CashPick YouTube channel (server only). The admin starts it from
 // /admin/settings/channels; the callback exchanges the code for a refresh token and the channel
 // name. The client secret and tokens never reach the browser or a URL we log.
-export const YOUTUBE_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
+/**
+ * upload: videos.insert and thumbnails.set; readonly: channel name and processing status;
+ * force-ssl: videos.update (title, description, tags of an uploaded video) — without it YouTube
+ * answers "insufficient authentication scopes" (seen on 9TJ, 2026-12-19).
+ */
+export const YOUTUBE_SCOPES = [
+  "https://www.googleapis.com/auth/youtube.upload",
+  "https://www.googleapis.com/auth/youtube.readonly",
+  "https://www.googleapis.com/auth/youtube.force-ssl",
+];
 export const YOUTUBE_STATE_COOKIE = "yt_oauth_state";
 export const YOUTUBE_CALLBACK_PATH = "/admin/settings/channels/youtube/callback";
 
