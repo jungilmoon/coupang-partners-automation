@@ -8,7 +8,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildWav, parseWav } from "../voice/wav";
-import { QA_DAILY_LIMITS, createQaClients, createWorkersAiQa, resampleTo16k } from "./workers-ai";
+import { QA_DAILY_LIMITS, createQaClients, createWorkersAiQa, isWorkersAiQuotaError, resampleTo16k } from "./workers-ai";
 
 const migrationsFolder = fileURLToPath(new URL("../../../db/drizzle", import.meta.url));
 const NOW = new Date("2026-12-18T03:00:00Z");
@@ -61,6 +61,16 @@ describe("QA clients on Workers AI", () => {
     const err = await qa.readPhotoText(Buffer.from([1])).catch((e: Error) => e);
     expect(String((err as Error).message)).toMatch(/라이선스|agree/);
     expect(String((err as Error).message)).not.toContain(TOKEN);
+  });
+
+  it("marks the free daily allocation being used up (HTTP 429) as a quota error with a Korean reason", async () => {
+    const fetch = async () =>
+      Response.json({ success: false, errors: [{ code: 4006, message: "you have used up your daily free allocation of 10,000 neurons" }] }, { status: 429 });
+    const qa = createWorkersAiQa({ accountId: "a".repeat(32), token: TOKEN, db, fetch, now: () => NOW });
+    const err = (await qa.transcribe(buildWav(Buffer.alloc(3200), 16000)).catch((e: Error) => e)) as Error;
+    expect(isWorkersAiQuotaError(err)).toBe(true);
+    expect(err.message).toMatch(/무료 한도.*9시/);
+    expect(isWorkersAiQuotaError(new Error("x"))).toBe(false);
   });
 
   it("stops at the daily caps", async () => {

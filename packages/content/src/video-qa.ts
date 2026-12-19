@@ -223,6 +223,8 @@ export interface QaInput {
   /** Whisper's transcript of the narration; null when it could not run. */
   transcript: string | null;
   productPhotos: ProductPhotoFinding[];
+  /** Why the AI checks did not run (e.g. the free daily allocation is used up), shown in the report. */
+  aiNote?: string | null;
   /** Other videos' narration from the last 30 days. */
   recentScripts: { code: string; text: string }[];
 }
@@ -239,6 +241,13 @@ const item = (key: QaItemKey, status: QaItem["status"], detail: string, scenes: 
   detail,
   scenes: uniq(scenes),
 });
+
+/**
+ * Checks that rely on Workers AI: "could not check" there does not hold back a pass (12e, operator
+ * decision 2026-12-19, accepting that an unchecked product photo may go out). The screen item counts
+ * only when its measurements exist, i.e. only the AI photo reading is missing.
+ */
+export const QA_SKIP_OK: ReadonlySet<QaItemKey> = new Set<QaItemKey>(["voice", "screen"]);
 
 export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
   const { props, script, measurements: m, transcript } = input;
@@ -268,7 +277,7 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
   }
 
   // Voice content
-  if (transcript === null) items.push(item("voice", "skip", "받아쓰기를 하지 못했습니다."));
+  if (transcript === null) items.push(item("voice", "skip", `받아쓰기를 하지 못했습니다${input.aiNote ? `(${input.aiNote})` : ""}.`));
   else {
     const expected = script.scenes.map((s) => s.narration).join(" ");
     const ratio = textMatchRatio(expected, transcript);
@@ -304,8 +313,9 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
   {
     const issues: string[] = [];
     const scenes: number[] = [];
-    let skipped = false;
-    if (!m) skipped = true;
+    let noMeasurements = false;
+    let noPhotos = false;
+    if (!m) noMeasurements = true;
     else {
       for (const b of m.blackRanges) {
         issues.push(`${(b.startMs / 1000).toFixed(1)}초 검은 화면`);
@@ -320,7 +330,7 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
     for (const i of withPhoto) {
       const f = input.productPhotos.find((p) => p.sceneIndex === i);
       if (!f || "error" in f) {
-        skipped = true;
+        noPhotos = true;
         continue;
       }
       const what = [f.price && "가격", f.discount && "할인 문구"].filter(Boolean);
@@ -329,8 +339,13 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
         scenes.push(i + 1);
       }
     }
+    const skipped = noMeasurements || noPhotos;
+    const missing = [
+      noMeasurements && "측정값이 없어 깨짐을 확인하지 못했습니다",
+      noPhotos && `상품 사진을 확인하지 못했습니다${input.aiNote ? `(${input.aiNote})` : ""}`,
+    ].filter(Boolean);
     const status = issues.length ? "fail" : skipped ? "skip" : "pass";
-    const detail = issues.join(", ") || (skipped ? "일부를 확인하지 못했습니다(측정값 또는 사진 판정 없음)." : "깨짐 없음, 상품 사진 이상 없음");
+    const detail = issues.join(", ") || (skipped ? `${missing.join(", ")}.` : "깨짐 없음, 상품 사진 이상 없음");
     items.push(item("screen", status, detail, scenes));
   }
 
@@ -374,7 +389,12 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
   const technicalKeys: QaItemKey[] = ["spec", "audio"];
   const technicalFailure =
     items.some((i) => technicalKeys.includes(i.key) && i.status === "fail") || (m !== null && (m.blackRanges.length > 0 || m.frozenRanges.length > 0));
-  const verdict = items.some((i) => i.status === "fail") ? "fail" : items.some((i) => i.status === "skip") ? "incomplete" : "pass";
+  // 12e (operator decision): the two AI-backed checks may be skipped (free daily allocation) and still pass.
+  const verdict = items.some((i) => i.status === "fail")
+    ? "fail"
+    : items.some((i) => i.status === "skip" && !(QA_SKIP_OK.has(i.key) && (i.key !== "screen" || m)))
+      ? "incomplete"
+      : "pass";
   return QaReportSchema.parse({ checkedAt: now.toISOString(), verdict, technicalFailure, items, transcript: transcript?.slice(0, 4000) ?? null });
 }
 

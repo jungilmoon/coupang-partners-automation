@@ -26,6 +26,14 @@ export class WorkersAiQaError extends Error {
   }
 }
 
+/** Shown in the QA report when Cloudflare refuses with HTTP 429 (free neurons used up for the day). */
+export const WORKERS_AI_QUOTA_MESSAGE = "Cloudflare 무료 한도 소진(매일 오전 9시 재설정)";
+
+/** The daily free allocation is used up: further calls today will be refused too. */
+export function isWorkersAiQuotaError(e: unknown): e is WorkersAiQaError {
+  return e instanceof WorkersAiQaError && e.status === 429;
+}
+
 export interface QaAi {
   /** `hint`: product names (Whisper's initial_prompt) so rare names are heard as written. */
   transcribe(wav: Buffer, hint?: string): Promise<string>;
@@ -84,6 +92,7 @@ export function createWorkersAiQa({
       if (errors.some((e) => e.code === 5016) || /agree/i.test(detail)) {
         throw new WorkersAiQaError(res.status, "Workers AI 비전 모델의 Meta 라이선스 동의가 필요합니다(처음 한 번, 'agree' 요청).");
       }
+      if (res.status === 429) throw new WorkersAiQaError(429, WORKERS_AI_QUOTA_MESSAGE);
       throw new WorkersAiQaError(res.status, `Workers AI ${endpoint} failed: HTTP ${res.status}${detail ? ` (${detail})` : ""}`);
     }
     return json.result;
