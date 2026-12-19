@@ -120,6 +120,28 @@ export function buildYoutubeComment({ code, siteHost }: { code: string; siteHost
   return [DISCLOSURE_TEXT, "", `영상 속 상품 바로 보기: https://${siteHost}/v/${code}`, `(쇼츠에서는 링크가 눌리지 않아요. 주소를 복사하거나 프로필 링크 → 코드 ${code})`].join("\n");
 }
 
+const THREADS_TEXT_MAX = 500;
+
+/**
+ * Step 13-2: the Threads video post. The disclosure first, the hook, where the link is (the reply
+ * below, since a video post takes no link attachment) and one topic tag (Threads uses one).
+ * No price and no URL in the post itself.
+ */
+export function buildThreadsText({ script, code }: { script: ScriptLike; code: string }): string {
+  const topic = clean(script.scenes.find((s) => s.kind === "intro")?.caption ?? "");
+  const tail = ["", `영상 속 상품은 답글 링크에서 볼 수 있어요(코드 ${code})`, ...(topic ? [hashtag(topic)] : [])];
+  const head = `${DISCLOSURE_TEXT}\n\n`;
+  const room = THREADS_TEXT_MAX - [...head].length - [...tail.join("\n")].length - 1;
+  const h = [...clean(script.hook)];
+  const hook = h.length > room ? h.slice(0, room - 1).join("") + "…" : h.join("");
+  return [head + hook, ...tail].join("\n");
+}
+
+/** Step 13-2: our reply under the post. Links in Threads text are clickable. */
+export function buildThreadsReply({ code, siteHost }: { code: string; siteHost: string }): string {
+  return [DISCLOSURE_TEXT, "", `영상 속 상품 바로 보기: https://${siteHost}/v/${code}`].join("\n");
+}
+
 // --- Rows ---
 
 const a = schema.socialAccounts;
@@ -146,6 +168,14 @@ export async function getSocialAccount(db: ContentDb, platform: SocialPlatform, 
   const [row] = await db.select().from(a).where(eq(a.platform, platform));
   if (!row) return null;
   return { platform, externalId: row.externalId, accountName: row.accountName, expiresAt: row.expiresAt, token: decryptToken(row.tokenEnc, key) };
+}
+
+/** A refreshed token for a connected account (keeps the account and its connection time). */
+export async function updateSocialAccountToken(
+  db: ContentDb,
+  { platform, token, expiresAt, key, now }: { platform: SocialPlatform; token: string; expiresAt: Date | null; key: Buffer; now: Date },
+): Promise<void> {
+  await db.update(a).set({ tokenEnc: encryptToken(token, key), expiresAt, updatedAt: now }).where(eq(a.platform, platform));
 }
 
 /** For the admin: no tokens. */

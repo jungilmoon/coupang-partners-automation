@@ -13,6 +13,7 @@ import {
   getVideoForRender,
   renderBlockReason,
   setProductVideoImageOptOut,
+  buildThreadsText,
   buildYoutubeText,
   createSocialPost,
   deleteSocialAccount,
@@ -581,5 +582,57 @@ export async function setYoutubeAutoUploadAction(on: boolean): Promise<ActionRes
     message: on
       ? "유튜브 자동 업로드를 켰습니다. QA를 통과한 영상은 유튜브에 공개로 올라갑니다."
       : "유튜브 자동 업로드를 껐습니다. 영상 상세에서 직접 올립니다.",
+  };
+}
+
+/**
+ * Step 13-2: post a finished video to the connected Threads account (Threads has no private mode;
+ * "스레드에서 삭제" takes it down again). The worker adds the /v link as our own reply.
+ */
+export async function uploadThreadsAction(videoId: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const db = getDb();
+  const video = await getAdminVideo(db, videoId);
+  if (!video) return { error: "영상을 찾을 수 없습니다." };
+  if (!video.videoKey || (video.status !== "in_review" && video.status !== "distributed")) return { error: "렌더링이 끝난 영상만 올릴 수 있습니다." };
+  if (!video.script) return { error: "대본이 없습니다." };
+  if (!(await listSocialAccounts(db)).some((a) => a.platform === "threads")) return { error: "채널 연결에서 스레드를 먼저 연결하세요." };
+  if (await hasActiveSocialPost(db, videoId, "threads")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
+  if (await hasPublicSocialPost(db, videoId, "threads")) return { error: "이 영상은 이미 스레드에 올라가 있습니다." };
+  const caption = buildThreadsText({ script: video.script, code: video.code });
+  const socialPostId = await createSocialPost(db, { videoId, platform: "threads", visibility: "public", title: null, caption, tags: [], now: new Date() });
+  try {
+    await enqueueVideo("upload-threads", { socialPostId });
+  } catch {
+    await updateSocialPost(db, socialPostId, { status: "failed", error: QUEUE_ERROR });
+    return { error: QUEUE_ERROR };
+  }
+  refresh();
+  return { ok: true, message: "스레드에 올리는 중입니다(영상 처리와 링크 답글까지 1~5분). 잠시 뒤 새로고침하세요." };
+}
+
+/** Step 13-2: take a Threads post down (the test-mode undo). */
+export async function deleteThreadsAction(socialPostId: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const db = getDb();
+  const post = await getSocialPostForUpload(db, socialPostId);
+  if (!post || post.platform !== "threads" || !post.externalId || post.status !== "published") return { error: "스레드에 올라간 게시물이 아닙니다." };
+  try {
+    await enqueueVideo("delete-threads", { socialPostId });
+  } catch {
+    return { error: QUEUE_ERROR };
+  }
+  refresh();
+  return { ok: true, message: "스레드에서 삭제하는 중입니다. 잠시 뒤 새로고침하세요." };
+}
+
+/** Step 13-2: per-platform auto-upload. On: a QA-passed video goes to Threads with the link reply. */
+export async function setThreadsAutoUploadAction(on: boolean): Promise<ActionResult> {
+  await requireAdmin("operator");
+  await setAutomation(getDb(), { threadsAutoUpload: on });
+  refresh();
+  return {
+    ok: true,
+    message: on ? "스레드 자동 업로드를 켰습니다. QA를 통과한 영상은 스레드에 링크 답글과 함께 올라갑니다." : "스레드 자동 업로드를 껐습니다. 영상 상세에서 직접 올립니다.",
   };
 }

@@ -154,6 +154,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 자동 업로드(13-1d): 영상 화면의 플랫폼별 버튼(`settings.youtube_auto_upload`, 기본 꺼짐)이 켜져 있으면 QA 판정이 **통과**일 때만 공개로 올립니다(`autoUploadAfterQa`, `runner.ts`의 qa-video 뒤). 통과가 아니거나 채널이 없으면 텔레그램으로 알리고 올리지 않습니다. 이미 공개된 영상은 다시 올리지 않습니다. 나중에 "전체 자동 업로드" 버튼을 더합니다(13-5).
   - 하루 10회(`api_usage` youtube-upload)로 제한합니다.
   - 공개로 올리면 영상 상태가 `distributed`가 됩니다.
+- 스레드(13-2, `@repo/video/src/social/threads.ts`, `apps/worker/src/jobs/social-threads.ts`)
+  - 연결: `/admin/settings/channels/threads/start|callback`(state 쿠키, `requireAdmin("operator")`). 코드 → 짧은 토큰 → 60일 토큰(`th_exchange_token`)을 암호화해 저장하고, `user_id`는 JSON 숫자가 길어서 응답 글자에서 읽습니다. 키는 `THREADS_APP_ID`, `THREADS_APP_SECRET`(Threads 앱 ID/시크릿)입니다.
+  - 업로드(`upload-threads`): R2 영상을 1시간 서명 주소로 넘겨 영상 컨테이너(`is_made_with_ai`)를 만들고, `FINISHED`까지 기다려 게시한 뒤 `/v/코드` 링크 답글(`buildThreadsReply`, 첫 줄 대가성 문구)을 답니다. 본문은 `buildThreadsText`(첫 줄 대가성 문구, 훅, 답글 안내, 주제 태그 1개, 500자, 가격 없음)입니다. 답글 실패는 메모로만 남깁니다.
+  - 토큰은 만료 7일 전부터 업로드할 때 갱신(`th_refresh_token`)해 저장하고, 실패하면 텔레그램으로 알립니다.
+  - 스레드에는 비공개가 없어 영상 상세의 "스레드에서 삭제"(`delete-threads`)로 지웁니다(상태 `deleted`).
+  - 하루 상한은 게시 10회, 답글 10회(`api_usage` threads)이고, 자동 업로드 버튼은 `settings.threads_auto_upload`(기본 꺼짐, 유튜브와 같은 조건)입니다. `autoUploadAfterQa`는 플랫폼별 결과를 돌려주고, 확인 필요 알림은 한 번만 보냅니다.
 - 링크 댓글(13-1e): 공개 업로드 뒤 채널 이름으로 댓글 하나(`buildYoutubeComment`: 대가성 문구 → `/v/코드` 주소 → 프로필 안내, 가격 없음)를 답니다. 쇼츠에서는 링크가 눌리지 않지만 복사할 수 있습니다. `social_posts.comment_id`로 한 번만 달고, 이미 공개된 영상은 "유튜브 정보 업데이트"에서 답니다. 고정은 API가 없어 스튜디오에서 사람이 합니다. 실패해도 업로드는 성공으로 둡니다(하루 30회).
 
 ## 어드민 (`apps/web/src/app/admin`)

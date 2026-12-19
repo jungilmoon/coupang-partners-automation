@@ -318,6 +318,8 @@ export const settings = pgTable(
     videoAutoCreate: boolean("video_auto_create").notNull().default(false),
     // Step 13-1d: upload QA-passed videos to YouTube, public (off by default).
     youtubeAutoUpload: boolean("youtube_auto_upload").notNull().default(false),
+    // Step 13-2: the same for Threads (video post + link reply).
+    threadsAutoUpload: boolean("threads_auto_upload").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow()

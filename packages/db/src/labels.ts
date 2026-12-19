@@ -121,11 +121,13 @@ export const SOCIAL_PLATFORM_LABELS: Record<SocialPlatform, string> = {
   threads: "스레드",
 };
 
-export const SOCIAL_POST_STATUSES = ["queued", "uploading", "published", "failed"] as const;
+/** deleted: taken down on the platform from the admin (step 13-2, Threads has no private mode). */
+export const SOCIAL_POST_STATUSES = ["queued", "uploading", "published", "failed", "deleted"] as const;
 export type SocialPostStatus = (typeof SOCIAL_POST_STATUSES)[number];
 export const SOCIAL_POST_STATUS_LABELS: Record<SocialPostStatus, string> = {
   queued: "대기",
   uploading: "올리는 중",
   published: "올라감",
   failed: "실패",
+  deleted: "삭제됨",
 };

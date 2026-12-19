@@ -26,7 +26,9 @@ import {
   renderVideoAction,
   runVideoQaAction,
   setProductVideoImageAction,
+  deleteThreadsAction,
   updateYoutubeAction,
+  uploadThreadsAction,
   uploadYoutubeAction,
 } from "../../actions";
 
@@ -51,6 +53,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
   if (!video) notFound();
   const [usage, socialPosts, accounts] = await Promise.all([ttsUsage(db, new Date()), listSocialPosts(db, video.id), listSocialAccounts(db)]);
   const youtube = accounts.find((a) => a.platform === "youtube");
+  const threads = accounts.find((a) => a.platform === "threads");
   // The bucket is private: the admin plays narration through a 10-minute signed URL.
   const r2 = r2CredentialsFromEnv(process.env);
   const voiceUrl = video.voiceKey && r2 ? presignR2Url(r2, { key: video.voiceKey, expiresSec: 600 }) : null;
@@ -235,6 +238,20 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
               <Link href="/admin/settings/channels" className="underline">채널 연결</Link>에서 유튜브를 먼저 연결하세요.
             </p>
           )}
+          <p className="text-xs text-neutral-500">
+            스레드는 첫 줄 대가성 문구 → 훅 → &ldquo;답글 링크&rdquo; 안내 → 주제 태그 1개로 올리고(AI 생성 표시), 그 게시물에 /v 주소를 담은 답글을 답니다. 스레드에는
+            비공개가 없으니, 시험으로 올렸다면 &ldquo;스레드에서 삭제&rdquo;로 지우세요.
+          </p>
+          {threads ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-neutral-500">스레드: @{threads.accountName}</span>
+              <ActionButton action={uploadThreadsAction.bind(null, video.id)} label="스레드에 올리기" />
+            </div>
+          ) : (
+            <p className="text-xs text-neutral-500">
+              <Link href="/admin/settings/channels" className="underline">채널 연결</Link>에서 스레드를 연결하면 스레드에도 올릴 수 있습니다.
+            </p>
+          )}
           {socialPosts.length > 0 && (
             <ul className="flex flex-col gap-1">
               {socialPosts.map((p) => (
@@ -251,6 +268,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
                   {p.platform === "youtube" && p.url && p.status !== "queued" && p.status !== "uploading" && (
                     <ActionButton action={updateYoutubeAction.bind(null, p.id)} label="유튜브 정보 업데이트" />
                   )}
+                  {p.platform === "threads" && p.status === "published" && <ActionButton action={deleteThreadsAction.bind(null, p.id)} label="스레드에서 삭제" />}
                 </li>
               ))}
             </ul>

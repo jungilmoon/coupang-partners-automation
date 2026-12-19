@@ -256,7 +256,7 @@ describe("reference jobs", () => {
 // Step 11-1: the video script job runs only when an admin asks (no cron), on its own queue, without retries.
 describe("video jobs", () => {
   it("are separate from the scheduled and reference jobs and have Korean labels", () => {
-    expect([...VIDEO_JOB_NAMES]).toEqual(["generate-video-script", "generate-video-voice", "render-video", "qa-video", "upload-youtube", "update-youtube"]);
+    expect([...VIDEO_JOB_NAMES]).toEqual(["generate-video-script", "generate-video-voice", "render-video", "qa-video", "upload-youtube", "update-youtube", "upload-threads", "delete-threads"]);
     for (const name of VIDEO_JOB_NAMES) {
       expect((JOB_NAMES as readonly string[]).includes(name)).toBe(false);
       expect((REFERENCE_JOB_NAMES as readonly string[]).includes(name)).toBe(false);
@@ -298,6 +298,8 @@ describe("video jobs", () => {
     expect(parseVideoJobPayload("upload-youtube", { socialPostId: 3 })).toEqual({ socialPostId: 3, trigger: "manual" });
     expect(() => parseVideoJobPayload("upload-youtube", { videoId: 3 })).toThrow();
     expect(parseVideoJobPayload("update-youtube", { socialPostId: 3 })).toEqual({ socialPostId: 3, trigger: "manual" });
+    expect(parseVideoJobPayload("upload-threads", { socialPostId: 4 })).toEqual({ socialPostId: 4, trigger: "manual" });
+    expect(() => parseVideoJobPayload("delete-threads", { videoId: 4 })).toThrow();
   });
 
   it("VideoJobPayloadSchema takes a positive postId and defaults trigger to manual", () => {
