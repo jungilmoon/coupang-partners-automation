@@ -113,13 +113,19 @@ export const VIDEO_STATUS_LABELS: Record<VideoStatus, string> = {
 };
 
 /** Step 13: social channels (TikTok and Naver Clip are manual upload kits, not accounts). */
-export const SOCIAL_PLATFORMS = ["youtube", "instagram", "threads"] as const;
+/** tiktok and naver_clip are posted by hand from the upload kit (step 13-4): no API, records only. */
+export const SOCIAL_PLATFORMS = ["youtube", "instagram", "threads", "tiktok", "naver_clip"] as const;
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 export const SOCIAL_PLATFORM_LABELS: Record<SocialPlatform, string> = {
   youtube: "유튜브 쇼츠",
   instagram: "인스타그램 릴스",
   threads: "스레드",
+  tiktok: "틱톡",
+  naver_clip: "네이버 클립",
 };
+/** Platforms posted by hand with the upload kit. */
+export const MANUAL_SOCIAL_PLATFORMS = ["tiktok", "naver_clip"] as const;
+export type ManualSocialPlatform = (typeof MANUAL_SOCIAL_PLATFORMS)[number];
 
 /** deleted: taken down on the platform from the admin (step 13-2, Threads has no private mode). */
 export const SOCIAL_POST_STATUSES = ["queued", "uploading", "published", "failed", "deleted"] as const;

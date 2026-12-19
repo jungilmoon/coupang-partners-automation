@@ -13,17 +13,23 @@ import { DISCLOSURE_TEXT } from "./disclosure";
 import {
   buildInstagramCaption,
   buildInstagramComment,
+  buildNaverClipText,
+  buildTiktokCaption,
   buildThreadsReply,
   buildThreadsText,
   buildYoutubeComment,
   buildYoutubeText,
   createSocialPost,
   decryptToken,
+  deleteManualPost,
   encryptToken,
   getSocialAccount,
   hasPublicSocialPost,
+  isManualPostUrl,
+  listDistribution,
   listSocialAccounts,
   listSocialPosts,
+  recordManualPost,
   saveSocialAccount,
   socialTokenKeyFromEnv,
   updateSocialPost,
@@ -194,6 +200,53 @@ describe("Threads post and link reply (13-2)", () => {
   });
 });
 
+describe("upload kit texts for TikTok and Naver Clip (13-4)", () => {
+  const script = {
+    hook: "손이 편한 위생장갑, 고르기 전에 이것만 보세요",
+    scenes: [
+      { kind: "intro" as const, narration: "헷갈리시죠?", caption: "손이 편한 위생장갑" },
+      { kind: "product" as const, productId: 1, narration: "이지엔 플러스가 좋아요.", caption: "EZn이지엔 플러스" },
+      { kind: "product" as const, productId: 2, narration: "코멧이 좋아요.", caption: "코멧 위생장갑" },
+      { kind: "summary" as const, narration: "포장부터 보세요.", caption: "포장 확인" },
+    ],
+  };
+
+  it.each([
+    ["TikTok", buildTiktokCaption, 2200],
+    ["Naver Clip", buildNaverClipText, 1000],
+  ] as const)("%s: disclosure first, hook, profile-link code, 5 hashtags topic first, no price or URL", (_name, build, max) => {
+    const t = build({ script, code: "9TJ" });
+    expect(t.split("\n")[0]).toBe(DISCLOSURE_TEXT);
+    expect(t).toContain(script.hook);
+    expect(t).toContain("프로필 링크 → 코드 9TJ");
+    const tags = t.match(/#\S+/g)!;
+    expect(tags).toHaveLength(5);
+    expect(tags[0]).toBe("#손이편한위생장갑");
+    expect(tags).toContain("#쿠팡파트너스");
+    expect(t).not.toMatch(/https?:/);
+    expect(t).not.toMatch(/\d[\d,]*\s*원/);
+    expect(t).not.toMatch(/[<>]/);
+    expect([...t].length).toBeLessThanOrEqual(max);
+    const long = build({ script: { ...script, hook: "가".repeat(3000) }, code: "9TJ" });
+    expect([...long].length).toBeLessThanOrEqual(max);
+    expect(long.startsWith(DISCLOSURE_TEXT)).toBe(true);
+  });
+
+  it("accepts only https post links on the platform's own domains", () => {
+    expect(isManualPostUrl("tiktok", "https://www.tiktok.com/@cashpick.kr/video/123")).toBe(true);
+    expect(isManualPostUrl("tiktok", "https://vm.tiktok.com/ZSabc/")).toBe(true);
+    expect(isManualPostUrl("tiktok", "http://www.tiktok.com/@a/video/1")).toBe(false);
+    expect(isManualPostUrl("tiktok", "https://tiktok.com.evil.example/x")).toBe(false);
+    expect(isManualPostUrl("tiktok", "https://clip.naver.com/x")).toBe(false);
+    expect(isManualPostUrl("naver_clip", "https://clip.naver.com/@cashpick/123")).toBe(true);
+    expect(isManualPostUrl("naver_clip", "https://naver.me/abc")).toBe(true);
+    expect(isManualPostUrl("naver_clip", "https://m.naver.com/x")).toBe(true);
+    expect(isManualPostUrl("naver_clip", "https://evilnaver.com/x")).toBe(false);
+    expect(isManualPostUrl("naver_clip", "javascript:alert(1)")).toBe(false);
+    expect(isManualPostUrl("naver_clip", "not a url")).toBe(false);
+  });
+});
+
 describe("social accounts and posts", () => {
   let db: Awaited<ReturnType<typeof makeDb>>;
   const makeDb = async () => {
@@ -237,5 +290,48 @@ describe("social accounts and posts", () => {
     expect(await listSocialPosts(db, videoId)).toEqual([
       expect.objectContaining({ id, platform: "youtube", visibility: "private", status: "published", url: "https://youtube.com/shorts/abc", error: null }),
     ]);
+  });
+  it("records a TikTok or Naver Clip post made by hand once, marks the video distributed, and lets the record be removed (13-4)", async () => {
+    const [post] = await db.select().from(schema.posts).where(eq(schema.posts.slug, "air-fryer-guide"));
+    const { videoId } = await saveVideoScript(db, {
+      postId: post!.id,
+      script: { hook: "에어프라이어", scenes: Array.from({ length: 5 }, () => ({ kind: "intro" as const, narration: "말", caption: "자막" })) },
+      model: "m",
+      now: NOW,
+    });
+    await db.update(schema.videos).set({ status: "in_review", videoUrl: "videos/AAA/video.mp4" }).where(eq(schema.videos.id, videoId));
+    const id = await recordManualPost(db, { videoId, platform: "tiktok", url: "https://www.tiktok.com/@cashpick.kr/video/1", caption: `${DISCLOSURE_TEXT}\n\n훅`, now: NOW });
+    expect((await listSocialPosts(db, videoId))[0]).toMatchObject({ id, platform: "tiktok", visibility: "public", status: "published", url: "https://www.tiktok.com/@cashpick.kr/video/1" });
+    expect((await db.select().from(schema.videos).where(eq(schema.videos.id, videoId)))[0]!.status).toBe("distributed");
+    await expect(recordManualPost(db, { videoId, platform: "tiktok", url: null, caption: "c", now: NOW })).rejects.toThrow(/이미/);
+    // A clip without a link is fine (the operator may not have it yet).
+    const clip = await recordManualPost(db, { videoId, platform: "naver_clip", url: null, caption: "c", now: NOW });
+
+    const rows = await listDistribution(db, { limit: 10 });
+    const row = rows.find((r) => r.videoId === videoId)!;
+    expect(row).toMatchObject({ code: expect.any(String), postTitle: post!.title, status: "distributed" });
+    expect(row.platforms.tiktok).toMatchObject({ id, status: "published", url: "https://www.tiktok.com/@cashpick.kr/video/1" });
+    expect(row.platforms.naver_clip).toMatchObject({ id: clip, status: "published", url: null });
+    expect(row.platforms.youtube).toBeNull();
+    expect(Object.keys(row.platforms).sort()).toEqual(["instagram", "naver_clip", "threads", "tiktok", "youtube"]);
+
+    expect(await deleteManualPost(db, id)).toBe(true);
+    expect((await listDistribution(db, { limit: 10 })).find((r) => r.videoId === videoId)!.platforms.tiktok).toBeNull();
+    // Only hand-made records can be removed here.
+    const yt = await createSocialPost(db, { videoId, platform: "youtube", visibility: "public", title: "t", caption: "c", tags: [], now: NOW });
+    expect(await deleteManualPost(db, yt)).toBe(false);
+  });
+
+  it("lists only rendered videos (in review or distributed) for the distribution page", async () => {
+    const [post] = await db.select().from(schema.posts).where(eq(schema.posts.slug, "air-fryer-guide"));
+    const { videoId } = await saveVideoScript(db, {
+      postId: post!.id,
+      script: { hook: "에어프라이어", scenes: Array.from({ length: 5 }, () => ({ kind: "intro" as const, narration: "말", caption: "자막" })) },
+      model: "m",
+      now: NOW,
+    });
+    expect((await listDistribution(db, { limit: 10 })).map((r) => r.videoId)).not.toContain(videoId);
+    await db.update(schema.videos).set({ status: "in_review", videoUrl: "videos/AAA/video.mp4" }).where(eq(schema.videos.id, videoId));
+    expect((await listDistribution(db, { limit: 10 })).map((r) => r.videoId)).toContain(videoId);
   });
 });

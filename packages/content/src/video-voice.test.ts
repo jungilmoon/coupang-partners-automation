@@ -145,6 +145,19 @@ describe("R2 request signing (S3 SigV4, no network)", () => {
     expect(presignR2Url(creds, { key: "videos/K7Q/voice.wav", expiresSec: 600, now: NOW })).not.toBe(url.toString());
   });
 
+  it("signs a download name into the URL (response-content-disposition, step 13-4)", () => {
+    const plain = presignR2Url(creds, { key: "videos/K7P/video.mp4", expiresSec: 3600, now: NOW });
+    const raw = presignR2Url(creds, { key: "videos/K7P/video.mp4", expiresSec: 3600, now: NOW, responseContentDisposition: 'attachment; filename="cashpick-K7P.mp4"' });
+    const url = new URL(raw);
+    expect(url.searchParams.get("response-content-disposition")).toBe('attachment; filename="cashpick-K7P.mp4"');
+    // Part of the signature: the URL differs from the plain one in its signature too.
+    expect(url.searchParams.get("X-Amz-Signature")).not.toBe(new URL(plain).searchParams.get("X-Amz-Signature"));
+    // The canonical query is sorted: the parameter sits after the X-Amz-* ones.
+    const names = raw.split("?")[1]!.split("&").map((kv) => kv.split("=")[0]);
+    expect(names.indexOf("response-content-disposition")).toBeGreaterThan(names.indexOf("X-Amz-SignedHeaders"));
+    expect(names.at(-1)).toBe("X-Amz-Signature");
+  });
+
   it("signs a PUT with the payload hash", () => {
     const body = Buffer.from("hello");
     const { url, headers } = signR2Request(creds, { method: "PUT", key: "x/y.wav", body, contentType: "audio/wav", now: NOW });

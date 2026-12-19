@@ -14,7 +14,12 @@ import {
   renderBlockReason,
   setProductVideoImageOptOut,
   buildInstagramCaption,
+  buildNaverClipText,
   buildThreadsText,
+  buildTiktokCaption,
+  deleteManualPost,
+  isManualPostUrl,
+  recordManualPost,
   buildYoutubeText,
   createSocialPost,
   deleteSocialAccount,
@@ -687,4 +692,38 @@ export async function setInstagramAutoUploadAction(on: boolean): Promise<ActionR
     ok: true,
     message: on ? "인스타그램 릴스 자동 업로드를 켰습니다. QA를 통과한 영상은 릴스로 올라갑니다." : "인스타그램 릴스 자동 업로드를 껐습니다. 영상 상세에서 직접 올립니다.",
   };
+}
+
+const MANUAL_NAMES = { tiktok: "틱톡", naver_clip: "네이버 클립" } as const;
+
+/**
+ * Step 13-4 upload kit: "올렸어요" after posting by hand on TikTok or Naver Clip. Records the post
+ * (with the caption the kit offered) and its link if given; nothing is sent anywhere.
+ */
+export async function recordManualPostAction(videoId: number, platform: "tiktok" | "naver_clip", rawUrl: string): Promise<ActionResult> {
+  await requireAdmin("operator");
+  if (platform !== "tiktok" && platform !== "naver_clip") return { error: "직접 올리는 플랫폼이 아닙니다." };
+  const url = rawUrl.trim() || null;
+  if (url && (url.length > 500 || !isManualPostUrl(platform, url))) {
+    return { error: platform === "tiktok" ? "틱톡 게시물 주소(https://www.tiktok.com/...)를 넣으세요." : "네이버 클립 게시물 주소(https://...naver.com/... 또는 naver.me)를 넣으세요." };
+  }
+  const db = getDb();
+  const video = await getAdminVideo(db, videoId);
+  if (!video?.script || !video.videoKey) return { error: "렌더링이 끝난 영상만 기록할 수 있습니다." };
+  const caption = (platform === "tiktok" ? buildTiktokCaption : buildNaverClipText)({ script: video.script, code: video.code });
+  try {
+    await recordManualPost(db, { videoId, platform, url, caption, now: new Date() });
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "기록하지 못했습니다." };
+  }
+  refresh();
+  return { ok: true, message: `${MANUAL_NAMES[platform]}에 올렸다고 기록했습니다.` };
+}
+
+/** Step 13-4: removes a hand-made TikTok/Naver Clip record (the post itself is untouched). */
+export async function deleteManualPostAction(socialPostId: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  if (!(await deleteManualPost(getDb(), socialPostId))) return { error: "지울 수 있는 기록이 아닙니다." };
+  refresh();
+  return { ok: true, message: "기록을 지웠습니다." };
 }

@@ -30,7 +30,18 @@ function signature(secret: string, day: string, stringToSign: string): string {
 /** A GET URL valid for `expiresSec` seconds (the bucket itself stays private). */
 export function presignR2Url(
   creds: R2Credentials,
-  { key, expiresSec, now = new Date() }: { key: string; expiresSec: number; now?: Date },
+  {
+    key,
+    expiresSec,
+    now = new Date(),
+    responseContentDisposition,
+  }: {
+    key: string;
+    expiresSec: number;
+    now?: Date;
+    /** e.g. `attachment; filename="cashpick-K7P.mp4"`: the browser saves the file under this name. */
+    responseContentDisposition?: string;
+  },
 ): string {
   const host = new URL(r2Endpoint(creds.accountId)).host;
   const date = amzDate(now);
@@ -43,6 +54,7 @@ export function presignR2Url(
     ["X-Amz-Date", date],
     ["X-Amz-Expires", String(expiresSec)],
     ["X-Amz-SignedHeaders", "host"],
+    ...(responseContentDisposition ? ([["response-content-disposition", responseContentDisposition]] as [string, string][]) : []),
   ];
   const query = params
     .map(([k, v]) => `${enc(k)}=${enc(v)}`)
