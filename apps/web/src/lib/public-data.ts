@@ -10,6 +10,7 @@ import {
   listDeals,
   listPublicVideos,
   listPublishedPosts,
+  pageGuides,
   type PublicPost,
 } from "@repo/content";
 import { cacheLife, cacheTag } from "next/cache";
@@ -31,6 +32,14 @@ export async function cachedPostList(opts: { type?: "guide" | "review"; category
   cacheTag(PUBLIC_TAG);
   cacheLife("hours");
   return listPublishedPosts(getDb(), opts);
+}
+
+/** /guide without a search: cached per page and page size (searches go to the DB directly). */
+export async function cachedGuidePage(page: number, perPage: number) {
+  "use cache";
+  cacheTag(PUBLIC_TAG);
+  cacheLife("hours");
+  return pageGuides(getDb(), { page, perPage });
 }
 
 export async function cachedCategories() {
