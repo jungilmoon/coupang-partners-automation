@@ -169,6 +169,13 @@
       "when": 1797699527153,
       "tag": "0023_nappy_doctor_octopus",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797705566546,
+      "tag": "0024_naive_champions",
+      "breakpoints": true
     }
   ]
 }

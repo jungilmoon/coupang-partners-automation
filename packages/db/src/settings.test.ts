@@ -13,6 +13,8 @@ import {
   UPLOAD_AUTOMATION_KEYS,
   getAutomation,
   getSettings,
+  isSampleTurn,
+  nextSampleSeq,
   setAllAutoUpload,
   setAutomation,
   updateSettings,
@@ -201,5 +203,21 @@ describe("automation switches (step 12d)", () => {
   it("accept booleans only", async () => {
     await expect(setAutomation(db, { draftAutoApprove: "yes" as unknown as boolean })).rejects.toThrow();
     expect(await getAutomation(db)).toEqual({ draftAutoApprove: false, videoAutoCreate: false, youtubeAutoUpload: false, threadsAutoUpload: false, instagramAutoUpload: false });
+  });
+});
+
+describe("1-in-5 sample counter (step 15)", () => {
+  let db: Awaited<ReturnType<typeof createTestDb>>;
+  beforeEach(async () => {
+    db = await createTestDb();
+  });
+
+  it("counts drafts and videos separately, persistently, and makes every 5th a sample", async () => {
+    const drafts: number[] = [];
+    for (let i = 0; i < 6; i++) drafts.push(await nextSampleSeq(db, "draft"));
+    expect(drafts).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(await nextSampleSeq(db, "video")).toBe(1);
+    expect(drafts.map(isSampleTurn)).toEqual([false, false, false, false, true, false]);
+    expect(isSampleTurn(10)).toBe(true);
   });
 });

@@ -146,6 +146,8 @@ export const posts = pgTable(
     // Who approved the post for scheduling, and when (step 5).
     reviewedBy: text("reviewed_by"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    // Step 15: held back by the 1-in-5 sample while "초안 자동 승인" is on (a person reviews it).
+    sampleReviewAt: timestamp("sample_review_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -322,6 +324,9 @@ export const settings = pgTable(
     threadsAutoUpload: boolean("threads_auto_upload").notNull().default(false),
     /** Step 13-3: post QA-passed videos to Instagram Reels by themselves (off by default). */
     instagramAutoUpload: boolean("instagram_auto_upload").notNull().default(false),
+    /** Step 15: running counts of auto-approval / auto-upload candidates (every 5th is a sample). */
+    draftSampleSeq: integer("draft_sample_seq").notNull().default(0),
+    videoSampleSeq: integer("video_sample_seq").notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow()
@@ -395,6 +400,8 @@ export const videos = pgTable(
     qaJson: jsonb("qa_json"),
     // Step 14: how the hook was made ("assembled" from the guide, "llm"), to compare hook types later.
     hookType: text("hook_type"),
+    // Step 15: held back by the 1-in-5 sample while auto-upload is on (a person uploads it).
+    sampleReviewAt: timestamp("sample_review_at", { withTimezone: true }),
   },
   (t) => [index("videos_created_idx").on(t.createdAt)],
 );
@@ -469,4 +476,24 @@ export const videoVisits = pgTable(
     count: integer("count").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.videoId, t.date] })],
+);
+
+// Step 15: the machine's verdict next to a person's, one row per draft or video (the latest human
+// decision wins), for the agreement rate shown beside the automation switches.
+export const automationDecisions = pgTable(
+  "automation_decisions",
+  {
+    id: id(),
+    kind: text("kind").notNull(),
+    targetId: integer("target_id").notNull(),
+    autoVerdict: text("auto_verdict").notNull(),
+    humanVerdict: text("human_verdict").notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("automation_decisions_kind_target_idx").on(t.kind, t.targetId),
+    index("automation_decisions_kind_decided_idx").on(t.kind, t.decidedAt),
+    check("automation_decisions_kind", sql`${t.kind} in ('draft', 'video')`),
+    check("automation_decisions_verdicts", sql`${t.autoVerdict} in ('pass', 'fail') and ${t.humanVerdict} in ('pass', 'fail')`),
+  ],
 );

@@ -175,6 +175,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - **틱톡·클립 자동 업로드는 만들지 않습니다**(2026-12-20 운영자 결정). 틱톡 가이드라인이 내 계정에 올리는 도구를 허용하지 않고, 클립은 API가 없습니다. 브라우저 자동 조작도 하지 않습니다. 틱톡은 키트 + TikTok Studio 예약 게시로 올립니다.
 - 전체 자동 업로드(13-5): 영상 화면 맨 위 버튼이 `setAllAutoUpload`로 유튜브·스레드·인스타그램 자동 업로드 설정 셋을 함께 바꿉니다(별도 설정 칸 없음, `UPLOAD_AUTOMATION_KEYS`). 상태는 `uploadAutomationState`(all/some/off)로 "켜짐/일부 켜짐/꺼짐"을 보이고, 켤 때 연결 안 된 채널을 알려 줍니다.
 
+## 완전 자동 전환 (15단계, `@repo/content/src/automation.ts`, `decisions.ts`, 워커 `jobs/budget-guard.ts`)
+- 판정 일치율(표시만, 스위치를 잠그지 않음, 2026-12-20 운영자 결정): `automation_decisions`에 초안·영상마다 한 줄(마지막 사람 판정이 덮어씀)로 자동 판정과 사람 판정을 남기고, `agreementRate`(최근 30건)를 검수 큐·영상 화면의 스위치 아래에 보입니다. 90% 아래나 10건 미만이면 주황색 경고만 띄웁니다.
+  - 초안: 사람 승인(`approveDraft`, 승인자가 `자동 승인`이 아닐 때) = pass, 다시 생성 요청·비공개로 내림 = fail. 자동 판정은 그 순간의 점검 5종입니다. 자동 승인은 기록하지 않습니다.
+  - 영상: 사람이 공개로 올림(유튜브 공개·스레드·인스타그램 버튼) = pass, QA 뒤 다시 렌더링·대본 다시 만듦 = fail. 자동 판정은 저장된 QA 판정(일부 확인 못함은 fail), QA 리포트가 없으면 기록하지 않습니다.
+- 샘플 검수(5개 중 1개): `settings.draft_sample_seq`/`video_sample_seq`를 원자적으로 하나씩 올리고(`nextSampleSeq`) 5의 배수 차례는 자동 처리하지 않습니다(`isSampleTurn`). 초안은 `posts.sample_review_at`이 찍혀 검수 큐 맨 위에 "샘플 검수"로 남고, 영상은 `videos.sample_review_at`과 텔레그램 "샘플 검수: 영상 코드…"로 알립니다. 승인·차단될 글이나 올릴 곳이 없는 영상은 세지 않고, 사람이 처리하면 표시가 지워집니다.
+- 예산·한도 자동 중지: 자동 단계(자동 승인, 발행 시 영상 대본 넣기, 영상 체인의 다음 단계, 자동 업로드) 직전에 `budgetStatus`(오늘 KST 사용량, TTS는 이번 달도)를 보고 하나라도 80%(`BUDGET_PAUSE_RATIO`)를 넘으면 건너뜁니다. 텔레그램은 하루 한 번(`claimBudgetPauseNotice`, `api_usage` automation/budget-paused 표시). 스위치 값은 바꾸지 않고, 손으로 누르는 버튼은 막지 않습니다. 상한 표 `AUTOMATION_CAPS`는 각 클라이언트의 상수와 같아야 하고 워커 테스트가 확인합니다. LLM 월 예산은 사용 금액을 기록하지 않아 아직 넣지 않았습니다.
+
 ## 어드민 (`apps/web/src/app/admin`)
 - 인증
   - Supabase Auth(이메일·비밀번호 + TOTP)를 쓰고, Supabase는 인증에만 씁니다.

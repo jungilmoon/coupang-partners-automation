@@ -20,6 +20,7 @@ import { runGenerateVideoScript, type VideoDeps } from "./jobs/video-script";
 import { describeVoiceError, runGenerateVideoVoice, type VoiceDeps } from "./jobs/video-voice";
 import { describeRenderError, runRenderVideo, type RenderDeps } from "./jobs/video-render";
 import { runQaVideo, type QaDeps } from "./jobs/video-qa";
+import { automationBudgetPaused } from "./jobs/budget-guard";
 import { autoUploadAfterQa } from "./jobs/auto-upload";
 import { getVideoForQa } from "@repo/content";
 import { runDeleteThreads, runUploadThreads, type ThreadsDeps } from "./jobs/social-threads";
@@ -177,7 +178,10 @@ export async function runVideoJob(
     if (next && typeof detail.videoId === "number" && deps.enqueueVideo) {
       // A failure here must not turn the finished job into a failed one.
       try {
-        if ((await getAutomation(db)).videoAutoCreate) await deps.enqueueVideo(next, { videoId: detail.videoId });
+        // Step 15: the chain waits while a daily cap is near its limit (the operator is told once a day).
+        if ((await getAutomation(db)).videoAutoCreate && !(await automationBudgetPaused({ db, now: deps.now, notify: deps.notify }))) {
+          await deps.enqueueVideo(next, { videoId: detail.videoId });
+        }
       } catch (e) {
         console.warn(`[worker] could not queue ${next} for video ${detail.videoId}: ${sanitizeError(e)}`);
       }

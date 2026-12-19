@@ -105,6 +105,7 @@ describe("admin queries", () => {
         passed: false,
         failedChecks: ["numbers"],
         formatError: false,
+        sampleReviewAt: null,
       });
       expect(queue[1]).toEqual({
         id: draft.id,
@@ -114,7 +115,11 @@ describe("admin queries", () => {
         passed: true,
         failedChecks: [],
         formatError: false,
+        sampleReviewAt: null,
       });
+      // Step 15: a draft held for a sample review comes first.
+      await db.update(schema.posts).set({ sampleReviewAt: NOW }).where(eq(schema.posts.id, draft.id));
+      expect((await listReviewQueue(db, { now: NOW })).map((q) => q.id)).toEqual([draft.id, review.id]);
     });
 
     it("excludes published, scheduled, needs_update and unpublished posts", async () => {

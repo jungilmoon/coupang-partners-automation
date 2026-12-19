@@ -265,3 +265,18 @@ export {
   type StatValues,
   type StatsApiPlatform,
 } from "./social-stats";
+export {
+  AUTOMATION_CAPS,
+  BUDGET_PAUSE_RATIO,
+  agreementRate,
+  automationPaused,
+  budgetStatus,
+  claimBudgetPauseNotice,
+  recordDecision,
+  recordDraftDecision,
+  recordVideoDecision,
+  recordVideoDecisionForPost,
+  type BudgetLine,
+  type DecisionKind,
+  type Verdict,
+} from "./automation";

@@ -6,7 +6,8 @@ import { allChecksPassed, runChecks, type CheckResult } from "./checks";
 import { kstDate, loadExistingPostTexts, type ContentDb } from "./db";
 import type { GuideDraft } from "./draft-schema";
 import { DraftValidationError, validateDraft } from "./generate-draft";
-import { getSettings } from "@repo/db";
+import { getSettings, isSampleTurn, nextSampleSeq } from "@repo/db";
+import { recordDecision } from "./decisions";
 import { isValidSlug } from "./slug";
 import type { DraftInput } from "./types";
 
@@ -238,31 +239,42 @@ export async function approveDraft(
 ): Promise<{ scheduledAt: Date }> {
   const view = await loadDraftForReview(db, postId, { now });
   if (!view) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
-  if (!APPROVABLE.includes(view.post.status)) {
-    throw new ReviewError("초안 또는 검수 대기 상태의 글만 승인할 수 있습니다.");
-  }
-  if (!isValidSlug(view.post.slug) || view.post.slug.startsWith("draft-")) {
-    throw new ReviewError("주소(slug)를 영문으로 정한 뒤 승인하세요. draft-로 시작하는 자동 주소로는 발행하지 않습니다.");
-  }
-  if (!view.canApprove) {
-    const failed = view.draft
-      ? view.checks.filter((c) => !c.passed)
-      : [{ id: "numbers" as const, label: "본문 형식", passed: false, issues: [view.draftError ?? "본문 형식 오류"] }];
-    throw new ApprovalBlockedError(failed);
-  }
+  const blocked = approvalBlock(view);
+  if (blocked) throw blocked;
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('publish-slots'))`);
     const { dailyPublishLimit } = await getSettings(tx);
     const scheduledAt = await nextPublishSlot(tx as unknown as ContentDb, { now, limit: dailyPublishLimit });
     const updated = await tx
       .update(schema.posts)
-      .set({ status: "scheduled", scheduledAt, reviewedBy: reviewer, reviewedAt: now })
+      .set({ status: "scheduled", scheduledAt, reviewedBy: reviewer, reviewedAt: now, sampleReviewAt: null })
       .where(and(eq(schema.posts.id, postId), inArray(schema.posts.status, [...APPROVABLE])))
       .returning({ id: schema.posts.id });
     if (updated.length === 0) throw new ReviewError("다른 사람이 먼저 상태를 바꿨습니다. 새로 고침 후 다시 시도하세요.");
     return { scheduledAt };
   });
+  // Step 15: a person's approval is a human "pass" next to the checks' pass (automatic ones are not counted).
+  // Recorded after the approval committed; a failure here must not look like a failed approval.
+  if (reviewer !== AUTO_REVIEWER) {
+    await recordDecision(db, { kind: "draft", targetId: postId, autoVerdict: "pass", humanVerdict: "pass", now }).catch(() => undefined);
+  }
+  return result;
+}
+
+/** Why approveDraft would refuse this draft (null when it can be approved). */
+function approvalBlock(view: ReviewView): ReviewError | null {
+  if (!APPROVABLE.includes(view.post.status)) return new ReviewError("초안 또는 검수 대기 상태의 글만 승인할 수 있습니다.");
+  if (!isValidSlug(view.post.slug) || view.post.slug.startsWith("draft-")) {
+    return new ReviewError("주소(slug)를 영문으로 정한 뒤 승인하세요. draft-로 시작하는 자동 주소로는 발행하지 않습니다.");
+  }
+  if (!view.canApprove) {
+    const failed = view.draft
+      ? view.checks.filter((c) => !c.passed)
+      : [{ id: "numbers" as const, label: "본문 형식", passed: false, issues: [view.draftError ?? "본문 형식 오류"] }];
+    return new ApprovalBlockedError(failed);
+  }
+  return null;
 }
 
 /** reviewed_by of posts approved by the review-queue switch (step 12d). */
@@ -278,7 +290,7 @@ export async function autoApproveDrafts(
   { now = new Date(), max = 10 }: { now?: Date; max?: number } = {},
 ): Promise<{ approved: { postId: number; title: string; scheduledAt: Date }[]; skipped: { postId: number; reason: string }[] }> {
   const queue = await db
-    .select({ id: schema.posts.id, title: schema.posts.title, reviewedAt: schema.posts.reviewedAt })
+    .select({ id: schema.posts.id, title: schema.posts.title, reviewedAt: schema.posts.reviewedAt, sampleReviewAt: schema.posts.sampleReviewAt })
     .from(schema.posts)
     .where(inArray(schema.posts.status, [...APPROVABLE]))
     .orderBy(asc(schema.posts.createdAt), asc(schema.posts.id))
@@ -288,6 +300,18 @@ export async function autoApproveDrafts(
   for (const p of queue) {
     if (p.reviewedAt) {
       skipped.push({ postId: p.id, reason: "전에 승인된 적이 있는 글이라 사람이 다시 봅니다." });
+      continue;
+    }
+    if (p.sampleReviewAt) {
+      skipped.push({ postId: p.id, reason: "샘플 검수 대기: 사람이 직접 보고 승인합니다." });
+      continue;
+    }
+    // Step 15: only drafts that would be approved count toward the 1-in-5 sample.
+    const view = await loadDraftForReview(db, p.id, { now });
+    const blocked = view ? approvalBlock(view) : new ReviewError("글을 찾을 수 없습니다.");
+    if (!blocked && isSampleTurn(await nextSampleSeq(db, "draft"))) {
+      await db.update(schema.posts).set({ sampleReviewAt: now }).where(eq(schema.posts.id, p.id));
+      skipped.push({ postId: p.id, reason: "샘플 검수(5개 중 1개): 사람이 직접 보고 승인합니다." });
       continue;
     }
     try {
@@ -310,19 +334,28 @@ export async function changePostStatus(
   db: ContentDb,
   postId: number,
   to: PostStatus,
-  _opts: { now?: Date } = {},
+  { now = new Date() }: { now?: Date } = {},
 ): Promise<void> {
   const post = await loadPost(db, postId);
   if (!post) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
   if (!ALLOWED_TRANSITIONS[post.status].includes(to)) {
     throw new ReviewError(`"${post.status}"에서 "${to}"(으)로 바꿀 수 없습니다.`);
   }
+  // Step 15: the checks' verdict before a person takes a draft off the queue.
+  const rejecting = APPROVABLE.includes(post.status) && to === "unpublished";
+  const autoVerdict = rejecting ? ((await loadDraftForReview(db, postId, { now }))?.canApprove ? "pass" : "fail") : null;
   const updated = await db
     .update(schema.posts)
     .set({ status: to, ...(post.status === "scheduled" ? { scheduledAt: null } : {}) })
     .where(and(eq(schema.posts.id, postId), eq(schema.posts.status, post.status)))
     .returning({ id: schema.posts.id });
   if (updated.length === 0) throw new ReviewError("다른 사람이 먼저 상태를 바꿨습니다. 새로 고침 후 다시 시도하세요.");
+  // Step 15: only the admin calls this. Taking a draft off the queue is a human "fail" next to the
+  // checks' verdict before the change (used for the agreement rate).
+  if (autoVerdict) {
+    // The sample hold stays (only a person's approval ends it).
+    await recordDecision(db, { kind: "draft", targetId: postId, autoVerdict, humanVerdict: "fail", now }).catch(() => undefined);
+  }
 }
 
 /**

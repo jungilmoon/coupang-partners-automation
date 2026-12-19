@@ -10,16 +10,24 @@ const kstDay = (d: Date) => new Date(d.getTime() + KST_OFFSET_MS).toISOString().
 
 export async function listReviewQueue(db: ContentDb, { now = new Date() }: { now?: Date } = {}) {
   const posts = await db
-    .select({ id: schema.posts.id, title: schema.posts.title, status: schema.posts.status, updatedAt: schema.posts.updatedAt })
+    .select({
+      id: schema.posts.id,
+      title: schema.posts.title,
+      status: schema.posts.status,
+      updatedAt: schema.posts.updatedAt,
+      sampleReviewAt: schema.posts.sampleReviewAt,
+    })
     .from(schema.posts)
     .where(inArray(schema.posts.status, ["draft", "in_review"]))
-    .orderBy(desc(schema.posts.updatedAt), desc(schema.posts.id));
+    // Step 15: drafts held for a sample review first.
+    .orderBy(sql`${schema.posts.sampleReviewAt} is null`, desc(schema.posts.updatedAt), desc(schema.posts.id));
 
   const out: {
     id: number;
     title: string;
     status: PostStatus;
     updatedAt: Date;
+    sampleReviewAt: Date | null;
     passed: boolean;
     failedChecks: CheckId[];
     formatError: boolean;
