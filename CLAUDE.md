@@ -134,6 +134,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 측정: GitHub Actions가 렌더링 직후 Remotion에 든 ffmpeg으로 잽니다(`packages/render/src/measure.ts`). 대상은 규격, 무음, 평균 음량, 검은 화면, 멈춘 화면입니다. 줄인 빌드라 필터가 적어서, 작은 회색조 프레임과 16kHz PCM을 뽑아 `analyzeAudio`/`analyzeFrames`로 계산합니다. 결과는 완료 알림에 담겨 `videos.qa_json.measurements`에 저장됩니다.
   - 검사: 완료 알림이 오면 사이트가 `qa-video` 작업을 넣습니다. 워커는 R2의 렌더링 지시서(실제 렌더링 입력)와 `voice.wav`를 읽고 Workers AI를 부른 뒤 `evaluateQa`로 항목 8개를 판정합니다. 호출은 `api_usage`(cf-ai, whisper 하루 30회, llama-vision 100회)에 먼저 기록합니다.
   - 판정: 항목마다 통과/실패/확인 못함과 장면 번호를 남깁니다. 렌더링 오류(규격, 무음, 검은 화면, 멈춘 화면)는 한 번만 자동으로 다시 렌더링하고(`QA_MAX_AUTO_RETRIES`), 내용 문제는 사람이 판단합니다. 영상 상태는 "검수 대기" 그대로입니다.
+  - 음성 내용과 화면(AI 검사)은 "확인 못함"이어도 최종 판정을 통과로 둡니다(12e, `QA_SKIP_OK`). Cloudflare 무료 하루 한도(10,000뉴런, 09:00 KST 재설정)를 넘으면 429가 오고, 그 검사에서는 남은 AI 호출을 보내지 않고 이유를 리포트에 남깁니다.
   - 비전 모델(`@cf/meta/llama-3.2-11b-vision-instruct`)은 사진 속 **글자만 읽고**, 가격·할인 판정은 `photoFindingFromText`가 합니다. 모델에게 참/거짓을 바로 물으면 잘못 판정했습니다. Meta 라이선스 동의는 2026-12-18에 보냈습니다.
 - 영상 자동 생성(12d, `settings.video_auto_create`, 기본 꺼짐, 영상 화면의 버튼): 켜져 있으면 발행 시 대본 → 음성 → 렌더링 → QA를 잇습니다(`runner.ts`의 다음 작업 넣기, 발행은 `publish-scheduled`가 대본을 넣음).
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.

@@ -16,7 +16,7 @@ import {
   type ContentDb,
   type ProductPhotoFinding,
 } from "@repo/content";
-import type { ObjectStorage, QaAi } from "@repo/video";
+import { WORKERS_AI_QUOTA_MESSAGE, isWorkersAiQuotaError, type ObjectStorage, type QaAi } from "@repo/video";
 import { sanitizeError } from "../sanitize";
 import type { JobDetail } from "./types";
 
@@ -45,12 +45,18 @@ export async function runQaVideo(deps: QaDeps, { videoId }: { videoId: number })
   const props = manifest.props;
 
   let transcript: string | null = null;
+  // Set once Cloudflare says the free daily allocation is used up: no more AI calls in this check.
+  let aiNote: string | null = null;
+  const noteAiError = (e: unknown) => {
+    if (isWorkersAiQuotaError(e)) aiNote = WORKERS_AI_QUOTA_MESSAGE;
+  };
   if (ai) {
     try {
       // Product names as a hint: Whisper otherwise mishears rare names ("레디홈" → "레디온", 2026-12-18).
       const hint = video.script.scenes.filter((s) => s.kind === "product").map((s) => sayableName(s.caption)).join(", ");
       transcript = await ai.transcribe(await storage.get(video.voiceKey), hint);
     } catch (e) {
+      noteAiError(e);
       console.warn(`[worker] qa ${video.code}: transcript skipped (${sanitizeError(e)})`);
     }
   }
@@ -58,11 +64,16 @@ export async function runQaVideo(deps: QaDeps, { videoId }: { videoId: number })
   const productPhotos: ProductPhotoFinding[] = [];
   for (const [sceneIndex, scene] of props.scenes.entries()) {
     if (!scene.productImage || !ai) continue;
+    if (aiNote) {
+      productPhotos.push({ sceneIndex, error: aiNote });
+      continue;
+    }
     try {
       const image = await fetchCoupangImage(scene.productImage, deps.fetch);
       if (!image) throw new Error("상품 사진을 받지 못했습니다");
       productPhotos.push(photoFindingFromText(sceneIndex, await ai.readPhotoText(image)));
     } catch (e) {
+      noteAiError(e);
       productPhotos.push({ sceneIndex, error: sanitizeError(e) });
     }
   }
@@ -76,6 +87,7 @@ export async function runQaVideo(deps: QaDeps, { videoId }: { videoId: number })
       measurements: video.qa.measurements ?? null,
       transcript,
       productPhotos,
+      aiNote,
       recentScripts: await recentVideoNarrations(db, { excludeVideoId: videoId, now }),
     },
     now,

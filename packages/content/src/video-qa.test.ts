@@ -207,4 +207,33 @@ describe("evaluateQa: five faulty videos are caught and a normal one passes (ste
     expect(r.verdict).toBe("incomplete");
     expect(r.items.some((i) => i.status === "fail")).toBe(false);
   });
+
+  it("passes when only the AI checks (voice content, screen photos) could not run, and says why (12e)", () => {
+    const input = normal();
+    input.transcript = null;
+    input.productPhotos = [{ sceneIndex: 1, error: "429" }];
+    input.aiNote = "Cloudflare 무료 한도 소진(오전 9시 재설정)";
+    const r = evaluateQa(input);
+    const voice = r.items.find((i) => i.key === "voice")!;
+    const screen = r.items.find((i) => i.key === "screen")!;
+    expect(voice.status).toBe("skip");
+    expect(voice.detail).toContain("무료 한도");
+    expect(screen.status).toBe("skip");
+    expect(screen.detail).toContain("상품 사진");
+    expect(screen.detail).toContain("무료 한도");
+    expect(r.verdict).toBe("pass");
+  });
+
+  it("still fails on a failed item even when the AI checks were skipped", () => {
+    const input = normal();
+    input.transcript = null;
+    input.measurements = { ...input.measurements!, blackRanges: [{ startMs: 2000, endMs: 4000 }] };
+    expect(evaluateQa(input).verdict).toBe("fail");
+  });
+
+  it("does not count a screen skipped for missing measurements as an AI skip", () => {
+    const input = normal();
+    input.measurements = null;
+    expect(evaluateQa(input).verdict).toBe("incomplete");
+  });
 });

@@ -10,7 +10,7 @@ import {
   type QaMeasurements,
 } from "@repo/content";
 import { schema } from "@repo/db";
-import { createMemoryStorage, silence, type QaAi, type Tts } from "@repo/video";
+import { WorkersAiQaError, createMemoryStorage, silence, type QaAi, type Tts } from "@repo/video";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NOW, createSeededDb, postBySlug, type TestDb } from "../test-helpers";
@@ -111,7 +111,7 @@ describe("runQaVideo", () => {
   it("reports the AI checks as skipped without a token or when a call fails", async () => {
     await runQaVideo({ db, now: () => NOW, storage, ai: null, fetch: async () => jpeg(), requeueRender: async () => undefined }, { videoId });
     let report = (await qaState()).report!;
-    expect(report.verdict).toBe("incomplete");
+    expect(report.verdict).toBe("pass"); // 12e: only the AI checks are missing
     expect(report.items.find((i) => i.key === "voice")!.status).toBe("skip");
     const failing = fakeAi({
       transcribe: async () => {
@@ -122,6 +122,21 @@ describe("runQaVideo", () => {
     report = (await qaState()).report!;
     expect(report.items.find((i) => i.key === "voice")!.status).toBe("skip");
     expect(report.items.find((i) => i.key === "screen")!.status).toBe("skip");
+    expect(report.verdict).toBe("pass");
+  });
+
+  it("stops calling the AI once the free daily allocation is used up, and says so (12e)", async () => {
+    const ai = fakeAi({
+      transcribe: async () => {
+        throw new WorkersAiQaError(429, "Workers AI whisper failed: HTTP 429 (daily free allocation of 10,000 neurons)");
+      },
+    });
+    await runQaVideo({ db, now: () => NOW, storage, ai, fetch: async () => jpeg(), requeueRender: async () => undefined }, { videoId });
+    expect(ai.photos).toBe(0);
+    const report = (await qaState()).report!;
+    expect(report.items.find((i) => i.key === "voice")!.detail).toMatch(/무료 한도.*9시/);
+    expect(report.items.find((i) => i.key === "screen")!.detail).toMatch(/무료 한도/);
+    expect(report.verdict).toBe("pass");
   });
 
   it("refuses a video that is not rendered", async () => {
