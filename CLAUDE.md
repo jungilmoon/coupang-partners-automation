@@ -160,6 +160,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 토큰은 만료 7일 전부터 업로드할 때 갱신(`th_refresh_token`)해 저장하고, 실패하면 텔레그램으로 알립니다.
   - 스레드에는 비공개가 없어 영상 상세의 "스레드에서 삭제"(`delete-threads`)로 지웁니다(상태 `deleted`).
   - 하루 상한은 게시 10회, 답글 10회(`api_usage` threads)이고, 자동 업로드 버튼은 `settings.threads_auto_upload`(기본 꺼짐, 유튜브와 같은 조건)입니다. `autoUploadAfterQa`는 플랫폼별 결과를 돌려주고, 확인 필요 알림은 한 번만 보냅니다.
+- 인스타그램 릴스(13-3, `@repo/video/src/social/instagram.ts`, `apps/worker/src/jobs/social-instagram.ts`)
+  - "Unified login"(Facebook 비즈니스 로그인)입니다. 새 Meta 앱은 "Instagram 로그인"을 쓸 수 없습니다. 페이스북 페이지는 필요 없고, 캐시픽 인스타 계정은 프로페셔널이어야 합니다. 키는 `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`(Facebook 앱의 앱 ID/시크릿), `INSTAGRAM_LOGIN_CONFIG_ID`(로그인 구성 ID, 비밀값 아님)입니다.
+  - 연결: `/admin/settings/channels/instagram/start|callback`(state 쿠키, `requireAdmin("operator")`). `facebook.com/dialog/oauth`에 `config_id`로 보내고, 코드를 `graph.facebook.com/v27.0/oauth/access_token`에서 **만료 없는 시스템 사용자 토큰**으로 바꿔 암호화해 저장합니다(갱신 없음, 취소되면 다시 연결). 인스타 계정은 `/me/assigned_instagram_accounts`의 첫 계정이고, 번호는 응답 글자에서 읽습니다.
+  - 업로드(`upload-instagram`, `graph.facebook.com`): `video.mp4`와 `cover.jpg`를 1시간 서명 주소로 넘겨 릴스 컨테이너(`share_to_feed`, `cover_url`, `is_ai_generated`, 거부되면 한 번 빼고 다시 만든 뒤 메모)를 만들고, `status_code`가 `FINISHED`가 되면 게시한 뒤 `/v/코드` 주소 댓글(`buildInstagramComment`, 첫 줄 대가성 문구)을 한 번 답니다(`comment_id`, 실패는 메모).
+  - 캡션은 `buildInstagramCaption`(첫 줄 대가성 문구, 훅, "프로필 링크 → 코드", 해시태그 최대 15개, 2,200자, 가격·URL 없음)입니다. 인스타그램은 캡션·댓글 링크가 눌리지 않아 프로필 링크로 보냅니다.
+  - 비공개 업로드와 API 삭제가 없습니다. 지운 릴스는 인스타 앱에서 지운 뒤 "인스타그램에서 지웠어요"로 기록만 `deleted`로 바꾸고, 자동 업로드는 `deleted`가 있는 영상을 다시 올리지 않습니다.
+  - 하루 상한은 게시 10회, 댓글 10회(`api_usage` instagram), 자동 업로드 버튼은 `settings.instagram_auto_upload`(기본 꺼짐)입니다.
+  - `createSocialClients`는 R2와 `SOCIAL_TOKEN_KEY`만 먼저 확인하고, Google 키는 유튜브 클라이언트를 만들 때만 확인합니다.
 - 링크 댓글(13-1e): 공개 업로드 뒤 채널 이름으로 댓글 하나(`buildYoutubeComment`: 대가성 문구 → `/v/코드` 주소 → 프로필 안내, 가격 없음)를 답니다. 쇼츠에서는 링크가 눌리지 않지만 복사할 수 있습니다. `social_posts.comment_id`로 한 번만 달고, 이미 공개된 영상은 "유튜브 정보 업데이트"에서 답니다. 고정은 API가 없어 스튜디오에서 사람이 합니다. 실패해도 업로드는 성공으로 둡니다(하루 30회).
 
 ## 어드민 (`apps/web/src/app/admin`)

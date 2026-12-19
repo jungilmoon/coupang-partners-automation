@@ -217,6 +217,8 @@ export {
 export { fetchCoupangImage } from "./coupang-image";
 export {
   buildYoutubeTags,
+  buildInstagramCaption,
+  buildInstagramComment,
   buildThreadsReply,
   buildThreadsText,
   buildYoutubeComment,

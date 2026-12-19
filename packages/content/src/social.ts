@@ -131,21 +131,53 @@ const THREADS_TAGS_MAX_CHARS = 200;
  * No price and no URL in the post itself.
  */
 export function buildThreadsText({ script, code }: { script: ScriptLike; code: string }): string {
-  // The YouTube Korean tags, topic first (Threads links only the first tag; the rest show as text).
-  // At most 10 and 200 characters, so the hook keeps its room within the 500-character limit.
+  // At most 10 tags and 200 characters, so the hook keeps its room within the 500-character limit.
+  const tags = koreanHashtags(script, THREADS_MAX_TAGS, THREADS_TAGS_MAX_CHARS);
+  return withHook(script, THREADS_TEXT_MAX, ["", `영상 속 상품은 답글 링크에서 볼 수 있어요(코드 ${code})`, ...(tags.length ? ["", tags.join(" ")] : [])]);
+}
+
+/** The YouTube Korean tags as hashtags, topic first, within a count and a length. */
+function koreanHashtags(script: ScriptLike, max: number, maxChars: number): string[] {
   const tags: string[] = [];
   for (const t of buildYoutubeTags(script).filter((x) => !/^[A-Za-z0-9 ]+$/.test(x))) {
     const tag = hashtag(t);
-    if (tag.length < 2 || tags.includes(tag) || tags.length >= THREADS_MAX_TAGS) continue;
-    if ([...[...tags, tag].join(" ")].length > THREADS_TAGS_MAX_CHARS) break;
+    if (tag.length < 2 || tags.includes(tag) || tags.length >= max) continue;
+    if ([...[...tags, tag].join(" ")].length > maxChars) break;
     tags.push(tag);
   }
-  const tail = ["", `영상 속 상품은 답글 링크에서 볼 수 있어요(코드 ${code})`, ...(tags.length ? ["", tags.join(" ")] : [])];
+  return tags;
+}
+
+/** The disclosure, the hook (shortened to fit `limit`) and the fixed tail lines. */
+function withHook(script: ScriptLike, limit: number, tail: string[]): string {
   const head = `${DISCLOSURE_TEXT}\n\n`;
-  const room = THREADS_TEXT_MAX - [...head].length - [...tail.join("\n")].length - 1;
+  const room = limit - [...head].length - [...tail.join("\n")].length - 1;
   const h = [...clean(script.hook)];
   const hook = h.length > room ? h.slice(0, room - 1).join("") + "…" : h.join("");
   return [head + hook, ...tail].join("\n");
+}
+
+const INSTAGRAM_CAPTION_MAX = 2200;
+const INSTAGRAM_MAX_TAGS = 15; // Instagram allows 30; fewer reads better.
+const INSTAGRAM_TAGS_MAX_CHARS = 400;
+
+/**
+ * Step 13-3: the Instagram Reels caption. The disclosure first, the hook, the profile-link code
+ * (caption links are not clickable on Instagram) and up to 15 hashtags, topic first. No price, no URL.
+ */
+export function buildInstagramCaption({ script, code }: { script: ScriptLike; code: string }): string {
+  const tags = koreanHashtags(script, INSTAGRAM_MAX_TAGS, INSTAGRAM_TAGS_MAX_CHARS);
+  return withHook(script, INSTAGRAM_CAPTION_MAX, ["", `영상 속 상품은 프로필 링크 → 코드 ${code}`, ...(tags.length ? ["", tags.join(" ")] : [])]).replace(/[<>]/g, "");
+}
+
+/** Step 13-3: our comment under the reel, with the address to copy (comment links are not clickable). */
+export function buildInstagramComment({ code, siteHost }: { code: string; siteHost: string }): string {
+  return [
+    DISCLOSURE_TEXT,
+    "",
+    `영상 속 상품 바로 보기: https://${siteHost}/v/${code}`,
+    `(인스타그램에서는 링크가 눌리지 않아요. 주소를 복사하거나 프로필 링크 → 코드 ${code})`,
+  ].join("\n");
 }
 
 /** Step 13-2: our reply under the post. Links in Threads text are clickable. */

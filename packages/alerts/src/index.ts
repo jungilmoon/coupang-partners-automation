@@ -23,6 +23,7 @@ const SECRET_ENV_KEYS = [
   "GOOGLE_OAUTH_CLIENT_SECRET",
   "SOCIAL_TOKEN_KEY",
   "THREADS_APP_SECRET",
+  "INSTAGRAM_APP_SECRET",
 ] as const;
 
 function envSecrets(env: Record<string, string | undefined>): string[] {

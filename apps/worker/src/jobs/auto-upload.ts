@@ -1,8 +1,9 @@
-// Step 13-1d / 13-2: the per-platform auto-upload switches. Runs after a QA job: a video whose QA
+// Step 13-1d / 13-2 / 13-3: the per-platform auto-upload switches. Runs after a QA job: a video whose QA
 // verdict is "pass" goes public to every platform whose switch is on (YouTube: upload-youtube,
-// Threads: upload-threads with the link reply). Anything else waits for a person, who gets one
+// Threads: upload-threads with the link reply, Instagram: upload-instagram with the address comment). Anything else waits for a person, who gets one
 // Telegram note. A later "all platforms" switch (13-5) will sit on top of these.
 import {
+  buildInstagramCaption,
   buildThreadsText,
   buildYoutubeText,
   createSocialPost,
@@ -17,9 +18,9 @@ import { and, eq } from "drizzle-orm";
 import type { JobDeps } from "./types";
 
 export type AutoUploadOutcome = "off" | "queued" | "needs-review" | "re-rendering" | "already-uploaded" | "no-channel" | "no-script" | "post-not-published";
-export type AutoUploadPlatform = Extract<SocialPlatform, "youtube" | "threads">;
+export type AutoUploadPlatform = Extract<SocialPlatform, "youtube" | "threads" | "instagram">;
 
-const NAMES: Record<AutoUploadPlatform, string> = { youtube: "유튜브", threads: "스레드" };
+const NAMES: Record<AutoUploadPlatform, string> = { youtube: "유튜브", threads: "스레드", instagram: "인스타그램" };
 
 export async function autoUploadAfterQa(
   deps: { db: ContentDb; now: () => Date; enqueueVideo?: JobDeps["enqueueVideo"]; notify?: JobDeps["notify"]; siteHost: string },
@@ -27,8 +28,8 @@ export async function autoUploadAfterQa(
 ): Promise<Record<AutoUploadPlatform, AutoUploadOutcome>> {
   const { db } = deps;
   const automation = await getAutomation(db);
-  const on = { youtube: automation.youtubeAutoUpload, threads: automation.threadsAutoUpload };
-  const result: Record<AutoUploadPlatform, AutoUploadOutcome> = { youtube: "off", threads: "off" };
+  const on = { youtube: automation.youtubeAutoUpload, threads: automation.threadsAutoUpload, instagram: automation.instagramAutoUpload };
+  const result: Record<AutoUploadPlatform, AutoUploadOutcome> = { youtube: "off", threads: "off", instagram: "off" };
   const active = (Object.keys(on) as AutoUploadPlatform[]).filter((p) => on[p]);
   if (active.length === 0 || !deps.enqueueVideo) return result;
   const all = (o: AutoUploadOutcome) => {
@@ -64,7 +65,7 @@ export async function autoUploadAfterQa(
       continue;
     }
     if (!accounts.some((a) => a.platform === platform)) {
-      await say(`영상 ${video.code} ${NAMES[platform]} 자동 업로드 못함`, `${NAMES[platform]} 계정이 연결되어 있지 않습니다. 채널 연결에서 ${NAMES[platform]}를 연결하세요.`);
+      await say(`영상 ${video.code} ${NAMES[platform]} 자동 업로드 못함`, `${NAMES[platform]} 계정이 연결되어 있지 않습니다. 채널 연결에서 ${NAMES[platform]} 계정을 연결하세요.`);
       result[platform] = "no-channel";
       continue;
     }
@@ -72,10 +73,14 @@ export async function autoUploadAfterQa(
       const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: deps.siteHost });
       const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title, caption: description, tags, now: deps.now() });
       await deps.enqueueVideo("upload-youtube", { socialPostId });
-    } else {
+    } else if (platform === "threads") {
       const caption = buildThreadsText({ script: video.script, code: video.code });
       const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title: null, caption, tags: [], now: deps.now() });
       await deps.enqueueVideo("upload-threads", { socialPostId });
+    } else {
+      const caption = buildInstagramCaption({ script: video.script, code: video.code });
+      const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title: null, caption, tags: [], now: deps.now() });
+      await deps.enqueueVideo("upload-instagram", { socialPostId });
     }
     result[platform] = "queued";
   }

@@ -95,6 +95,7 @@ export type Automation = {
   youtubeAutoUpload: boolean;
   /** Step 13-2: a QA-passed video goes to Threads (with the link reply). */
   threadsAutoUpload: boolean;
+  instagramAutoUpload: boolean;
 };
 
 export async function getAutomation<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>): Promise<Automation> {
@@ -104,6 +105,7 @@ export async function getAutomation<T extends PgQueryResultHKT>(db: PgDatabase<T
     videoAutoCreate: row?.videoAutoCreate ?? false,
     youtubeAutoUpload: row?.youtubeAutoUpload ?? false,
     threadsAutoUpload: row?.threadsAutoUpload ?? false,
+    instagramAutoUpload: row?.instagramAutoUpload ?? false,
   };
 }
 
@@ -112,7 +114,7 @@ export async function setAutomation<T extends PgQueryResultHKT>(
   patch: Partial<Automation>,
 ): Promise<Automation> {
   const values: Partial<Automation> = {};
-  for (const key of ["draftAutoApprove", "videoAutoCreate", "youtubeAutoUpload", "threadsAutoUpload"] as const) {
+  for (const key of ["draftAutoApprove", "videoAutoCreate", "youtubeAutoUpload", "threadsAutoUpload", "instagramAutoUpload"] as const) {
     if (!(key in patch)) continue;
     if (typeof patch[key] !== "boolean") throw new Error(`${key} must be true or false`);
     values[key] = patch[key];

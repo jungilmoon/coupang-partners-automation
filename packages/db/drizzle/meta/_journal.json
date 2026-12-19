@@ -148,6 +148,13 @@
       "when": 1797672809945,
       "tag": "0020_friendly_ultimates",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797680074263,
+      "tag": "0021_regular_human_torch",
+      "breakpoints": true
     }
   ]
 }

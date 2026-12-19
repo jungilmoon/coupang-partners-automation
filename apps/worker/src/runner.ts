@@ -23,8 +23,9 @@ import { runQaVideo, type QaDeps } from "./jobs/video-qa";
 import { autoUploadAfterQa } from "./jobs/auto-upload";
 import { getVideoForQa } from "@repo/content";
 import { runDeleteThreads, runUploadThreads, type ThreadsDeps } from "./jobs/social-threads";
+import { runUploadInstagram, type InstagramDeps } from "./jobs/social-instagram";
 import { runUpdateYoutube, runUploadYoutube, type YoutubeUploadDeps } from "./jobs/social-youtube";
-import { describeThreadsError, describeYoutubeError } from "@repo/video";
+import { describeInstagramError, describeThreadsError, describeYoutubeError } from "@repo/video";
 import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
 
@@ -111,13 +112,14 @@ export function describeVideoJobError(name: string, e: unknown): string {
   if (name === "render-video") return describeRenderError(e);
   if (name === "upload-youtube" || name === "update-youtube") return describeYoutubeError(e);
   if (name === "upload-threads" || name === "delete-threads") return sanitizeError(describeThreadsError(e));
+  if (name === "upload-instagram") return sanitizeError(describeInstagramError(e));
   return sanitizeError(e);
 }
 
 /** Step 11: admin-triggered video jobs, recorded in `jobs` like the others. Never retried. */
 export async function runVideoJob(
   { name, payload, attempt }: { name: VideoJobName; payload: VideoJobPayload; attempt: number },
-  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; social?: () => Omit<YoutubeUploadDeps, "db" | "now"> & Pick<ThreadsDeps, "threads" | "presign">; enqueueVideo?: JobDeps["enqueueVideo"]; notify?: JobDeps["notify"]; siteHost?: string },
+  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; social?: () => Omit<YoutubeUploadDeps, "db" | "now"> & Pick<ThreadsDeps, "threads" | "presign"> & Partial<Pick<InstagramDeps, "instagram">>; enqueueVideo?: JobDeps["enqueueVideo"]; notify?: JobDeps["notify"]; siteHost?: string },
 ): Promise<JobDetail> {
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
   const { db } = deps;
@@ -141,6 +143,11 @@ export async function runVideoJob(
       const { key, threads, presign } = deps.social();
       const run = name === "upload-threads" ? runUploadThreads : runDeleteThreads;
       detail = await run({ db, now: deps.now, notify: deps.notify, siteHost: deps.siteHost, key, threads, presign }, { socialPostId: payload.socialPostId! });
+    } else if (name === "upload-instagram") {
+      if (!deps.social) throw new Error("social clients are not configured");
+      const { key, instagram, presign } = deps.social();
+      if (!instagram) throw new Error("Instagram client is not configured");
+      detail = await runUploadInstagram({ db, now: deps.now, notify: deps.notify, siteHost: deps.siteHost, key, instagram, presign }, { socialPostId: payload.socialPostId! });
     } else if (name === "qa-video") {
       if (!deps.qa) throw new Error("QA clients are not configured");
       detail = await runQaVideo({ db, now: deps.now, ...deps.qa() }, { videoId: payload.videoId! });

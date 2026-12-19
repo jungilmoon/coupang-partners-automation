@@ -1,0 +1,1 @@
+ALTER TABLE "settings" ADD COLUMN "instagram_auto_upload" boolean DEFAULT false NOT NULL;

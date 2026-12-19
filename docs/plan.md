@@ -957,7 +957,7 @@ YouTube(videos.insert, OAuth), Instagram Reels(media_type=REELS), Threads(VIDEO 
   - **링크 댓글(13-1e, 2026-12-19 운영자 요청):** 쇼츠의 설명·댓글 링크는 눌리지 않지만(2023-08 유튜브 정책) 주소를 복사할 수 있도록, 공개 업로드 뒤 채널 이름으로 댓글 하나를 답니다(`commentThreads.insert`, youtube.force-ssl 권한).
     - 내용: 대가성 문구(`DISCLOSURE_TEXT`) → `https://cashpick.kr/v/코드` → "프로필 링크 → 코드". 가격은 넣지 않습니다(`buildYoutubeComment`).
     - 영상마다 한 번만 답니다(`social_posts.comment_id`). 이미 공개된 영상은 "유튜브 정보 업데이트"를 누르면 댓글이 없을 때만 답니다. 비공개 업로드에는 달지 않습니다.
-    - **고정은 API로 할 수 없어서** 유튜브 스튜디오에서 사람이 고정합니다.
+    - **고정은 API로 할 수 없어서** 유튜브 스튜디오에서 사람이 고정합니다. 댓글 실패는 업로드 실패로 보지 않고 사유만 남깁니다. 하루 상한은 업로드와 같은 youtube-upload 기록에 30회로 둡니다.
 - **13-2 스레드(2026-12-19 시작):**
   - 계정: 캐시픽 전용 스레드 계정(인스타그램 계정으로 만듦, 13-3 릴스에도 같은 인스타 계정을 프로페셔널로 바꿔 씀). Meta 개발자 앱 하나에 "Threads API 액세스" 사용 사례를 추가하고, 이 계정을 **Threads 테스터**로 등록하면 앱 심사 없이 내 계정에 올릴 수 있습니다.
   - 권한: `threads_basic`, `threads_content_publish`, `threads_manage_replies`(링크 답글), `threads_delete`(테스트 삭제). 리디렉션 URI는 `https://cashpick.kr/admin/settings/channels/threads/callback`.
@@ -967,7 +967,17 @@ YouTube(videos.insert, OAuth), Instagram Reels(media_type=REELS), Threads(VIDEO 
   - 본문(500자 이하): 첫 줄 `DISCLOSURE_TEXT` → 훅 → "상품은 답글 링크에서" → 해시태그 최대 10개(2026-12-19 운영자 요청, 유튜브 한글 태그 순서: 주제·쿠팡파트너스·캐시픽·구매가이드·상품. 스레드는 첫 태그만 주제로 인정하고 나머지는 글자로 보임). 가격 없음. 업로드 직전에 첫 줄 대가성 문구를 다시 확인합니다.
   - 테스트: 스레드에는 비공개가 없으므로 공개로 올린 뒤 어드민 "스레드에서 삭제"(API 삭제)로 지울 수 있게 합니다.
   - 자동 업로드: 영상 화면에 "스레드 자동 업로드"(`settings.threads_auto_upload`, 기본 꺼짐) 버튼. 조건은 유튜브와 같습니다(QA 통과, 이미 올린 영상 제외, 실패 시 텔레그램).
-  - 하루 상한: 게시 10건, 답글 10건(`api_usage` threads). 공식 한도(24시간 게시 250건, 답글 1,000건)보다 훨씬 낮게 둡니다. 댓글 실패는 업로드 실패로 보지 않고 사유만 남깁니다. 하루 상한은 업로드와 같은 youtube-upload 기록에 30회로 둡니다.
+  - 하루 상한: 게시 10건, 답글 10건(`api_usage` threads). 공식 한도(24시간 게시 250건, 답글 1,000건)보다 훨씬 낮게 둡니다.
+- **13-3 인스타그램 릴스(2026-12-19 시작):**
+  - 계정: 13-2에서 만든 캐시픽 인스타그램 계정을 **프로페셔널(크리에이터 또는 비즈니스)** 로 둡니다. 새 Meta 앱은 "Instagram 로그인" 방식을 쓸 수 없어서(대시보드 안내, 2026-12-19) **"Unified login"(Facebook 비즈니스 로그인)** 으로 연결합니다. 페이스북 페이지는 필요 없습니다.
+  - 연결: `https://www.facebook.com/dialog/oauth?client_id&config_id&redirect_uri&response_type=code&state`(권한은 로그인 구성 `config_id`에 담김, scope 없음) → 서버에서 `GET graph.facebook.com/v27.0/oauth/access_token`으로 코드를 바꾸면 **만료되지 않는 시스템 사용자 토큰(BISU)** 이 나옵니다. 갱신 절차가 없고, 토큰이 취소되면(190) 다시 연결하라고 알립니다. 인스타 계정 번호는 `GET /me/assigned_instagram_accounts?fields=id,username`의 첫 계정입니다(없으면 "연결된 인스타그램 계정이 없습니다").
+  - 권한(로그인 구성에 넣음): 인스타그램 기본 정보, 콘텐츠 게시, 댓글 관리. 리디렉션 URI는 `https://cashpick.kr/admin/settings/channels/instagram/callback`.
+  - 서버 키: `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`(Facebook 앱 CashPick의 설정 > 기본의 앱 ID/시크릿, 시크릿은 새 비밀값), `INSTAGRAM_LOGIN_CONFIG_ID`(로그인 구성 ID, 비밀값 아님). 토큰은 암호화해 둡니다(만료 없음).
+  - 업로드(`upload-instagram`): `graph.facebook.com/v27.0`에서 `video.mp4`와 `cover.jpg`를 1시간 서명 주소로 넘겨 릴스 컨테이너(`media_type=REELS`, `share_to_feed=true`, `cover_url`, `is_ai_generated=true`. Unified login에서 이 값을 거부하면 한 번만 빼고 다시 만들고 메모를 남김) → `status_code`가 `FINISHED`가 될 때까지 대기(최대 5분) → `media_publish` → `permalink` 저장.
+  - 캡션(2,200자, 해시태그 30개 이하): 첫 줄 `DISCLOSURE_TEXT` → 훅 → "프로필 링크 → 코드" → 해시태그(유튜브 한글 태그, 최대 15개). 가격·URL 없음. 인스타그램은 캡션·댓글 링크가 눌리지 않으므로 **프로필 링크(cashpick.kr/links)** 로 보냅니다. 유튜브처럼 `/v/코드` 주소 댓글을 한 번 답니다(복사용, 실패는 메모).
+  - 테스트: 인스타그램은 비공개 업로드도 API 삭제도 없습니다. 팔로워가 없는 지금의 캐시픽 계정에 올려 확인하고, 지울 때는 인스타 앱에서 직접 지웁니다(어드민에는 삭제 버튼 없음, 기록만 "삭제됨"으로 표시 가능).
+  - 자동 업로드: "인스타그램 릴스 자동 업로드"(`settings.instagram_auto_upload`, 기본 꺼짐). 조건은 유튜브·스레드와 같습니다.
+  - 하루 상한: 게시 10건, 댓글 10건(`api_usage` instagram). 공식 한도(24시간 게시 50~100건)보다 훨씬 낮게 둡니다.
 
 ### 14단계. 성과 루프
 

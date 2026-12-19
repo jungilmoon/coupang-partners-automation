@@ -15,7 +15,7 @@ export interface JobDeps {
   notify?: (title: string, detail: string) => Promise<void>;
   /** Step 12d: queues a video job (the video switch starts the chain on publication). */
   enqueueVideo?: (
-    name: "generate-video-script" | "generate-video-voice" | "render-video" | "upload-youtube" | "upload-threads",
+    name: "generate-video-script" | "generate-video-voice" | "render-video" | "upload-youtube" | "upload-threads" | "upload-instagram",
     payload: { postId: number } | { videoId: number } | { socialPostId: number },
   ) => Promise<void>;
 }

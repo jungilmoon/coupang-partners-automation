@@ -2,6 +2,20 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 13-3. 인스타그램 릴스 업로드 — 코드 완료 (2026-12-19, 브랜치 `step-13-3-instagram`)
+
+### 한 일
+- 인스타그램 연결("Unified login" = Facebook 비즈니스 로그인, `config_id`, 만료 없는 시스템 사용자 토큰을 암호화 저장, 갱신 없음, `/me/assigned_instagram_accounts`의 첫 계정), 채널 연결 화면에 인스타그램 칸("만료 없음"). 새 Meta 앱은 "Instagram 로그인"을 쓸 수 없어서 바꿈
+- `upload-instagram`: 영상과 표지를 1시간 서명 주소로 넘겨 릴스 게시(피드 공유, AI 생성 표시) → `/v/코드` 주소 댓글 한 번. 하루 게시 10회, 댓글 10회
+- 캡션 `buildInstagramCaption`(대가성 문구 첫 줄, 훅, 프로필 링크 → 코드, 해시태그 최대 15개), 댓글 `buildInstagramComment`
+- 영상 상세 "인스타그램 릴스에 올리기"(올리는 중 표시·자동 새로고침), "인스타그램에서 지웠어요"(기록만 삭제됨으로), 영상 화면 "인스타그램 릴스 자동 업로드" 버튼(`settings.instagram_auto_upload`, 마이그레이션 0021)
+- `createSocialClients`가 스레드·인스타그램 작업에 Google 키를 요구하지 않게 함
+- 키 `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET`(Facebook 앱의 값), `INSTAGRAM_LOGIN_CONFIG_ID`(`.env.example`, 시크릿만 알림 가림 목록에 추가)
+
+### 남은 일 / 메모
+- 실제 API로는 아직 확인하지 않음(가짜 fetch 테스트만). 운영에서 첫 업로드로 확인: Unified login에서 `is_ai_generated` 허용 여부, 토큰을 Authorization 헤더로 보내는 방식, 표지 적용, 주소 댓글
+- 인스타그램은 비공개·API 삭제가 없으니 첫 테스트는 팔로워 없는 지금의 캐시픽 계정에서 하고, 지울 때는 앱에서 지운 뒤 "인스타그램에서 지웠어요"
+
 ## 13-2. 스레드 업로드 — 코드 완료 (2026-12-19, 브랜치 `step-13-2-threads`)
 
 ### 한 일
