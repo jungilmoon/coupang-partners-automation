@@ -134,12 +134,19 @@ describe("Threads post and link reply (13-2)", () => {
     ],
   };
 
-  it("opens with the disclosure, then the hook, where the link is and one topic tag, within 500 characters", () => {
+  it("opens with the disclosure, then the hook, where the link is and the hashtags (topic first), within 500 characters", () => {
     const t = buildThreadsText({ script, code: "9TJ" });
     expect(t.split("\n")[0]).toBe(DISCLOSURE_TEXT);
     expect(t).toContain(script.hook);
     expect(t).toContain("답글");
-    expect(t.match(/#\S+/g)).toEqual(["#손이편한위생장갑"]);
+    // Threads links only the first tag (the topic); the rest show as text, like YouTube's list.
+    const tags = t.match(/#\S+/g)!;
+    expect(tags[0]).toBe("#손이편한위생장갑");
+    expect(tags.slice(1, 4)).toEqual(["#쿠팡파트너스", "#캐시픽", "#구매가이드"]);
+    expect(tags).toContain("#EZn이지엔플러스");
+    expect(tags.length).toBeGreaterThanOrEqual(5);
+    expect(tags.length).toBeLessThanOrEqual(10);
+    expect(t.trim().split("\n").at(-1)).toBe(tags.join(" "));
     expect([...t].length).toBeLessThanOrEqual(500);
     expect(t).not.toMatch(/\d[\d,]*\s*원/);
     expect(t).not.toMatch(/https?:/);

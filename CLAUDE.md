@@ -156,7 +156,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 공개로 올리면 영상 상태가 `distributed`가 됩니다.
 - 스레드(13-2, `@repo/video/src/social/threads.ts`, `apps/worker/src/jobs/social-threads.ts`)
   - 연결: `/admin/settings/channels/threads/start|callback`(state 쿠키, `requireAdmin("operator")`). 코드 → 짧은 토큰 → 60일 토큰(`th_exchange_token`)을 암호화해 저장하고, `user_id`는 JSON 숫자가 길어서 응답 글자에서 읽습니다. 키는 `THREADS_APP_ID`, `THREADS_APP_SECRET`(Threads 앱 ID/시크릿)입니다.
-  - 업로드(`upload-threads`): R2 영상을 1시간 서명 주소로 넘겨 영상 컨테이너(`is_made_with_ai`)를 만들고, `FINISHED`까지 기다려 게시한 뒤 `/v/코드` 링크 답글(`buildThreadsReply`, 첫 줄 대가성 문구)을 답니다. 본문은 `buildThreadsText`(첫 줄 대가성 문구, 훅, 답글 안내, 주제 태그 1개, 500자, 가격 없음)입니다. 답글 실패는 메모로만 남깁니다.
+  - 업로드(`upload-threads`): R2 영상을 1시간 서명 주소로 넘겨 영상 컨테이너(`is_made_with_ai`)를 만들고, `FINISHED`까지 기다려 게시한 뒤 `/v/코드` 링크 답글(`buildThreadsReply`, 첫 줄 대가성 문구)을 답니다. 본문은 `buildThreadsText`(첫 줄 대가성 문구, 훅, 답글 안내, 해시태그 최대 10개(주제 태그가 맨 앞), 500자, 가격 없음)입니다. 답글 실패는 메모로만 남깁니다.
   - 토큰은 만료 7일 전부터 업로드할 때 갱신(`th_refresh_token`)해 저장하고, 실패하면 텔레그램으로 알립니다.
   - 스레드에는 비공개가 없어 영상 상세의 "스레드에서 삭제"(`delete-threads`)로 지웁니다(상태 `deleted`).
   - 하루 상한은 게시 10회, 답글 10회(`api_usage` threads)이고, 자동 업로드 버튼은 `settings.threads_auto_upload`(기본 꺼짐, 유튜브와 같은 조건)입니다. `autoUploadAfterQa`는 플랫폼별 결과를 돌려주고, 확인 필요 알림은 한 번만 보냅니다.
