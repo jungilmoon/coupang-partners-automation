@@ -16,6 +16,7 @@ function fakeYoutube(fail?: Error, processing = "succeeded") {
     updates: [] as { id: string; title: string; tags: string[] }[],
     thumbs: 0,
     waits: 0,
+    comments: [] as { id: string; text: string }[],
     async upload(i: { video: Buffer; title: string; description: string; tags: string[]; privacy: "private" | "public" }) {
       if (fail) throw fail;
       yt.uploads.push({ privacy: i.privacy, title: i.title, tags: i.tags });
@@ -31,6 +32,10 @@ function fakeYoutube(fail?: Error, processing = "succeeded") {
     },
     async update(id: string, t: { title: string; description: string; tags: string[] }) {
       yt.updates.push({ id, title: t.title, tags: t.tags });
+    },
+    async comment(id: string, text: string) {
+      yt.comments.push({ id, text });
+      return `c-${yt.comments.length}`;
     },
   };
   return yt satisfies YoutubeUploader;
@@ -69,6 +74,7 @@ describe("runUploadYoutube", () => {
     // The cover is set only after YouTube finished processing (it is ignored before that).
     expect(yt.waits).toBe(1);
     expect(yt.thumbs).toBe(1);
+    expect(yt.comments).toEqual([]); // no link comment on a private test upload
     expect((await listSocialPosts(db, videoId))[0]).toMatchObject({ status: "published", url: "https://www.youtube.com/shorts/abc123" });
     expect(await videoStatus()).toBe("in_review");
     expect(detail).toEqual({ socialPostId: id, videoId, public: 0 });
@@ -80,6 +86,45 @@ describe("runUploadYoutube", () => {
     const id = await newPost("public");
     await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => fakeYoutube(), key: KEY }, { socialPostId: id });
     expect(await videoStatus()).toBe("distributed");
+  });
+
+  const commentIdOf = async (id: number) => (await db.select().from(schema.socialPosts).where(eq(schema.socialPosts.id, id)))[0]!.commentId;
+
+  it("a public upload posts one link comment (disclosure, /v address) and an update does not post it again (13-1e)", async () => {
+    const yt = fakeYoutube();
+    const id = await newPost("public");
+    await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY, siteHost: "cashpick.kr" }, { socialPostId: id });
+    expect(yt.comments).toHaveLength(1);
+    expect(yt.comments[0]!.id).toBe("abc123");
+    expect(yt.comments[0]!.text.startsWith(DISCLOSURE_TEXT)).toBe(true);
+    const code = (await db.select().from(schema.videos).where(eq(schema.videos.id, videoId)))[0]!.code;
+    expect(yt.comments[0]!.text).toContain(`https://cashpick.kr/v/${code}`);
+    expect(await commentIdOf(id)).toBe("c-1");
+    await runUpdateYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: id });
+    expect(yt.comments).toHaveLength(1);
+  });
+
+  it("an update adds the link comment to a public video uploaded before 13-1e", async () => {
+    const id = await newPost("public");
+    await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => fakeYoutube(), key: KEY }, { socialPostId: id });
+    await db.update(schema.socialPosts).set({ commentId: null }).where(eq(schema.socialPosts.id, id));
+    const yt = fakeYoutube();
+    await runUpdateYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: id });
+    expect(yt.comments).toHaveLength(1);
+    expect(await commentIdOf(id)).toBe("c-1");
+  });
+
+  it("a comment failure does not fail the upload and leaves a note", async () => {
+    const yt = fakeYoutube();
+    yt.comment = async () => {
+      throw new YoutubeError(403, "commentsDisabled", "comments disabled");
+    };
+    const id = await newPost("public");
+    await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: id });
+    const row = (await listSocialPosts(db, videoId))[0]!;
+    expect(row.status).toBe("published");
+    expect(row.error).toMatch(/댓글/);
+    expect(await commentIdOf(id)).toBeNull();
   });
 
   it("a thumbnail failure does not fail the upload", async () => {

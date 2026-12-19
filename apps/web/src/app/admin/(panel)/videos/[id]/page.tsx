@@ -220,6 +220,8 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
             제목은 훅 + #Shorts, 설명은 대가성 문구 → &ldquo;프로필 링크 → 코드&rdquo;와 /v 주소 → 대본 전체 → 상품 목록 → 해시태그이고, 태그 20개(한글 15·영어
             5)와 표지(영상 첫 화면)를 함께 보냅니다. AI 생성 표시를 켭니다. 처음에는
             비공개로 올려 확인하세요(공개로 올리면 영상 상태가 &ldquo;배포됨&rdquo;이 되고 대본을 다시 만들 수 없습니다).
+            공개 영상에는 /v 주소를 담은 댓글을 한 번 자동으로 답니다(이미 공개된 영상은 &ldquo;유튜브 정보 업데이트&rdquo;로 추가). 댓글 고정은
+            API로 할 수 없어 유튜브 스튜디오에서 직접 고정하세요.
           </p>
           {video.qa?.report?.verdict === "fail" && <p className="text-xs text-red-600">QA에 실패한 영상입니다. QA 리포트를 확인한 뒤 올리세요.</p>}
           {youtube ? (

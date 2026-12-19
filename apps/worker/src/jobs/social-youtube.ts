@@ -3,6 +3,7 @@
 // fills in the result. Calls are recorded in api_usage first and capped per KST day.
 import {
   DISCLOSURE_TEXT,
+  buildYoutubeComment,
   getSocialAccount,
   getSocialPostForUpload,
   markVideoDistributed,
@@ -26,7 +27,38 @@ export interface YoutubeUploadDeps {
   key: Buffer;
   /** Telegram note when a video goes public (optional). */
   notify?: (title: string, detail: string) => Promise<void>;
+  /** For the link comment's /v address (default cashpick.kr). */
+  siteHost?: string;
 }
+
+/** Link comments per KST day (commentThreads.insert, 50 quota units each). */
+export const YOUTUBE_DAILY_COMMENTS = 30;
+
+/**
+ * Step 13-1e: one link comment under a public video. A failure is a note, not a failed upload.
+ * YouTube's API cannot pin comments, so pinning is left to the operator in YouTube Studio.
+ */
+async function postLinkComment(
+  deps: YoutubeUploadDeps,
+  yt: YoutubeUploader,
+  post: { id: number; code: string; commentId: string | null },
+  youtubeId: string,
+): Promise<string | null> {
+  if (post.commentId) return null;
+  try {
+    await reserveDailyCall(deps.db, { provider: "youtube-upload", endpoint: "commentThreads.insert", limit: YOUTUBE_DAILY_COMMENTS, now: deps.now() });
+    const text = buildYoutubeComment({ code: post.code, siteHost: deps.siteHost ?? "cashpick.kr" });
+    // Last check before it goes out, as for the description.
+    if (!text.startsWith(DISCLOSURE_TEXT)) return "링크 댓글 첫 줄에 대가성 문구가 없어 달지 않았습니다.";
+    const commentId = await yt.comment(youtubeId, text);
+    await updateSocialPost(deps.db, post.id, { status: "published", commentId });
+    return null;
+  } catch (e) {
+    return `링크 댓글을 달지 못했습니다(${e instanceof Error && e.name === "DailyLimitError" ? "오늘 댓글 한도" : describeYoutubeError(e)}).`;
+  }
+}
+
+const joinNotes = (...notes: (string | null)[]) => notes.filter(Boolean).join(" ") || null;
 
 /**
  * The cover (the video's first screen) as the thumbnail. YouTube ignores a thumbnail sent while
@@ -72,8 +104,12 @@ export async function runUploadYoutube(deps: YoutubeUploadDeps, { socialPostId }
     const visibility = post.visibility === "public" ? "public" : "private";
     const text = { title: post.title ?? post.caption.slice(0, 90), description: post.caption, tags: post.tags ?? [] };
     const { id, url } = await yt.upload({ video, ...text, privacy: visibility });
-    const note = await setCover(deps, yt, id, post.code);
-    await updateSocialPost(db, socialPostId, { status: "published", externalId: id, url, error: note, publishedAt: deps.now() });
+    const cover = await setCover(deps, yt, id, post.code);
+    await updateSocialPost(db, socialPostId, { status: "published", externalId: id, url, error: cover, publishedAt: deps.now() });
+    if (visibility === "public") {
+      const comment = await postLinkComment(deps, yt, { id: socialPostId, code: post.code, commentId: post.commentId }, id);
+      if (comment) await updateSocialPost(db, socialPostId, { status: "published", error: joinNotes(cover, comment) });
+    }
     if (visibility === "public") {
       await markVideoDistributed(db, post.videoId, deps.now());
       await deps.notify?.(`유튜브에 공개로 올렸습니다: ${post.code}`, `${text.title}\n${url}`).catch(() => undefined);
@@ -111,8 +147,10 @@ export async function runUpdateYoutube(deps: YoutubeUploadDeps, { socialPostId }
     await updateSocialPost(db, socialPostId, { status: "uploading", error: null });
     const yt = deps.youtube(account.token);
     await yt.update(post.externalId, { title: post.title ?? post.caption.slice(0, 90), description: post.caption, tags: post.tags ?? [] });
-    const note = await setCover(deps, yt, post.externalId, post.code);
-    await updateSocialPost(db, socialPostId, { status: "published", error: note });
+    const cover = await setCover(deps, yt, post.externalId, post.code);
+    // A public video uploaded before 13-1e gets its link comment here (once).
+    const comment = post.visibility === "public" ? await postLinkComment(deps, yt, { id: socialPostId, code: post.code, commentId: post.commentId }, post.externalId) : null;
+    await updateSocialPost(db, socialPostId, { status: "published", error: joinNotes(cover, comment) });
     return { socialPostId, videoId: post.videoId, updated: 1 };
   } catch (e) {
     // The video is still on YouTube: keep it "published" (a "failed" row would re-open a

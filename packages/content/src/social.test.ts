@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../../db/src/seed";
 import { DISCLOSURE_TEXT } from "./disclosure";
 import {
+  buildYoutubeComment,
   buildYoutubeText,
   createSocialPost,
   decryptToken,
@@ -106,6 +107,18 @@ describe("YouTube title, description and tags (13-1b)", () => {
     expect([...long.title].length).toBeLessThanOrEqual(100);
     expect(`${t.title}\n${t.description}`).not.toMatch(/\d[\d,]*\s*원/);
     expect(t.description).not.toMatch(/[<>]/);
+  });
+});
+
+describe("YouTube link comment (13-1e)", () => {
+  it("opens with the disclosure, then the /v address and the profile code, with no price", () => {
+    const c = buildYoutubeComment({ code: "9TJ", siteHost: "cashpick.kr" });
+    const lines = c.split("\n");
+    expect(lines[0]).toBe(DISCLOSURE_TEXT);
+    expect(c).toContain("https://cashpick.kr/v/9TJ");
+    expect(c).toContain("프로필 링크 → 코드 9TJ");
+    expect(c).not.toMatch(/\d[\d,]*\s*원/);
+    expect(c.length).toBeLessThan(500);
   });
 });
 
