@@ -169,6 +169,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 하루 상한은 게시 10회, 댓글 10회(`api_usage` instagram), 자동 업로드 버튼은 `settings.instagram_auto_upload`(기본 꺼짐)입니다.
   - `createSocialClients`는 R2와 `SOCIAL_TOKEN_KEY`만 먼저 확인하고, Google 키는 유튜브 클라이언트를 만들 때만 확인합니다.
 - 링크 댓글(13-1e): 공개 업로드 뒤 채널 이름으로 댓글 하나(`buildYoutubeComment`: 대가성 문구 → `/v/코드` 주소 → 프로필 안내, 가격 없음)를 답니다. 쇼츠에서는 링크가 눌리지 않지만 복사할 수 있습니다. `social_posts.comment_id`로 한 번만 달고, 이미 공개된 영상은 "유튜브 정보 업데이트"에서 답니다. 고정은 API가 없어 스튜디오에서 사람이 합니다. 실패해도 업로드는 성공으로 둡니다(하루 30회).
+- 업로드 키트와 배포 화면(13-4, `/admin/distribution`, 메뉴 "배포"): 렌더링이 끝난 영상마다 플랫폼 5개(유튜브·스레드·인스타그램·틱톡·네이버 클립)의 최신 게시 상태와 링크를 봅니다(`listDistribution`).
+  - 틱톡·네이버 클립은 API가 없어 사람이 올립니다. 키트는 MP4·표지 내려받기(R2 1시간 서명 주소, `presignR2Url`의 `responseContentDisposition`으로 파일 이름 지정, 서버를 거치지 않음), 복사용 글(`buildTiktokCaption`, `buildNaverClipText`: 첫 줄 대가성 문구 → 훅 → 프로필 링크 → 코드 → 해시태그 5개, 가격·URL 없음), 확인 목록(AI 표시, 광고 표시, 프로필 링크)입니다.
+  - "올렸어요"는 `recordManualPost`로 `social_posts`(플랫폼 `tiktok`/`naver_clip`, 공개, 올라감)를 남기고 영상을 `distributed`로 바꿉니다. 게시물 주소는 선택이고 `isManualPostUrl`(https, 틱톡은 tiktok.com, 클립은 naver.com·naver.me)만 받습니다. "기록 지우기"(`deleteManualPost`)는 이 두 플랫폼 기록만 지웁니다. 자동 업로드 대상이 아닙니다.
 
 ## 어드민 (`apps/web/src/app/admin`)
 - 인증

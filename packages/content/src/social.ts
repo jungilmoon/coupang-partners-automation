@@ -1,11 +1,12 @@
 // Step 13: social distribution — token encryption (AES-256-GCM, key SOCIAL_TOKEN_KEY), the
 // caption template (disclosure first, no prices) and the social_accounts / social_posts rows.
 // No network code: OAuth exchanges live in the web routes and uploads in the worker.
-import { schema, type SocialPlatform, type SocialPostStatus } from "@repo/db";
-import { and, desc, eq } from "drizzle-orm";
+import { MANUAL_SOCIAL_PLATFORMS, SOCIAL_PLATFORMS, schema, type ManualSocialPlatform, type SocialPlatform, type SocialPostStatus } from "@repo/db";
+import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { ContentDb } from "./db";
 import { DISCLOSURE_TEXT } from "./disclosure";
+import { VideoScriptSchema } from "./videos";
 
 // --- Token encryption ---
 
@@ -180,6 +181,45 @@ export function buildInstagramComment({ code, siteHost }: { code: string; siteHo
   ].join("\n");
 }
 
+const KIT_TAGS = 5;
+const KIT_TAGS_MAX_CHARS = 120;
+const TIKTOK_CAPTION_MAX = 2200;
+const NAVER_CLIP_TEXT_MAX = 1000;
+
+/** The upload-kit text for hand posting: disclosure, hook, profile-link code, 5 hashtags. No price, no URL. */
+function kitText(script: ScriptLike, code: string, limit: number): string {
+  const tags = koreanHashtags(script, KIT_TAGS, KIT_TAGS_MAX_CHARS);
+  return withHook(script, limit, ["", `영상 속 상품은 프로필 링크 → 코드 ${code}`, ...(tags.length ? ["", tags.join(" ")] : [])]).replace(/[<>]/g, "");
+}
+
+/** Step 13-4: the caption to paste into TikTok (no API: posted by hand from the upload kit). */
+export function buildTiktokCaption({ script, code }: { script: ScriptLike; code: string }): string {
+  return kitText(script, code, TIKTOK_CAPTION_MAX);
+}
+
+/** Step 13-4: the description to paste into Naver Clip (no public API). */
+export function buildNaverClipText({ script, code }: { script: ScriptLike; code: string }): string {
+  return kitText(script, code, NAVER_CLIP_TEXT_MAX);
+}
+
+const MANUAL_HOSTS: Record<ManualSocialPlatform, string[]> = {
+  tiktok: ["tiktok.com"],
+  naver_clip: ["naver.com", "naver.me"],
+};
+
+/** A post link the operator pasted: https on the platform's own domain (or a subdomain of it). */
+export function isManualPostUrl(platform: ManualSocialPlatform, url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return false;
+  const host = u.hostname.toLowerCase();
+  return MANUAL_HOSTS[platform].some((d) => host === d || host.endsWith(`.${d}`));
+}
+
 /** Step 13-2: our reply under the post. Links in Threads text are clickable. */
 export function buildThreadsReply({ code, siteHost }: { code: string; siteHost: string }): string {
   return [DISCLOSURE_TEXT, "", `영상 속 상품 바로 보기: https://${siteHost}/v/${code}`].join("\n");
@@ -323,4 +363,73 @@ export async function hasPublicSocialPost(db: ContentDb, videoId: number, platfo
     .from(p)
     .where(and(eq(p.videoId, videoId), eq(p.platform, platform), eq(p.visibility, "public"), eq(p.status, "published")));
   return rows.length > 0;
+}
+
+// --- Upload kit (13-4): TikTok and Naver Clip are posted by hand and only recorded here ---
+
+const isManual = (platform: string): platform is ManualSocialPlatform => (MANUAL_SOCIAL_PLATFORMS as readonly string[]).includes(platform);
+
+/**
+ * "올렸어요": records a post the operator made by hand. One published record per platform and
+ * video; like any public post it makes the video "distributed".
+ */
+export async function recordManualPost(
+  db: ContentDb,
+  { videoId, platform, url, caption, now }: { videoId: number; platform: ManualSocialPlatform; url: string | null; caption: string; now: Date },
+): Promise<number> {
+  if (!isManual(platform)) throw new Error("직접 올리는 플랫폼(틱톡, 네이버 클립)만 기록할 수 있습니다.");
+  if (url !== null && !isManualPostUrl(platform, url)) throw new Error("게시물 주소가 올바르지 않습니다.");
+  if (await hasPublicSocialPost(db, videoId, platform)) throw new Error("이미 올렸다고 기록된 영상입니다. 먼저 기록을 지우세요.");
+  const [row] = await db
+    .insert(p)
+    .values({ videoId, platform, visibility: "public", title: null, caption, tags: [], status: "published", url, createdAt: now, publishedAt: now })
+    .returning({ id: p.id });
+  await markVideoDistributed(db, videoId, now);
+  return row!.id;
+}
+
+/** "기록 지우기": removes a hand-made record (never an API upload). Returns whether one was removed. */
+export async function deleteManualPost(db: ContentDb, id: number): Promise<boolean> {
+  if (!Number.isInteger(id)) return false;
+  const rows = await db
+    .delete(p)
+    .where(and(eq(p.id, id), inArray(p.platform, [...MANUAL_SOCIAL_PLATFORMS])))
+    .returning({ id: p.id });
+  return rows.length > 0;
+}
+
+export type DistributionCell = { id: number; status: SocialPostStatus; url: string | null; visibility: string } | null;
+
+/**
+ * The /admin/distribution table: rendered videos (in review or distributed) newest first, with the
+ * latest post per platform (all five).
+ */
+export async function listDistribution(db: ContentDb, { limit = 50 }: { limit?: number } = {}) {
+  const v = schema.videos;
+  const videos = await db
+    .select({ videoId: v.id, code: v.code, status: v.status, createdAt: v.createdAt, postTitle: schema.posts.title, scriptJson: v.scriptJson })
+    .from(v)
+    .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
+    .where(and(inArray(v.status, ["in_review", "distributed"]), isNotNull(v.videoUrl)))
+    .orderBy(desc(v.createdAt), desc(v.id))
+    .limit(limit);
+  const posts = videos.length
+    ? await db
+        .select({ id: p.id, videoId: p.videoId, platform: p.platform, status: p.status, url: p.url, visibility: p.visibility })
+        .from(p)
+        .where(inArray(
+          p.videoId,
+          videos.map((x) => x.videoId),
+        ))
+        .orderBy(desc(p.createdAt), desc(p.id))
+    : [];
+  return videos.map(({ scriptJson, ...video }) => {
+    const platforms = Object.fromEntries(SOCIAL_PLATFORMS.map((pl) => [pl, null])) as Record<SocialPlatform, DistributionCell>;
+    for (const post of posts) {
+      if (post.videoId !== video.videoId || platforms[post.platform]) continue;
+      platforms[post.platform] = { id: post.id, status: post.status, url: post.url, visibility: post.visibility };
+    }
+    const parsed = VideoScriptSchema.safeParse(scriptJson);
+    return { ...video, script: parsed.success ? parsed.data : null, platforms };
+  });
 }
