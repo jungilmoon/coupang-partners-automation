@@ -134,6 +134,13 @@
       "when": 1797620918064,
       "tag": "0018_foamy_forge",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797668781187,
+      "tag": "0019_moaning_expediter",
+      "breakpoints": true
     }
   ]
 }

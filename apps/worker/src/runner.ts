@@ -133,7 +133,7 @@ export async function runVideoJob(
     } else if (name === "upload-youtube" || name === "update-youtube") {
       if (!deps.social) throw new Error("social clients are not configured");
       const run = name === "upload-youtube" ? runUploadYoutube : runUpdateYoutube;
-      detail = await run({ db, now: deps.now, notify: deps.notify, ...deps.social() }, { socialPostId: payload.socialPostId! });
+      detail = await run({ db, now: deps.now, notify: deps.notify, siteHost: deps.siteHost, ...deps.social() }, { socialPostId: payload.socialPostId! });
     } else if (name === "qa-video") {
       if (!deps.qa) throw new Error("QA clients are not configured");
       detail = await runQaVideo({ db, now: deps.now, ...deps.qa() }, { videoId: payload.videoId! });

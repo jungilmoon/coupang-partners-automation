@@ -112,6 +112,14 @@ export function buildYoutubeText({ script, code, siteHost }: { script: ScriptLik
   return { title, description: description.replace(/[<>]/g, ""), tags };
 }
 
+/**
+ * Step 13-1e: the channel's comment under a public Short. Links there are not clickable (YouTube,
+ * 2023-08), but the address can be copied. Opens with the disclosure; never a price.
+ */
+export function buildYoutubeComment({ code, siteHost }: { code: string; siteHost: string }): string {
+  return [DISCLOSURE_TEXT, "", `영상 속 상품 바로 보기: https://${siteHost}/v/${code}`, `(쇼츠에서는 링크가 눌리지 않아요. 주소를 복사하거나 프로필 링크 → 코드 ${code})`].join("\n");
+}
+
 // --- Rows ---
 
 const a = schema.socialAccounts;
@@ -178,6 +186,7 @@ export async function updateSocialPost(
     status: SocialPostStatus;
     externalId?: string;
     url?: string;
+    commentId?: string | null;
     error?: string | null;
     publishedAt?: Date;
     title?: string | null;

@@ -424,6 +424,8 @@ export const socialPosts = pgTable(
     status: socialPostStatus("status").notNull().default("queued"),
     externalId: text("external_id"),
     url: text("url"),
+    /** Step 13-1e: the link comment posted on a public YouTube upload (once per post). */
+    commentId: text("comment_id"),
     error: text("error"),
     createdAt: createdAt(),
     publishedAt: timestamp("published_at", { withTimezone: true }),

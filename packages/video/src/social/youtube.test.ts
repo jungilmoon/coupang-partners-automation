@@ -19,6 +19,7 @@ function fakeGoogle() {
       return Response.json({ items: [{ processingDetails: { processingStatus: polls < 2 ? "processing" : "succeeded" } }] });
     }
     if (url === "https://www.googleapis.com/youtube/v3/videos?part=snippet" && init?.method === "PUT") return Response.json({ id: "abc123" });
+    if (url === "https://www.googleapis.com/youtube/v3/commentThreads?part=snippet" && init?.method === "POST") return Response.json({ id: "Ugz-comment-1" });
     return new Response("not found", { status: 404 });
   });
   return { fetch, calls };
@@ -82,6 +83,15 @@ describe("YouTube client", () => {
       id: "abc123",
       snippet: { title: "새 제목 #Shorts", description: "새 설명", tags: ["쿠팡파트너스"], categoryId: "26", defaultLanguage: "ko", defaultAudioLanguage: "ko" },
     });
+  });
+
+  it("posts a top-level comment on the video as the channel and returns its id", async () => {
+    const g = fakeGoogle();
+    const yt = createYoutubeUploader({ ...CLIENT, fetch: g.fetch });
+    expect(await yt.comment("abc123", "링크 댓글")).toBe("Ugz-comment-1");
+    const call = g.calls.find((c) => c.url.includes("/commentThreads"))!;
+    expect(new Headers(call.init?.headers).get("authorization")).toBe("Bearer ya29.access");
+    expect(JSON.parse(String(call.init?.body))).toEqual({ snippet: { videoId: "abc123", topLevelComment: { snippet: { textOriginal: "링크 댓글" } } } });
   });
 
   it("explains failures in Korean without secrets", async () => {

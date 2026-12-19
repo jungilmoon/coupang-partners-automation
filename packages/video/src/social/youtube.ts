@@ -58,6 +58,8 @@ export interface YoutubeUploader {
   setThumbnail(videoId: string, image: Buffer): Promise<void>;
   /** Replaces the title, description and tags of an uploaded video (videos.update, 50 quota units). */
   update(videoId: string, text: YoutubeText): Promise<void>;
+  /** Posts a top-level comment as the channel (commentThreads.insert, 50 quota units); returns its id. */
+  comment(videoId: string, text: string): Promise<string>;
 }
 
 export function createYoutubeUploader({
@@ -145,6 +147,18 @@ export function createYoutubeUploader({
         body: JSON.stringify({ id: videoId, snippet: snippetOf(text) }),
       });
       if (!res.ok) throw await failure(res, secrets());
+    },
+    async comment(videoId, text) {
+      const token = await accessToken();
+      const res = await fetch("https://www.googleapis.com/youtube/v3/commentThreads?part=snippet", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json; charset=UTF-8" },
+        body: JSON.stringify({ snippet: { videoId, topLevelComment: { snippet: { textOriginal: text } } } }),
+      });
+      if (!res.ok) throw await failure(res, secrets());
+      const j = (await res.json()) as { id?: string };
+      if (!j.id) throw new YoutubeError(res.status, "no_id", "YouTube returned no comment id");
+      return j.id;
     },
     async setThumbnail(videoId, image) {
       const token = await accessToken();
