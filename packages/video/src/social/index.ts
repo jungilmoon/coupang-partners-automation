@@ -4,3 +4,4 @@ export { InstagramError, createInstagramClient, describeInstagramError, type Ins
 export { createSocialClients, type SocialClients } from "./clients";
 // Shared daily-cap helper (api_usage) for upload jobs in the worker.
 export { DailyLimitError, recordCall, reserveDailyCall } from "../references/usage";
+export { StatsPermissionError, parseInsights, type PostStats } from "./stats";

@@ -420,6 +420,9 @@ describe("videos DB helpers", () => {
       const row = await videoOf(fryerId);
       expect(row).toMatchObject({ id: r.videoId, code: "AAA", status: "script", llmModel: "test-model", error: null, scriptJson: script });
       expect(row!.updatedAt.getTime()).toBe(NOW.getTime());
+      expect(row!.hookType).toBe("llm");
+      await saveVideoScript(db, { postId: fryerId, script, model: "guide-assembly", now: NOW });
+      expect((await videoOf(fryerId))!.hookType).toBe("assembled");
     });
 
     it("uses Math.random by default and still produces a valid code", async () => {

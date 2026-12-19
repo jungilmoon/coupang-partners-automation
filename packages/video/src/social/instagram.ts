@@ -4,6 +4,8 @@
 // wait for FINISHED, then publish. Links in captions and comments are not clickable, so readers are
 // sent to the profile link; our comment only carries the address to copy. The API cannot delete a
 // published reel. The token travels in the Authorization header and is scrubbed from errors.
+import { StatsPermissionError, isMetaPermissionError, parseInsights, type PostStats } from "./stats";
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const GRAPH = "https://graph.facebook.com";
@@ -41,6 +43,8 @@ export interface InstagramClient {
   publishReel(input: { videoUrl: string; coverUrl: string; caption: string }): Promise<{ id: string; permalink: string | null; note: string | null }>;
   /** A comment under one of our reels; returns the comment's id. */
   comment(mediaId: string, text: string): Promise<string>;
+  /** Step 14: lifetime views, likes, comments, shares of one reel (instagram_manage_insights; may lag 48h). */
+  insights(mediaId: string): Promise<PostStats>;
 }
 
 export function createInstagramClient({
@@ -119,6 +123,17 @@ export function createInstagramClient({
       const { id } = await call<{ id?: string }>(`/${VERSION}/${encodeURIComponent(mediaId)}/comments`, form({ message: text }));
       if (!id) throw new InstagramError(200, "no_id", "Instagram returned no comment id");
       return id;
+    },
+    async insights(mediaId) {
+      try {
+        const body = await call<unknown>(`/${VERSION}/${encodeURIComponent(mediaId)}/insights?metric=views,likes,comments,shares,saved`);
+        return parseInsights(body, { views: ["views"], likes: ["likes"], comments: ["comments"], shares: ["shares"] });
+      } catch (e) {
+        if (e instanceof InstagramError && isMetaPermissionError(e.status, e.reason, e.message)) {
+          throw new StatsPermissionError("instagram", "인스타그램 조회수 권한(instagram_manage_insights)이 없습니다. 이 권한이 든 로그인 구성으로 다시 연결하세요.");
+        }
+        throw e;
+      }
     },
   };
 }

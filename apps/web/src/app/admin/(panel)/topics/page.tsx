@@ -90,7 +90,7 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
       </table>
       <div className="flex items-center gap-2 text-sm">
         <ActionButton action={rescoreTopicsAction} label="성과 반영해 점수 다시 계산" pendingLabel="계산 중…" />
-        <span className="text-xs text-neutral-500">대기 주제 점수 = 원래 점수 + 0.3 × 지난 14일 카테고리 성과(최대 1). 매일 08:00 주제 추천 때도 자동 계산됩니다.</span>
+        <span className="text-xs text-neutral-500">대기 주제 점수 = 원래 점수 + 0.3 × 지난 14일 카테고리 사이트 성과 + 0.2 × 영상 성과(최대 1). 매일 08:00 주제 추천과 매주 월요일 06:00 주간 성과 반영 때 자동 계산됩니다.</span>
       </div>
       <section className="flex flex-col gap-2">
         <h2 className="font-semibold">주제 직접 추가</h2>

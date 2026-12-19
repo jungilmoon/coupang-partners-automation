@@ -3,6 +3,8 @@
 // label) that Threads downloads and processes; we wait for FINISHED, then publish. The link goes
 // in our own text reply (video posts take no link attachment). The token travels in the
 // Authorization header and is scrubbed from error messages.
+import { StatsPermissionError, isMetaPermissionError, parseInsights, type PostStats } from "./stats";
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const GRAPH = "https://graph.threads.com";
@@ -52,6 +54,8 @@ export interface ThreadsClient {
   deletePost(id: string): Promise<void>;
   /** A fresh 60-day token (the current one must be at least 24 hours old). */
   refreshToken(): Promise<{ token: string; expiresIn: number }>;
+  /** Step 14: lifetime views, likes, replies, shares of one post (threads_manage_insights). */
+  insights(mediaId: string): Promise<PostStats>;
 }
 
 export function createThreadsClient({
@@ -131,6 +135,17 @@ export function createThreadsClient({
       const j = await call<{ access_token?: string; expires_in?: number }>(`/refresh_access_token?${new URLSearchParams({ grant_type: "th_refresh_token", access_token: token })}`);
       if (!j.access_token) throw new ThreadsError(200, "no_token", "Threads returned no token");
       return { token: j.access_token, expiresIn: j.expires_in ?? 60 * 24 * 3600 };
+    },
+    async insights(mediaId) {
+      try {
+        const body = await call<unknown>(`/${VERSION}/${encodeURIComponent(mediaId)}/insights?metric=views,likes,replies,reposts,shares`);
+        return parseInsights(body, { views: ["views"], likes: ["likes"], comments: ["replies"], shares: ["shares", "reposts"] });
+      } catch (e) {
+        if (e instanceof ThreadsError && isMetaPermissionError(e.status, e.reason, e.message)) {
+          throw new StatsPermissionError("threads", "스레드 조회수 권한(threads_manage_insights)이 없습니다. 채널 연결에서 스레드를 다시 연결하세요.");
+        }
+        throw e;
+      }
     },
   };
 }

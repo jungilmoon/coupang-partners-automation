@@ -7,6 +7,7 @@ import { notFound } from "next/navigation";
 import { Disclosure } from "@/components/disclosure";
 import { Price } from "@/components/guide-article";
 import { ProductImage, ProductLink } from "@/components/product-link";
+import { VideoVisitBeacon } from "@/components/video-visit-beacon";
 import { cachedPost, cachedVideo, cachedVideoList } from "@/lib/public-data";
 
 export const instant = false;
@@ -36,6 +37,7 @@ export default async function VideoLandingPage({ params }: PageProps<"/v/[code]"
 
   return (
     <article className="flex flex-col gap-6">
+      <VideoVisitBeacon code={video.code} />
       <header className="flex flex-col gap-3">
         <p className="text-sm text-neutral-500">영상 코드 {video.code}</p>
         <h1 className="text-2xl font-bold leading-snug">{post.title}</h1>

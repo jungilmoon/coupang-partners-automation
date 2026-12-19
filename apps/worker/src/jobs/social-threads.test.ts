@@ -32,6 +32,9 @@ function fakeThreads(over: Partial<ThreadsClient> = {}) {
       t.refreshed++;
       return { token: "THAAfresh", expiresIn: 60 * 24 * 3600 };
     },
+    async insights() {
+      return { views: null, likes: null, comments: null, shares: null };
+    },
     ...over,
   };
   return t;

@@ -247,28 +247,214 @@ export async function categoryPerformance(db: ContentDb, { now, days = 14 }: { n
   }));
 }
 
-/** Pending topics: score = min(1, base_score + weight × category index), with a Korean reason. */
-export async function rescoreTopics(db: ContentDb, { now, weight = 0.3 }: { now: Date; weight?: number }) {
+/**
+ * Pending topics: score = min(1, base_score + weight × site index + videoWeight × video index), with
+ * a Korean reason ("카테고리 성과 — 사이트 +0.12 (지난 14일 2위) · 영상 +0.08 (1위)"). Step 14 added
+ * the video part (short-form funnel by category).
+ */
+export async function rescoreTopics(db: ContentDb, { now, weight = 0.3, videoWeight = 0.2 }: { now: Date; weight?: number; videoWeight?: number }) {
   const perf = await categoryPerformance(db, { now, days: 14 });
-  const ranked = [...perf].filter((p) => p.index > 0).sort((a, b) => b.index - a.index);
-  const indexOf = new Map(perf.map((p) => [p.categoryId, p.index]));
-  const rankOf = new Map(ranked.map((p, i) => [p.categoryId, i + 1]));
+  const video = await videoPerformanceByCategory(db, { now, days: 14 });
+  const rankMap = (rows: { categoryId: number; index: number }[]) =>
+    new Map([...rows].filter((r) => r.index > 0).sort((a, b) => b.index - a.index).map((r, i) => [r.categoryId, i + 1]));
+  const siteIndex = new Map(perf.map((p) => [p.categoryId, p.index]));
+  const siteRank = rankMap(perf);
+  const videoIndex = new Map(video.map((v) => [v.categoryId, v.index]));
+  const videoRank = rankMap(video);
 
   const pending = await db
     .select({ id: schema.topics.id, baseScore: schema.topics.baseScore, categoryId: schema.topics.categoryId })
     .from(schema.topics)
     .where(eq(schema.topics.status, "pending"));
   for (const t of pending) {
-    const index = t.categoryId === null ? 0 : (indexOf.get(t.categoryId) ?? 0);
-    const bonus = weight * index;
-    const score = round(Math.min(1, t.baseScore + bonus), 4);
-    const reason =
-      index > 0
-        ? `카테고리 성과 +${bonus.toFixed(2)} (지난 14일 ${rankOf.get(t.categoryId!)}위)`
-        : "성과 데이터 없음 (카테고리 성과 +0.00)";
+    const site = t.categoryId === null ? 0 : (siteIndex.get(t.categoryId) ?? 0);
+    const vid = t.categoryId === null ? 0 : (videoIndex.get(t.categoryId) ?? 0);
+    const siteBonus = weight * site;
+    const videoBonus = videoWeight * vid;
+    const score = round(Math.min(1, t.baseScore + siteBonus + videoBonus), 4);
+    const parts = [
+      site > 0 ? `사이트 +${siteBonus.toFixed(2)} (지난 14일 ${siteRank.get(t.categoryId!)}위)` : null,
+      vid > 0 ? `영상 +${videoBonus.toFixed(2)} (${videoRank.get(t.categoryId!)}위)` : null,
+    ].filter(Boolean);
+    const reason = parts.length > 0 ? `카테고리 성과 — ${parts.join(" · ")}` : "성과 데이터 없음 (카테고리 성과 +0.00)";
     await db.update(schema.topics).set({ score, scoreReason: reason }).where(eq(schema.topics.id, t.id));
   }
   return { updated: pending.length };
+}
+
+// --- Step 14: the short-form funnel (platform views → /v visits → product clicks → orders) ---
+
+const SOCIAL_FUNNEL_PLATFORMS = ["youtube", "threads", "instagram", "tiktok", "naver_clip"] as const;
+type FunnelPlatform = (typeof SOCIAL_FUNNEL_PLATFORMS)[number];
+
+/** A /go click made on a /v landing: the referrer is stored as origin + path ("…/v/K7P"). */
+const videoCodeOfClick = sql<string | null>`upper(substring(${schema.clicks.referrer} from '/v/([A-Za-z0-9]{3})/?$'))`;
+
+/** Latest views per video and platform (newest snapshot of each post up to `to`). */
+async function viewsByVideo(db: ContentDb, to: string) {
+  const s = schema.socialPostStats;
+  const rows = await db
+    .selectDistinctOn([s.socialPostId], { socialPostId: s.socialPostId, views: s.views, videoId: schema.socialPosts.videoId, platform: schema.socialPosts.platform })
+    .from(s)
+    .innerJoin(schema.socialPosts, eq(schema.socialPosts.id, s.socialPostId))
+    .where(and(sql`${s.date} <= ${to}`, isNotNull(s.views)))
+    .orderBy(s.socialPostId, sql`${s.date} desc`);
+  const out = new Map<number, Record<FunnelPlatform, number | null>>();
+  for (const r of rows) {
+    const platform = r.platform as FunnelPlatform;
+    if (!(SOCIAL_FUNNEL_PLATFORMS as readonly string[]).includes(platform)) continue;
+    const acc = out.get(r.videoId) ?? { youtube: null, threads: null, instagram: null, tiktok: null, naver_clip: null };
+    acc[platform] = (acc[platform] ?? 0) + (r.views ?? 0);
+    out.set(r.videoId, acc);
+  }
+  return out;
+}
+
+async function visitsByVideo(db: ContentDb, range: DateRange) {
+  const rows = await db
+    .select({ videoId: schema.videoVisits.videoId, n: sql<number>`coalesce(sum(${schema.videoVisits.count}), 0)::int` })
+    .from(schema.videoVisits)
+    .where(sql`${schema.videoVisits.date} between ${range.from} and ${range.to}`)
+    .groupBy(schema.videoVisits.videoId);
+  return new Map(rows.map((r) => [r.videoId, Number(r.n)]));
+}
+
+/** /v clicks per video code, and orders split by the click share of each product (all clicks count). */
+async function videoClicksAndOrders(db: ContentDb, range: DateRange) {
+  const vClicks = await db
+    .select({ code: videoCodeOfClick, productId: schema.links.productId, n: sql<number>`count(*)::int` })
+    .from(schema.clicks)
+    .innerJoin(schema.links, eq(schema.links.id, schema.clicks.linkId))
+    .where(and(clickInRange(range), sql`${videoCodeOfClick} is not null`))
+    .groupBy(videoCodeOfClick, schema.links.productId);
+  const allByProduct = await db
+    .select({ productId: schema.links.productId, n: sql<number>`count(*)::int` })
+    .from(schema.clicks)
+    .innerJoin(schema.links, eq(schema.links.id, schema.clicks.linkId))
+    .where(clickInRange(range))
+    .groupBy(schema.links.productId);
+  const totalClicks = new Map(allByProduct.map((r) => [r.productId, Number(r.n)]));
+
+  const clicks = new Map<string, number>();
+  const byProduct = new Map<number, Map<string, number>>();
+  for (const r of vClicks) {
+    if (!r.code) continue;
+    const n = Number(r.n);
+    clicks.set(r.code, (clicks.get(r.code) ?? 0) + n);
+    const m = byProduct.get(r.productId) ?? new Map<string, number>();
+    m.set(r.code, (m.get(r.code) ?? 0) + n);
+    byProduct.set(r.productId, m);
+  }
+
+  const orders = new Map<string, { orders: number; commission: number }>();
+  if (byProduct.size > 0) {
+    const orderRows = await db
+      .select({ coupangProductId: schema.reportOrders.coupangProductId, quantity: schema.reportOrders.quantity, commission: schema.reportOrders.commission, productId: schema.products.id })
+      .from(schema.reportOrders)
+      .innerJoin(schema.products, eq(schema.products.coupangProductId, schema.reportOrders.coupangProductId))
+      .where(and(sql`${schema.reportOrders.date} between ${range.from} and ${range.to}`, inArray(schema.products.id, [...byProduct.keys()])));
+    for (const o of orderRows) {
+      const m = byProduct.get(o.productId);
+      const total = totalClicks.get(o.productId) ?? 0;
+      if (!m || total <= 0) continue;
+      for (const [code, n] of m) {
+        const acc = orders.get(code) ?? { orders: 0, commission: 0 };
+        acc.orders += (o.quantity * n) / total;
+        acc.commission += (o.commission * n) / total;
+        orders.set(code, acc);
+      }
+    }
+  }
+  return { clicks, orders };
+}
+
+export interface VideoFunnelRow {
+  videoId: number;
+  code: string;
+  title: string;
+  categoryId: number | null;
+  categoryName: string;
+  views: Record<FunnelPlatform, number | null>;
+  totalViews: number;
+  visits: number;
+  clicks: number;
+  orders: number;
+  commission: number;
+}
+
+/**
+ * Per finished video: platform views (latest snapshot up to the range end), /v visits and /v
+ * product clicks in the range, and the orders/commission those clicks earned (click share).
+ */
+export async function videoFunnel(db: ContentDb, range: DateRange): Promise<VideoFunnelRow[]> {
+  const videos = await db
+    .select({
+      id: schema.videos.id,
+      code: schema.videos.code,
+      title: schema.posts.title,
+      categoryId: schema.posts.categoryId,
+      categoryName: schema.categories.name,
+      createdAt: schema.videos.createdAt,
+    })
+    .from(schema.videos)
+    .innerJoin(schema.posts, eq(schema.posts.id, schema.videos.postId))
+    .leftJoin(schema.categories, eq(schema.categories.id, schema.posts.categoryId))
+    .where(inArray(schema.videos.status, ["in_review", "distributed"]))
+    .orderBy(sql`${schema.videos.createdAt} desc`, sql`${schema.videos.id} desc`);
+  const [views, visits, co] = await Promise.all([viewsByVideo(db, range.to), visitsByVideo(db, range), videoClicksAndOrders(db, range)]);
+  return videos.map((v) => {
+    const pv = views.get(v.id) ?? { youtube: null, threads: null, instagram: null, tiktok: null, naver_clip: null };
+    const o = co.orders.get(v.code) ?? { orders: 0, commission: 0 };
+    return {
+      videoId: v.id,
+      code: v.code,
+      title: v.title,
+      categoryId: v.categoryId,
+      categoryName: v.categoryName ?? NO_CATEGORY,
+      views: pv,
+      totalViews: Object.values(pv).reduce<number>((a, b) => a + (b ?? 0), 0),
+      visits: visits.get(v.id) ?? 0,
+      clicks: co.clicks.get(v.code) ?? 0,
+      orders: round(o.orders, 2),
+      commission: Math.round(o.commission),
+    };
+  });
+}
+
+/** The funnel summed per category (for the report and the weekly score). */
+export function funnelByCategory(rows: VideoFunnelRow[]) {
+  const by = new Map<number | null, { categoryId: number | null; categoryName: string; videos: number; totalViews: number; visits: number; clicks: number; orders: number; commission: number }>();
+  for (const r of rows) {
+    const acc = by.get(r.categoryId) ?? { categoryId: r.categoryId, categoryName: r.categoryName, videos: 0, totalViews: 0, visits: 0, clicks: 0, orders: 0, commission: 0 };
+    acc.videos += 1;
+    acc.totalViews += r.totalViews;
+    acc.visits += r.visits;
+    acc.clicks += r.clicks;
+    acc.orders = round(acc.orders + r.orders, 2);
+    acc.commission += r.commission;
+    by.set(r.categoryId, acc);
+  }
+  return [...by.values()].sort((a, b) => b.commission - a.commission || b.clicks - a.clicks || b.totalViews - a.totalViews);
+}
+
+/**
+ * 0..1 per category: (/v visits + 5 × /v clicks) ÷ platform views over the last `days`, relative
+ * to the best category. 0 when a category's videos have no views yet.
+ */
+export async function videoPerformanceByCategory(db: ContentDb, { now, days = 14 }: { now: Date; days?: number }) {
+  const totals = funnelByCategory(await videoFunnel(db, defaultRange(now, days)));
+  const raw = totals
+    .filter((t) => t.categoryId !== null)
+    .map((t) => ({
+      categoryId: t.categoryId as number,
+      categoryName: t.categoryName,
+      totalViews: t.totalViews,
+      visits: t.visits,
+      clicks: t.clicks,
+      value: t.totalViews > 0 ? (t.visits + 5 * t.clicks) / t.totalViews : 0,
+    }));
+  const best = Math.max(0, ...raw.map((r) => r.value));
+  return raw.map(({ value, ...r }) => ({ ...r, index: best > 0 ? value / best : 0 }));
 }
 
 /** CSV for Excel: UTF-8 BOM, CRLF, RFC 4180 quoting. */

@@ -33,6 +33,9 @@ function fakeYoutube(fail?: Error, processing = "succeeded") {
     async update(id: string, t: { title: string; description: string; tags: string[] }) {
       yt.updates.push({ id, title: t.title, tags: t.tags });
     },
+    async statistics() {
+      return new Map();
+    },
     async comment(id: string, text: string) {
       yt.comments.push({ id, text });
       return `c-${yt.comments.length}`;

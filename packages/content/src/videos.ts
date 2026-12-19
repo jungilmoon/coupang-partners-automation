@@ -202,6 +202,9 @@ export const isScriptRewritable = (status: VideoStatus) => REWRITABLE.includes(s
 const CODE_ATTEMPTS = 20;
 
 /** Stores a script: a new video gets a fresh code; a script/failed video is rewritten in place. */
+/** Step 14: the hook's origin, so hook types can be compared once there is more than one. */
+const hookTypeOf = (model: string) => (model === "guide-assembly" ? "assembled" : "llm");
+
 export async function saveVideoScript(
   db: ContentDb,
   {
@@ -221,7 +224,7 @@ export async function saveVideoScript(
       .update(v)
       // A new script makes the old narration wrong: drop it (the R2 object is overwritten later).
       // The old MP4 stays until a new render replaces it; its QA report no longer applies.
-      .set({ scriptJson: script, llmModel: model, error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null, qaJson: null })
+      .set({ scriptJson: script, llmModel: model, hookType: hookTypeOf(model), error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null, qaJson: null })
       .where(eq(v.id, existing.id));
     return { videoId: existing.id, code: existing.code, created: false };
   }
@@ -229,7 +232,7 @@ export async function saveVideoScript(
     const code = generateVideoCode(random);
     const [row] = await db
       .insert(v)
-      .values({ postId, code, scriptJson: script, llmModel: model, status: "script", createdAt: now, updatedAt: now })
+      .values({ postId, code, scriptJson: script, llmModel: model, hookType: hookTypeOf(model), status: "script", createdAt: now, updatedAt: now })
       .onConflictDoNothing({ target: v.code })
       .returning({ id: v.id });
     if (row) return { videoId: row.id, code, created: true };

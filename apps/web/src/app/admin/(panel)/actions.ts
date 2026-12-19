@@ -5,6 +5,8 @@ import {
   ApprovalBlockedError,
   DraftValidationError,
   ManualInputError,
+  ManualStatsError,
+  recordManualStats,
   ReferenceInputError,
   addManualProduct,
   listVideoCandidatePosts,
@@ -751,4 +753,18 @@ export async function setAllAutoUploadAction(on: boolean): Promise<ActionResult>
       "전체 자동 업로드를 켰습니다. QA를 통과한 영상은 유튜브·스레드·인스타그램에 공개로 올라갑니다(틱톡·클립은 배포 화면의 업로드 키트)." +
       (missing.length ? ` 연결되지 않은 채널: ${missing.join("·")} — 채널 연결에서 연결해야 올라갑니다.` : ""),
   };
+}
+
+/** Step 14: today's views of a hand-posted TikTok / Naver Clip post (the stats table, one per day). */
+export async function recordManualStatsAction(socialPostId: number, rawViews: string): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const views = Number(rawViews.trim());
+  if (!rawViews.trim() || !Number.isInteger(views)) return { error: "조회수는 0 이상의 정수로 넣으세요." };
+  try {
+    await recordManualStats(getDb(), { socialPostId, views, now: new Date() });
+  } catch (e) {
+    return { error: e instanceof ManualStatsError ? e.message : "저장하지 못했습니다." };
+  }
+  refresh();
+  return { ok: true, message: "조회수를 저장했습니다." };
 }

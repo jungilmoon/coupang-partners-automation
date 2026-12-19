@@ -22,6 +22,9 @@ function fakeInstagram(over: Partial<InstagramClient> = {}) {
       ig.comments.push({ mediaId, text });
       return "comment-1";
     },
+    async insights() {
+      return { views: null, likes: null, comments: null, shares: null };
+    },
     ...over,
   };
   return ig;

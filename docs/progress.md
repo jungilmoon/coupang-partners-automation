@@ -2,6 +2,22 @@
 
 단계가 끝날 때마다 위에 추가합니다(최신이 위). 단계 정의와 완료 기준은 `docs/plan.md`의 "작업 순서"를 봅니다.
 
+## 14. 성과 루프 — 코드 완료 (2026-12-20, 브랜치 `step-14-performance-loop`)
+
+### 한 일
+- DB(마이그레이션 0023): `social_post_stats`(게시물·KST 날짜별 조회·좋아요·댓글·공유), `video_visits`(영상·날짜별 /v 방문 수), `videos.hook_type`
+- 클라이언트: 유튜브 `statistics`, 스레드·인스타그램 `insights`, 권한 없음은 `StatsPermissionError`
+- 작업: `social-stats`(매일 05:00, 플랫폼별 하루 100회, 권한 없으면 그 플랫폼만 건너뛰고 한 번 알림), `performance-weekly`(월 06:00, `rescoreTopics`)
+- /v 방문 비콘(`POST /api/v-visit`, 개인정보 없음), 배포 화면에 틱톡·클립 조회수 입력
+- `videoFunnel`, `funnelByCategory`, `videoPerformanceByCategory`, 주제 점수에 영상 성과(+0.2) 반영, 이유 문구 "카테고리 성과 — 사이트 … · 영상 …"
+- `/admin/reports/social`(영상별·카테고리별 퍼널, CSV, 조회수 권한 안내), 성과 리포트에서 링크
+- 스레드 OAuth에 `threads_manage_insights` 추가
+
+### 남은 일 / 메모
+- 운영자: Meta 앱 스레드 이용 사례에 `threads_manage_insights` 권한 추가 → 채널 연결에서 스레드 다시 연결
+- 운영자: 인스타그램은 `instagram_manage_insights`가 든 새 로그인 구성을 만들어 `INSTAGRAM_LOGIN_CONFIG_ID`를 바꾼 뒤 다시 연결(서버 키 교체 필요)
+- 실제 API로는 아직 확인하지 않음(가짜 fetch 테스트만). 첫 05:00 실행 결과를 확인할 것
+
 ## 13-5. 전체 자동 업로드 버튼 — 코드 완료 (2026-12-20, 브랜치 `step-13-5-all-auto-upload`)
 
 ### 한 일

@@ -7,7 +7,7 @@ describe("Threads OAuth", () => {
   it("asks for the four permissions with our state", () => {
     const u = new URL(buildThreadsAuthUrl({ appId: "123", redirectUri: "https://cashpick.kr/admin/settings/channels/threads/callback", state: "s1" }));
     expect(u.origin + u.pathname).toBe("https://threads.com/oauth/authorize");
-    expect(u.searchParams.get("scope")).toBe("threads_basic,threads_content_publish,threads_manage_replies,threads_delete");
+    expect(u.searchParams.get("scope")).toBe("threads_basic,threads_content_publish,threads_manage_replies,threads_delete,threads_manage_insights");
     expect(u.searchParams.get("response_type")).toBe("code");
     expect(u.searchParams.get("client_id")).toBe("123");
     expect(u.searchParams.get("state")).toBe("s1");

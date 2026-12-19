@@ -1,14 +1,14 @@
 // Step 13-4: where each rendered video went (five platforms) and the upload kit for the two
 // platforms without an API (TikTok, Naver Clip): files, texts to paste, a checklist and a record.
-import { buildNaverClipText, buildTiktokCaption, listDistribution, presignR2Url, r2CredentialsFromEnv, videoRenderKeys, type DistributionCell } from "@repo/content";
+import { buildNaverClipText, buildTiktokCaption, latestStatsByPost, listDistribution, presignR2Url, r2CredentialsFromEnv, videoRenderKeys, type DistributionCell } from "@repo/content";
 import { SOCIAL_PLATFORMS, SOCIAL_PLATFORM_LABELS, SOCIAL_POST_STATUS_LABELS, VIDEO_STATUS_LABELS } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../action-button";
-import { deleteManualPostAction, recordManualPostAction } from "../actions";
-import { CopyText, ManualPostForm } from "./kit-client";
+import { deleteManualPostAction, recordManualPostAction, recordManualStatsAction } from "../actions";
+import { CopyText, ManualPostForm, ManualViewsForm } from "./kit-client";
 
 export const metadata = { title: "배포" };
 
@@ -46,7 +46,11 @@ const CHECKLIST = [
 export default async function DistributionPage() {
   await requireAdmin("operator");
   await connection();
-  const rows = await listDistribution(getDb(), { limit: 50 });
+  const db = getDb();
+  const rows = await listDistribution(db, { limit: 50 });
+  // Step 14: the views typed in for TikTok / Naver Clip (no API), newest per post.
+  const manualIds = rows.flatMap((r) => (["tiktok", "naver_clip"] as const).map((pl) => r.platforms[pl]?.id).filter((id): id is number => typeof id === "number"));
+  const manualStats = await latestStatsByPost(db, manualIds);
   const r2 = r2CredentialsFromEnv(process.env);
   // One-hour download links, signed with the file name; the files never pass through this server.
   const download = (key: string, filename: string) =>
@@ -131,6 +135,10 @@ export default async function DistributionPage() {
                                     )}
                                   </span>
                                   <ActionButton action={deleteManualPostAction.bind(null, cell.id)} label="기록 지우기" />
+                                  <ManualViewsForm
+                                    action={recordManualStatsAction.bind(null, cell.id)}
+                                    current={manualStats.get(cell.id) ? `${(manualStats.get(cell.id)!.views ?? 0).toLocaleString("ko-KR")}회 (${manualStats.get(cell.id)!.date})` : null}
+                                  />
                                 </div>
                               ) : (
                                 <ManualPostForm

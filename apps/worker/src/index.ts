@@ -78,6 +78,11 @@ async function buildDeps(): Promise<JobDeps> {
     subId: process.env.COUPANG_SUB_ID || "mock",
     notify,
     enqueueVideo,
+    // Step 14: built per run, so missing social keys fail only the stats job.
+    social: () => {
+      const c = createSocialClients(process.env);
+      return { key: c.key, youtube: c.youtube, threads: c.threads, instagram: c.instagram };
+    },
   };
 }
 

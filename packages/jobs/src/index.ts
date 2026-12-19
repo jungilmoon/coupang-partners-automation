@@ -11,6 +11,8 @@ export const JOB_NAMES = [
   "generate-drafts",
   "publish-scheduled",
   "sync-reports",
+  "social-stats",
+  "performance-weekly",
 ] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 
@@ -25,6 +27,9 @@ export const JOB_SCHEDULES: Readonly<Record<JobName, { cron: string; label: stri
   "generate-drafts": { cron: "0 9 * * *", label: "초안 생성" },
   "publish-scheduled": { cron: "*/30 * * * *", label: "예약 발행" },
   "sync-reports": { cron: "30 15 * * *", label: "리포트 동기화" },
+  // Step 14: platform view counts every morning, and the weekly topic rescore on Mondays.
+  "social-stats": { cron: "0 5 * * *", label: "플랫폼 조회수 수집" },
+  "performance-weekly": { cron: "0 6 * * 1", label: "주간 성과 반영" },
 });
 
 /** Jobs that call the Coupang API: they share one queue processed one at a time. */
@@ -63,6 +68,8 @@ const ALLOWED_IDS: Record<JobName, "topicId" | "postId" | null> = {
   "generate-drafts": "postId",
   "publish-scheduled": null,
   "sync-reports": null,
+  "social-stats": null,
+  "performance-weekly": null,
 };
 
 export function isJobName(name: string): name is JobName {
