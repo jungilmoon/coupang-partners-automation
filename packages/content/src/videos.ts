@@ -254,6 +254,8 @@ export interface PublicVideo {
   createdAt: Date;
   /** The MP4 and thumbnails exist in R2 (step 11-3b): /v uses the share image. */
   rendered: boolean;
+  /** The public YouTube Short of this video, for the /links player (null until it is public). */
+  youtubeId: string | null;
 }
 
 const publicColumns = {
@@ -263,6 +265,7 @@ const publicColumns = {
   postTitle: schema.posts.title,
   createdAt: v.createdAt,
   rendered: sql<boolean>`${v.videoUrl} is not null`,
+  youtubeId: sql<string | null>`(select sp.external_id from social_posts sp where sp.video_id = ${v.id} and sp.platform = 'youtube' and sp.visibility = 'public' and sp.status = 'published' and sp.external_id is not null order by sp.published_at desc nulls last, sp.id desc limit 1)`,
 };
 const publicWhere = and(eq(schema.posts.status, "published"), eq(schema.posts.type, "guide"), ne(v.status, "failed"));
 

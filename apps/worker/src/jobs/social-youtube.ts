@@ -27,6 +27,8 @@ export interface YoutubeUploadDeps {
   key: Buffer;
   /** Telegram note when a video goes public (optional). */
   notify?: (title: string, detail: string) => Promise<void>;
+  /** Drops the public-site cache, so /links shows the YouTube player right away. */
+  revalidate?: () => Promise<void>;
   /** For the link comment's /v address (default cashpick.kr). */
   siteHost?: string;
 }
@@ -112,6 +114,7 @@ export async function runUploadYoutube(deps: YoutubeUploadDeps, { socialPostId }
     }
     if (visibility === "public") {
       await markVideoDistributed(db, post.videoId, deps.now());
+      await deps.revalidate?.().catch(() => undefined);
       await deps.notify?.(`유튜브에 공개로 올렸습니다: ${post.code}`, `${text.title}\n${url}`).catch(() => undefined);
     }
     return { socialPostId, videoId: post.videoId, public: visibility === "public" ? 1 : 0 };

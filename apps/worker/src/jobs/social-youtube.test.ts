@@ -82,10 +82,12 @@ describe("runUploadYoutube", () => {
     expect(Number(usage!.n)).toBe(3); // the upload, one processing check and the thumbnail
   });
 
-  it("a public upload marks the video distributed", async () => {
+  it("a public upload marks the video distributed and refreshes the public site (the /links player)", async () => {
     const id = await newPost("public");
-    await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => fakeYoutube(), key: KEY }, { socialPostId: id });
+    let revalidated = 0;
+    await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => fakeYoutube(), key: KEY, revalidate: async () => void revalidated++ }, { socialPostId: id });
     expect(await videoStatus()).toBe("distributed");
+    expect(revalidated).toBe(1);
   });
 
   const commentIdOf = async (id: number) => (await db.select().from(schema.socialPosts).where(eq(schema.socialPosts.id, id)))[0]!.commentId;
