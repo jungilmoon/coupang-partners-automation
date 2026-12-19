@@ -1,24 +1,12 @@
 import { DISCLOSURE_TEXT } from "@repo/content";
 import Link from "next/link";
+import { CategoryDropdown } from "@/components/category-dropdown";
 import { cachedCategories } from "@/lib/public-data";
 import { FOOTER_LINKS, NAV, SITE_NAME, SITE_NAME_EN } from "@/lib/site";
 
 async function CategoryMenu() {
   const categories = await cachedCategories();
-  return (
-    <details className="relative">
-      <summary className="cursor-pointer list-none hover:underline">카테고리</summary>
-      <ul className="absolute left-0 z-10 mt-2 min-w-32 rounded border border-neutral-200 bg-white p-2 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-        {categories.map((c) => (
-          <li key={c.slug}>
-            <Link href={`/c/${c.slug}`} className="block rounded px-2 py-1 hover:bg-neutral-100 dark:hover:bg-neutral-900">
-              {c.name}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </details>
-  );
+  return <CategoryDropdown categories={categories.map((c) => ({ slug: c.slug, name: c.name }))} />;
 }
 
 export default function SiteLayout({ children }: LayoutProps<"/">) {
