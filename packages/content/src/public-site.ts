@@ -153,6 +153,39 @@ export async function listPublishedPosts(
   );
 }
 
+/** Page sizes a reader can pick on /guide (the default is 20). */
+export const GUIDE_PAGE_SIZES = [10, 20, 50] as const;
+const GUIDE_DEFAULT_PAGE_SIZE = 20;
+
+/**
+ * The /guide list: published guides newest first, optionally searched (title or body, DB only —
+ * a visitor never triggers a Coupang call), one page at a time. A page past the end shows the last.
+ */
+export async function pageGuides(db: ContentDb, { q, page = 1, perPage }: { q?: string; page?: number; perPage?: number }) {
+  const size = (GUIDE_PAGE_SIZES as readonly number[]).includes(perPage ?? 0) ? perPage! : GUIDE_DEFAULT_PAGE_SIZE;
+  const query = (q ?? "").trim().slice(0, 50);
+  const pattern = likePattern(query);
+  const where = and(
+    eq(schema.posts.type, "guide"),
+    query ? sql`(${schema.posts.title} ilike ${pattern} or ${schema.posts.bodyJson}::text ilike ${pattern})` : undefined,
+  );
+  const [{ n }] = (await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(schema.posts)
+    .where(and(published, where))) as [{ n: number }];
+  const pageCount = Math.max(1, Math.ceil(n / size));
+  const current = Math.min(Math.max(1, Number.isFinite(page) ? Math.floor(page) : 1), pageCount);
+  const posts = await db
+    .select(listColumns)
+    .from(schema.posts)
+    .leftJoin(schema.categories, eq(schema.categories.id, schema.posts.categoryId))
+    .where(and(published, where))
+    .orderBy(desc(sql`coalesce(${schema.posts.publishedAt}, ${schema.posts.updatedAt})`), desc(schema.posts.id))
+    .limit(size)
+    .offset((current - 1) * size);
+  return { posts, total: n, page: current, pageCount, perPage: size, q: query };
+}
+
 /** Categories for the menu and home page: only those with a published post (empty ones stay hidden, step 9-6). */
 export async function listCategories(db: ContentDb) {
   return db

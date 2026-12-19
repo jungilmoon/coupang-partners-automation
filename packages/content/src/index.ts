@@ -56,6 +56,8 @@ export {
   listDeals,
   listForSitemap,
   listPublishedPosts,
+  pageGuides,
+  GUIDE_PAGE_SIZES,
   searchPublished,
   type PublicPost,
   type PublicPostType,

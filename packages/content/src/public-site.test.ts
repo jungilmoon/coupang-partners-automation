@@ -14,7 +14,9 @@ import {
   listCategories,
   listForSitemap,
   listPublishedPosts,
+  pageGuides,
   searchPublished,
+  GUIDE_PAGE_SIZES,
 } from "./public-site";
 
 const migrationsFolder = fileURLToPath(new URL("../../db/drizzle", import.meta.url));
@@ -234,6 +236,46 @@ describe("public-site", () => {
     it("returns nothing when no post is published", async () => {
       await setStatus(db, PUBLISHED_SLUG, "unpublished");
       expect(await listPublishedPosts(db)).toEqual([]);
+    });
+  });
+
+  describe("pageGuides (the /guide list: search, 20 a page, a chosen page size)", () => {
+    beforeEach(async () => {
+      await setStatus(db, DRAFT_SLUG, "published", new Date("2026-11-26T01:00:00Z"));
+      await setStatus(db, IN_REVIEW_SLUG, "published", new Date("2026-11-27T01:00:00Z"));
+    });
+
+    it("pages published guides newest first, 20 a page by default", async () => {
+      const r = await pageGuides(db, {});
+      expect(r.perPage).toBe(20);
+      expect(r).toMatchObject({ total: 3, page: 1, pageCount: 1 });
+      expect(r.posts.map((p) => p.slug)).toEqual([IN_REVIEW_SLUG, DRAFT_SLUG, PUBLISHED_SLUG]);
+    });
+
+    it("honours an allowed page size and page, clamping a page past the end and an unknown size", async () => {
+      expect(GUIDE_PAGE_SIZES).toEqual([10, 20, 50]);
+      const r = await pageGuides(db, { perPage: 10, page: 1 });
+      expect(r.perPage).toBe(10);
+      expect((await pageGuides(db, { perPage: 7 })).perPage).toBe(20);
+      const last = await pageGuides(db, { page: 99 });
+      expect(last.page).toBe(1);
+      expect(last.posts).toHaveLength(3);
+    });
+
+    it("searches the title and body (case-insensitive) and counts only the matches", async () => {
+      const row = await postBySlug(db, PUBLISHED_SLUG);
+      const word = row.title.slice(0, 4);
+      const r = await pageGuides(db, { q: word });
+      expect(r.posts.map((p) => p.slug)).toContain(PUBLISHED_SLUG);
+      expect(r.total).toBe(r.posts.length);
+      expect((await pageGuides(db, { q: "없는검색어zz" })).total).toBe(0);
+      // LIKE wildcards are literal.
+      expect((await pageGuides(db, { q: "%%" })).total).toBe(0);
+    });
+
+    it("never lists a post that is not published", async () => {
+      await setStatus(db, DRAFT_SLUG, "unpublished");
+      expect((await pageGuides(db, {})).posts.map((p) => p.slug)).not.toContain(DRAFT_SLUG);
     });
   });
 
