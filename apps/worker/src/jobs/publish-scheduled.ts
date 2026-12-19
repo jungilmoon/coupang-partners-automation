@@ -4,6 +4,7 @@ import { allChecksPassed, loadDraftForReview } from "@repo/content";
 import { getAutomation, getSettings, schema } from "@repo/db";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { runAutoApprove } from "./auto-approve";
+import { automationBudgetPaused } from "./budget-guard";
 import { kstDate } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
@@ -69,7 +70,9 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
   let videosQueued: number | null = null;
   if ((await getAutomation(db)).videoAutoCreate && deps.enqueueVideo) {
     videosQueued = 0;
-    for (const postId of publishedIds) {
+    // Step 15: nothing automatic starts while a daily cap is near its limit.
+    const paused = publishedIds.length > 0 && (await automationBudgetPaused(deps));
+    for (const postId of paused ? [] : publishedIds) {
       try {
         await deps.enqueueVideo("generate-video-script", { postId });
         videosQueued++;

@@ -54,6 +54,9 @@ import {
   setTriedByMe,
   updateDraft,
   type CheckResult,
+  recordDraftDecision,
+  recordVideoDecision,
+  recordVideoDecisionForPost,
 } from "@repo/content";
 import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, setAllAutoUpload, setAutomation, updateSettings, type PostStatus } from "@repo/db";
 import { refresh, updateTag } from "next/cache";
@@ -323,6 +326,8 @@ export async function regenerateDraftAction(postId: number): Promise<ActionResul
   } catch {
     return { error: "작업 큐(Redis)에 연결하지 못했습니다." };
   }
+  // Step 15: asking for a new draft is a human "fail" next to the current checks.
+  await recordDraftDecision(getDb(), { postId, human: "fail", now: new Date() });
   return { ok: true, message: "재생성을 요청했습니다. 잠시 후 새로 고침하세요." };
 }
 
@@ -419,6 +424,8 @@ export async function generateVideoScriptAction(_prev: ActionResult, formData: F
   } catch {
     return { error: QUEUE_ERROR };
   }
+  // Step 15: rewriting the script after QA is a human "fail" next to the QA verdict.
+  await recordVideoDecisionForPost(getDb(), { postId, human: "fail", now: new Date() });
   return { ok: true, message: `"${post.title}" 영상 대본 생성을 요청했습니다. 1분쯤 뒤 새로고침하세요.` };
 }
 
@@ -454,6 +461,8 @@ export async function renderVideoAction(videoId: number): Promise<ActionResult> 
   } catch {
     return { error: QUEUE_ERROR };
   }
+  // Step 15: re-rendering after QA is a human "fail" (no QA report yet: nothing recorded).
+  await recordVideoDecision(getDb(), { videoId, human: "fail", now: new Date() });
   refresh();
   return { ok: true, message: "렌더링을 요청했습니다. GitHub Actions에서 5분쯤 걸립니다. 끝나면 이 화면에서 영상을 볼 수 있습니다." };
 }
@@ -548,6 +557,8 @@ export async function uploadYoutubeAction(videoId: number, visibility: "private"
   const socialPostId = await createSocialPost(db, { videoId, platform: "youtube", visibility, title, caption: description, tags, now: new Date() });
   try {
     await enqueueVideo("upload-youtube", { socialPostId });
+    // Step 15: a person putting the video out publicly is a human "pass" next to the QA verdict.
+    if (visibility === "public") await recordVideoDecision(db, { videoId, human: "pass", now: new Date() });
   } catch {
     return { error: QUEUE_ERROR };
   }
@@ -611,6 +622,7 @@ export async function uploadThreadsAction(videoId: number): Promise<ActionResult
   const socialPostId = await createSocialPost(db, { videoId, platform: "threads", visibility: "public", title: null, caption, tags: [], now: new Date() });
   try {
     await enqueueVideo("upload-threads", { socialPostId });
+    await recordVideoDecision(db, { videoId, human: "pass", now: new Date() });
   } catch {
     await updateSocialPost(db, socialPostId, { status: "failed", error: QUEUE_ERROR });
     return { error: QUEUE_ERROR };
@@ -663,6 +675,7 @@ export async function uploadInstagramAction(videoId: number): Promise<ActionResu
   const socialPostId = await createSocialPost(db, { videoId, platform: "instagram", visibility: "public", title: null, caption, tags: [], now: new Date() });
   try {
     await enqueueVideo("upload-instagram", { socialPostId });
+    await recordVideoDecision(db, { videoId, human: "pass", now: new Date() });
   } catch {
     await updateSocialPost(db, socialPostId, { status: "failed", error: QUEUE_ERROR });
     return { error: QUEUE_ERROR };

@@ -1,11 +1,13 @@
-import { isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
+import { agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
 import { VIDEO_STATUS_LABELS, getAutomation, uploadAutomationState } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { setAllAutoUploadAction, setInstagramAutoUploadAction, setThreadsAutoUploadAction, setVideoAutoCreateAction, setYoutubeAutoUploadAction } from "../actions";
+import { AgreementNote } from "../agreement-note";
 import { AutomationSwitch } from "../automation-switch";
+import { BudgetPanel } from "../budget-panel";
 import { GenerateScriptForm } from "./forms";
 
 export const metadata = { title: "영상" };
@@ -33,7 +35,13 @@ export default async function VideosPage() {
   await requireAdmin("operator");
   await connection();
   const db = getDb();
-  const [videos, candidates, automation] = await Promise.all([listAdminVideos(db), listVideoCandidatePosts(db), getAutomation(db)]);
+  const [videos, candidates, automation, agreement, budget] = await Promise.all([
+    listAdminVideos(db),
+    listVideoCandidatePosts(db),
+    getAutomation(db),
+    agreementRate(db, { kind: "video" }),
+    budgetStatus(db, { now: new Date() }),
+  ]);
   const options = candidates.map((p) => ({
     id: p.id,
     title: p.title,
@@ -63,7 +71,14 @@ export default async function VideosPage() {
         description="유튜브·스레드·인스타그램 자동 업로드를 한 번에 켜고 끕니다. 켜면 QA를 통과한 영상이 세 곳에 공개로 올라갑니다. 아래에서 플랫폼별로 따로 바꿀 수도 있습니다. 틱톡·네이버 클립은 자동 업로드가 없어 '배포' 화면의 업로드 키트로 올립니다."
         turnOn={setAllAutoUploadAction.bind(null, true)}
         turnOff={setAllAutoUploadAction.bind(null, false)}
+        note={
+          <>
+            <AgreementNote rate={agreement.rate} n={agreement.n} what="QA 판정과 사람 판정" />
+            <p className="text-xs text-neutral-500">켜져 있어도 5개 중 1개는 올리지 않고 &ldquo;샘플 검수&rdquo;로 텔레그램에 알립니다. 직접 보고 올리면 일치율에 쌓입니다.</p>
+          </>
+        }
       />
+      <BudgetPanel status={budget} />
       <AutomationSwitch
         title="유튜브 쇼츠 자동 업로드"
         on={automation.youtubeAutoUpload}

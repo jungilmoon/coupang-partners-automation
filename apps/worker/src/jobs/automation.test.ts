@@ -86,3 +86,36 @@ describe("video auto-creation switch", () => {
     expect(video?.status).toBe("script");
   });
 });
+
+describe("budget guard on the automatic steps (step 15)", () => {
+  let db: TestDb;
+  const nearCap = () =>
+    db.insert(schema.apiUsage).values(Array.from({ length: 8 }, () => ({ provider: "github-actions", endpoint: "render", calledAt: AFTER_SLOT, status: "sent" })));
+  beforeEach(async () => {
+    db = await createSeededDb();
+  });
+
+  it("auto-approval, the publish-time video queue and the next chain step all wait while a cap is near", async () => {
+    await setAutomation(db, { draftAutoApprove: true, videoAutoCreate: true });
+    const earbudsId = (await postBySlug(db, EARBUDS)).id;
+    await schedulePost(db, (await postBySlug(db, "air-fryer-guide")).id, SLOT);
+    await nearCap();
+    const enqueueVideo = vi.fn(async (_name: string, _payload: { videoId?: number; postId?: number; socialPostId?: number }) => {});
+    const notify = vi.fn(async () => {});
+    const detail = await runPublishScheduled({ ...makeDeps(db, { now: AFTER_SLOT }), enqueueVideo, notify });
+    expect(detail).toMatchObject({ published: 1, videosQueued: 0 });
+    expect(detail).not.toHaveProperty("autoApproved");
+    expect((await postById(db, earbudsId)).status).toBe("draft");
+    expect(enqueueVideo).not.toHaveBeenCalled();
+    // One note for the day, however many steps were skipped.
+    expect(notify.mock.calls.filter((c) => String((c as unknown[])[0]).includes("멈췄"))).toHaveLength(1);
+
+    const airFryer = (await postBySlug(db, "air-fryer-guide")).id;
+    const script = await runVideoJob(
+      { name: "generate-video-script", payload: { postId: airFryer, trigger: "manual" }, attempt: 1 },
+      { ...makeDeps(db, { now: AFTER_SLOT }), enqueueVideo, notify },
+    );
+    expect(script.videoId).toBeTypeOf("number");
+    expect(enqueueVideo).not.toHaveBeenCalled();
+  });
+});

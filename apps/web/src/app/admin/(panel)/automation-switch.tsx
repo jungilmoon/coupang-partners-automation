@@ -1,4 +1,5 @@
 // Step 12d: an on/off switch for an automation (operator only; the action re-checks).
+import type { ReactNode } from "react";
 import type { ActionResult } from "./actions";
 import { ActionButton } from "./action-button";
 
@@ -9,7 +10,10 @@ export function AutomationSwitch({
   turnOn,
   turnOff,
   partial = false,
+  note,
 }: {
+  /** Step 15: e.g. the agreement rate, shown under the description. */
+  note?: ReactNode;
   title: string;
   on: boolean;
   /** Step 13-5: some (not all) of the switches this one controls are on. */
@@ -30,6 +34,7 @@ export function AutomationSwitch({
           </span>
         </p>
         <p className="text-xs text-neutral-500">{description}</p>
+        {note}
       </div>
       {on ? (
         <ActionButton action={turnOff} label="끄기" />
