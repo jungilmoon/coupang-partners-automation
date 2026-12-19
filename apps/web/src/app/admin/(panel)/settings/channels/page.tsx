@@ -19,6 +19,10 @@ const ERRORS: Record<string, string> = {
   "threads-config": "서버에 THREADS_APP_ID, THREADS_APP_SECRET, SOCIAL_TOKEN_KEY가 설정되어 있지 않습니다.",
   "threads-state": "연결 요청이 만료되었거나 맞지 않습니다. 다시 눌러 주세요.",
   "threads-denied": "스레드에서 권한을 허용하지 않았습니다.",
+  "instagram-config": "서버에 INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET, INSTAGRAM_LOGIN_CONFIG_ID, SOCIAL_TOKEN_KEY가 설정되어 있지 않습니다.",
+  "instagram-state": "연결 요청이 만료되었거나 맞지 않습니다. 다시 눌러 주세요.",
+  "instagram-denied": "인스타그램에서 권한을 허용하지 않았습니다.",
+  "instagram-exchange": "인스타그램 연결을 마무리하지 못했습니다. 로그인 화면에서 캐시픽 인스타그램 계정을 골랐는지, 계정이 프로페셔널(크리에이터·비즈니스)인지 확인하고 다시 시도하세요.",
   "threads-exchange": "스레드 연결을 마무리하지 못했습니다. 앱의 Threads 테스터로 등록·수락했는지 확인하고 다시 시도하세요.",
 };
 
@@ -29,6 +33,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/s
   const error = typeof sp.error === "string" ? sp.error : null;
   const youtube = accounts.find((a) => a.platform === "youtube");
   const threads = accounts.find((a) => a.platform === "threads");
+  const instagram = accounts.find((a) => a.platform === "instagram");
   const kst = (d: Date) => d.toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 
   return (
@@ -36,6 +41,7 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/s
       <h1 className="text-xl font-semibold">채널 연결</h1>
       {sp.connected === "youtube" && <p className="rounded bg-green-50 p-3 text-sm text-green-800">유튜브 채널을 연결했습니다.</p>}
       {sp.connected === "threads" && <p className="rounded bg-green-50 p-3 text-sm text-green-800">스레드 계정을 연결했습니다.</p>}
+      {sp.connected === "instagram" && <p className="rounded bg-green-50 p-3 text-sm text-green-800">인스타그램 계정을 연결했습니다.</p>}
       {error && (
         <p className="rounded bg-red-50 p-3 text-sm text-red-700">
           {ERRORS[error] ?? "연결에 실패했습니다."}
@@ -92,7 +98,34 @@ export default async function ChannelsPage({ searchParams }: PageProps<"/admin/s
           </>
         )}
       </section>
-      <p className="text-xs text-neutral-500">인스타그램 릴스는 다음 단계(13-3)에서 붙습니다. 틱톡과 네이버 클립은 업로드 키트(13-4)로 직접 올립니다.</p>
+      <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
+        <h2 className="font-semibold">{SOCIAL_PLATFORM_LABELS.instagram}</h2>
+        {instagram ? (
+          <>
+            <p>
+              연결됨: <strong>@{instagram.accountName}</strong> <span className="text-xs text-neutral-500">({kst(instagram.connectedAt)} 연결)</span>
+            </p>
+            <p className="text-xs text-neutral-500">토큰 만료: 만료 없음(Facebook 비즈니스 로그인 토큰). 연결이 취소되면 업로드가 실패하고 다시 연결하라고 알려 줍니다.</p>
+            <div className="flex gap-2">
+              <a href="/admin/settings/channels/instagram/start" className="btn">
+                다시 연결
+              </a>
+              <ActionButton action={disconnectSocialAction.bind(null, "instagram")} label="연결 끊기" />
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-neutral-500">
+              아직 연결하지 않았습니다. 캐시픽 인스타그램 계정을 프로페셔널(크리에이터·비즈니스)로 두고 누르세요. Facebook 비즈니스 로그인 화면에서 캐시픽 인스타그램 계정을
+              골라 권한을 허용하면 됩니다(페이스북 페이지는 필요 없습니다).
+            </p>
+            <a href="/admin/settings/channels/instagram/start" className="btn-primary w-fit">
+              인스타그램 연결
+            </a>
+          </>
+        )}
+      </section>
+      <p className="text-xs text-neutral-500">틱톡과 네이버 클립은 업로드 키트(13-4)로 직접 올립니다.</p>
     </div>
   );
 }

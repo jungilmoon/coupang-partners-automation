@@ -28,7 +28,9 @@ import {
   runVideoQaAction,
   setProductVideoImageAction,
   deleteThreadsAction,
+  markInstagramDeletedAction,
   updateYoutubeAction,
+  uploadInstagramAction,
   uploadThreadsAction,
   uploadYoutubeAction,
 } from "../../actions";
@@ -55,10 +57,11 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
   const [usage, socialPosts, accounts] = await Promise.all([ttsUsage(db, new Date()), listSocialPosts(db, video.id), listSocialAccounts(db)]);
   const youtube = accounts.find((a) => a.platform === "youtube");
   const threads = accounts.find((a) => a.platform === "threads");
+  const instagram = accounts.find((a) => a.platform === "instagram");
   // An upload still queued or running: its button shows "…올리는 중" and the page refreshes itself.
-  const busy = (platform: "youtube" | "threads") => socialPosts.some((p) => p.platform === platform && (p.status === "queued" || p.status === "uploading"));
+  const busy = (platform: "youtube" | "threads" | "instagram") => socialPosts.some((p) => p.platform === platform && (p.status === "queued" || p.status === "uploading"));
   // Remounts the buttons when the uploads change, so a held "…올리는 중" label clears once done.
-  const uploadKey = (platform: "youtube" | "threads") =>
+  const uploadKey = (platform: "youtube" | "threads" | "instagram") =>
     `${busy(platform)}-${socialPosts.filter((p) => p.platform === platform).map((p) => `${p.id}:${p.status}`).join(",")}`;
   // The bucket is private: the admin plays narration through a 10-minute signed URL.
   const r2 = r2CredentialsFromEnv(process.env);
@@ -259,7 +262,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
             </p>
           )}
           <p className="text-xs text-neutral-500">
-            스레드는 첫 줄 대가성 문구 → 훅 → &ldquo;답글 링크&rdquo; 안내 → 주제 태그 1개로 올리고(AI 생성 표시), 그 게시물에 /v 주소를 담은 답글을 답니다. 스레드에는
+            스레드는 첫 줄 대가성 문구 → 훅 → &ldquo;답글 링크&rdquo; 안내 → 해시태그(첫 태그가 주제)로 올리고(AI 생성 표시), 그 게시물에 /v 주소를 담은 답글을 답니다. 스레드에는
             비공개가 없으니, 시험으로 올렸다면 &ldquo;스레드에서 삭제&rdquo;로 지우세요.
           </p>
           {threads ? (
@@ -279,7 +282,29 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
               <Link href="/admin/settings/channels" className="underline">채널 연결</Link>에서 스레드를 연결하면 스레드에도 올릴 수 있습니다.
             </p>
           )}
-          <AutoRefresh active={busy("youtube") || busy("threads")} />
+          <p className="text-xs text-neutral-500">
+            인스타그램 릴스는 첫 줄 대가성 문구 → 훅 → &ldquo;프로필 링크 → 코드&rdquo; → 해시태그로, 표지(영상 첫 화면)와 AI 생성 표시를 함께 올리고 /v 주소를 담은
+            댓글을 답니다(인스타그램은 캡션·댓글 링크가 눌리지 않음). 비공개 업로드와 API 삭제가 없어서, 지우려면 인스타그램 앱에서 지운 뒤 &ldquo;인스타그램에서
+            지웠어요&rdquo;를 누르세요.
+          </p>
+          {instagram ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-neutral-500">인스타그램: @{instagram.accountName}</span>
+              <ActionButton
+                action={uploadInstagramAction.bind(null, video.id)}
+                label="인스타그램 릴스에 올리기"
+                key={`instagram-${uploadKey("instagram")}`}
+                pendingLabel="인스타그램에 올리는 중…"
+                busy={busy("instagram")}
+                holdOnSuccess
+              />
+            </div>
+          ) : (
+            <p className="text-xs text-neutral-500">
+              <Link href="/admin/settings/channels" className="underline">채널 연결</Link>에서 인스타그램을 연결하면 릴스에도 올릴 수 있습니다.
+            </p>
+          )}
+          <AutoRefresh active={busy("youtube") || busy("threads") || busy("instagram")} />
           {socialPosts.length > 0 && (
             <ul className="flex flex-col gap-1">
               {socialPosts.map((p) => (
@@ -297,6 +322,9 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
                     <ActionButton action={updateYoutubeAction.bind(null, p.id)} label="유튜브 정보 업데이트" />
                   )}
                   {p.platform === "threads" && p.status === "published" && <ActionButton action={deleteThreadsAction.bind(null, p.id)} label="스레드에서 삭제" />}
+                  {p.platform === "instagram" && p.status === "published" && (
+                    <ActionButton action={markInstagramDeletedAction.bind(null, p.id)} label="인스타그램에서 지웠어요" title="인스타그램 앱에서 지운 뒤 누르세요(기록만 바꿉니다)" />
+                  )}
                 </li>
               ))}
             </ul>

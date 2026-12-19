@@ -320,6 +320,8 @@ export const settings = pgTable(
     youtubeAutoUpload: boolean("youtube_auto_upload").notNull().default(false),
     // Step 13-2: the same for Threads (video post + link reply).
     threadsAutoUpload: boolean("threads_auto_upload").notNull().default(false),
+    /** Step 13-3: post QA-passed videos to Instagram Reels by themselves (off by default). */
+    instagramAutoUpload: boolean("instagram_auto_upload").notNull().default(false),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow()

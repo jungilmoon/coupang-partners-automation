@@ -4,7 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { setThreadsAutoUploadAction, setVideoAutoCreateAction, setYoutubeAutoUploadAction } from "../actions";
+import { setInstagramAutoUploadAction, setThreadsAutoUploadAction, setVideoAutoCreateAction, setYoutubeAutoUploadAction } from "../actions";
 import { AutomationSwitch } from "../automation-switch";
 import { GenerateScriptForm } from "./forms";
 
@@ -59,7 +59,7 @@ export default async function VideosPage() {
       <AutomationSwitch
         title="유튜브 쇼츠 자동 업로드"
         on={automation.youtubeAutoUpload}
-        description="켜면 QA를 통과한 영상을 유튜브에 공개로 바로 올립니다(설명·태그 20개·표지 포함). QA 실패나 일부 확인 못함 영상은 올리지 않고 텔레그램으로 확인을 요청합니다. 이미 공개로 올라간 영상은 다시 올리지 않고, 하루 10회까지입니다. 인스타그램 버튼과 전체 자동 업로드 버튼은 다음 단계에서 붙습니다."
+        description="켜면 QA를 통과한 영상을 유튜브에 공개로 바로 올립니다(설명·태그 20개·표지 포함). QA 실패나 일부 확인 못함 영상은 올리지 않고 텔레그램으로 확인을 요청합니다. 이미 공개로 올라간 영상은 다시 올리지 않고, 하루 10회까지입니다. 전체 자동 업로드 버튼은 다음 단계에서 붙습니다."
         turnOn={setYoutubeAutoUploadAction.bind(null, true)}
         turnOff={setYoutubeAutoUploadAction.bind(null, false)}
       />
@@ -69,6 +69,13 @@ export default async function VideosPage() {
         description="켜면 QA를 통과한 영상을 스레드에 올리고, 그 게시물에 /v 링크 답글을 답니다(스레드는 글 속 링크가 눌립니다). QA 실패나 일부 확인 못함 영상은 올리지 않고 텔레그램으로 확인을 요청합니다. 이미 올라간 영상은 다시 올리지 않고, 하루 10회까지입니다."
         turnOn={setThreadsAutoUploadAction.bind(null, true)}
         turnOff={setThreadsAutoUploadAction.bind(null, false)}
+      />
+      <AutomationSwitch
+        title="인스타그램 릴스 자동 업로드"
+        on={automation.instagramAutoUpload}
+        description="켜면 QA를 통과한 영상을 인스타그램 릴스로 올리고(표지 포함), /v 주소를 담은 댓글을 답니다. 인스타그램은 캡션·댓글 링크가 눌리지 않아 프로필 링크로 보냅니다. QA 실패나 일부 확인 못함 영상은 올리지 않고 텔레그램으로 확인을 요청합니다. 이미 올라갔거나 삭제됨으로 표시한 영상은 다시 올리지 않고, 하루 10회까지입니다."
+        turnOn={setInstagramAutoUploadAction.bind(null, true)}
+        turnOff={setInstagramAutoUploadAction.bind(null, false)}
       />
 
       <section className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">

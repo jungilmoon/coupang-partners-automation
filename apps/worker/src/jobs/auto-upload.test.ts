@@ -84,7 +84,7 @@ describe("autoUploadAfterQa", () => {
   it("queues Threads on its own switch, with the disclosure first and no title (13-2)", async () => {
     await saveSocialAccount(db, { platform: "threads", externalId: "1784", accountName: "cashpick.kr", token: "THAA", expiresAt: null, key: KEY, now: NOW });
     await setAutomation(db, { threadsAutoUpload: true });
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toEqual({ youtube: "off", threads: "queued" });
+    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toEqual({ youtube: "off", threads: "queued", instagram: "off" });
     const [row] = await posts();
     expect(row).toMatchObject({ platform: "threads", visibility: "public", status: "queued", title: null });
     expect(row!.caption.startsWith(DISCLOSURE_TEXT)).toBe(true);
@@ -94,9 +94,9 @@ describe("autoUploadAfterQa", () => {
   it("with both switches on, queues both and asks a person only once for a failed video", async () => {
     await saveSocialAccount(db, { platform: "threads", externalId: "1784", accountName: "cashpick.kr", token: "THAA", expiresAt: null, key: KEY, now: NOW });
     await setAutomation(db, { youtubeAutoUpload: true, threadsAutoUpload: true });
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "fail", retried: false })).toEqual({ youtube: "needs-review", threads: "needs-review" });
+    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "fail", retried: false })).toEqual({ youtube: "needs-review", threads: "needs-review", instagram: "off" });
     expect(notify).toHaveBeenCalledTimes(1);
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toEqual({ youtube: "queued", threads: "queued" });
+    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toEqual({ youtube: "queued", threads: "queued", instagram: "off" });
     expect(enqueueVideo).toHaveBeenCalledTimes(2);
   });
 
@@ -109,5 +109,19 @@ describe("autoUploadAfterQa", () => {
     // A post the operator deleted is not put back by the switch.
     await updateSocialPost(db, id, { status: "deleted" });
     expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).threads).toBe("already-uploaded");
+  });
+
+  it("queues an Instagram reel on its own switch: disclosure first, profile-link code, no title (13-3)", async () => {
+    await saveSocialAccount(db, { platform: "instagram", externalId: "1785", accountName: "cashpick.kr", token: "IG", expiresAt: null, key: KEY, now: NOW });
+    await setAutomation(db, { instagramAutoUpload: true });
+    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toEqual({ youtube: "off", threads: "off", instagram: "queued" });
+    const [row] = await posts();
+    expect(row).toMatchObject({ platform: "instagram", visibility: "public", status: "queued", title: null });
+    expect(row!.caption.startsWith(DISCLOSURE_TEXT)).toBe(true);
+    expect(row!.caption).toContain("프로필 링크 → 코드");
+    expect(enqueueVideo).toHaveBeenCalledWith("upload-instagram", { socialPostId: row!.id });
+    // Marked deleted by the operator (removed in the Instagram app): not posted again.
+    await updateSocialPost(db, row!.id, { status: "deleted" });
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).instagram).toBe("already-uploaded");
   });
 });

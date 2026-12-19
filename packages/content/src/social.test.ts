@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../../db/src/seed";
 import { DISCLOSURE_TEXT } from "./disclosure";
 import {
+  buildInstagramCaption,
+  buildInstagramComment,
   buildThreadsReply,
   buildThreadsText,
   buildYoutubeComment,
@@ -159,6 +161,35 @@ describe("Threads post and link reply (13-2)", () => {
     const r = buildThreadsReply({ code: "9TJ", siteHost: "cashpick.kr" });
     expect(r.split("\n")[0]).toBe(DISCLOSURE_TEXT);
     expect(r).toContain("https://cashpick.kr/v/9TJ");
+    expect(r.match(/https?:\/\//g)).toHaveLength(1);
+  });
+
+  it("Instagram caption (13-3): disclosure first, hook, the profile-link code and up to 15 hashtags, no URL or price", () => {
+    const c = buildInstagramCaption({ script, code: "9TJ" });
+    expect(c.split("\n")[0]).toBe(DISCLOSURE_TEXT);
+    expect(c).toContain(script.hook);
+    expect(c).toContain("프로필 링크 → 코드 9TJ");
+    const tags = c.match(/#\S+/g)!;
+    expect(tags[0]).toBe("#손이편한위생장갑");
+    expect(tags.slice(1, 4)).toEqual(["#쿠팡파트너스", "#캐시픽", "#구매가이드"]);
+    expect(tags).toContain("#EZn이지엔플러스");
+    expect(tags.length).toBeLessThanOrEqual(15);
+    expect(new Set(tags).size).toBe(tags.length);
+    expect(c.trim().split("\n").at(-1)).toBe(tags.join(" "));
+    expect([...c].length).toBeLessThanOrEqual(2200);
+    expect(c).not.toMatch(/https?:/);
+    expect(c).not.toMatch(/\d[\d,]*\s*원/);
+    expect(c).not.toMatch(/[<>]/);
+    const long = buildInstagramCaption({ script: { ...script, hook: "가".repeat(3000) }, code: "9TJ" });
+    expect([...long].length).toBeLessThanOrEqual(2200);
+    expect(long.startsWith(DISCLOSURE_TEXT)).toBe(true);
+  });
+
+  it("Instagram comment carries the disclosure, the /v address to copy and the profile-link hint", () => {
+    const r = buildInstagramComment({ code: "9TJ", siteHost: "cashpick.kr" });
+    expect(r.split("\n")[0]).toBe(DISCLOSURE_TEXT);
+    expect(r).toContain("https://cashpick.kr/v/9TJ");
+    expect(r).toContain("프로필 링크 → 코드 9TJ");
     expect(r.match(/https?:\/\//g)).toHaveLength(1);
   });
 });
