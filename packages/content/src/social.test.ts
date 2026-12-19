@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { seed } from "../../db/src/seed";
 import { DISCLOSURE_TEXT } from "./disclosure";
 import {
+  buildThreadsReply,
+  buildThreadsText,
   buildYoutubeComment,
   buildYoutubeText,
   createSocialPost,
@@ -119,6 +121,38 @@ describe("YouTube link comment (13-1e)", () => {
     expect(c).toContain("프로필 링크 → 코드 9TJ");
     expect(c).not.toMatch(/\d[\d,]*\s*원/);
     expect(c.length).toBeLessThan(500);
+  });
+});
+
+describe("Threads post and link reply (13-2)", () => {
+  const script = {
+    hook: "손이 편한 위생장갑, 고르기 전에 이것만 보세요",
+    scenes: [
+      { kind: "intro" as const, narration: "헷갈리시죠?", caption: "손이 편한 위생장갑" },
+      { kind: "product" as const, productId: 1, narration: "이지엔 플러스가 좋아요.", caption: "EZn이지엔 플러스" },
+      { kind: "summary" as const, narration: "포장부터 보세요.", caption: "포장 확인" },
+    ],
+  };
+
+  it("opens with the disclosure, then the hook, where the link is and one topic tag, within 500 characters", () => {
+    const t = buildThreadsText({ script, code: "9TJ" });
+    expect(t.split("\n")[0]).toBe(DISCLOSURE_TEXT);
+    expect(t).toContain(script.hook);
+    expect(t).toContain("답글");
+    expect(t.match(/#\S+/g)).toEqual(["#손이편한위생장갑"]);
+    expect([...t].length).toBeLessThanOrEqual(500);
+    expect(t).not.toMatch(/\d[\d,]*\s*원/);
+    expect(t).not.toMatch(/https?:/);
+    const long = buildThreadsText({ script: { ...script, hook: "가".repeat(600) }, code: "9TJ" });
+    expect([...long].length).toBeLessThanOrEqual(500);
+    expect(long.startsWith(DISCLOSURE_TEXT)).toBe(true);
+  });
+
+  it("the reply carries the disclosure and the /v address", () => {
+    const r = buildThreadsReply({ code: "9TJ", siteHost: "cashpick.kr" });
+    expect(r.split("\n")[0]).toBe(DISCLOSURE_TEXT);
+    expect(r).toContain("https://cashpick.kr/v/9TJ");
+    expect(r.match(/https?:\/\//g)).toHaveLength(1);
   });
 });
 

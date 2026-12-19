@@ -1,7 +1,8 @@
 // Step 13: clients for social uploads from the environment. Production refuses to run without
 // R2, the token key and the Google OAuth client, so an upload never fails half-configured.
-import { r2CredentialsFromEnv, socialTokenKeyFromEnv } from "@repo/content";
+import { presignR2Url, r2CredentialsFromEnv, socialTokenKeyFromEnv } from "@repo/content";
 import { createMemoryStorage, createR2Storage, type ObjectStorage } from "../voice/clients";
+import { createThreadsClient, type ThreadsClient } from "./threads";
 import { createYoutubeUploader, type YoutubeUploader } from "./youtube";
 
 type Env = Record<string, string | undefined>;
@@ -11,6 +12,10 @@ export interface SocialClients {
   storage: ObjectStorage;
   key: Buffer;
   youtube: (refreshToken: string) => YoutubeUploader;
+  /** Step 13-2: the Threads account's long-lived token and user id. */
+  threads: (token: string, userId: string) => ThreadsClient;
+  /** A 1-hour GET URL for an R2 object (Threads downloads the video from it); null without R2. */
+  presign: (key: string) => string | null;
 }
 
 export function createSocialClients(env: Env, { fetch = globalThis.fetch }: { fetch?: Fetch } = {}): SocialClients {
@@ -26,5 +31,7 @@ export function createSocialClients(env: Env, { fetch = globalThis.fetch }: { fe
     storage: r2 ? createR2Storage(r2, { fetch }) : createMemoryStorage(),
     key: key!,
     youtube: (refreshToken) => createYoutubeUploader({ clientId: clientId ?? "", clientSecret: clientSecret ?? "", refreshToken, fetch }),
+    threads: (token, userId) => createThreadsClient({ token, userId, fetch }),
+    presign: (objectKey) => (r2 ? presignR2Url(r2, { key: objectKey, expiresSec: 3600 }) : null),
   };
 }

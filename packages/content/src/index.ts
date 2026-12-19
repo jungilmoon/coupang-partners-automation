@@ -217,6 +217,8 @@ export {
 export { fetchCoupangImage } from "./coupang-image";
 export {
   buildYoutubeTags,
+  buildThreadsReply,
+  buildThreadsText,
   buildYoutubeComment,
   buildYoutubeText,
   createSocialPost,
@@ -232,5 +234,6 @@ export {
   listSocialPosts,
   saveSocialAccount,
   socialTokenKeyFromEnv,
+  updateSocialAccountToken,
   updateSocialPost,
 } from "./social";

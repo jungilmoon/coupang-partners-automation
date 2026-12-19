@@ -141,6 +141,13 @@
       "when": 1797668781187,
       "tag": "0019_moaning_expediter",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797672809945,
+      "tag": "0020_friendly_ultimates",
+      "breakpoints": true
     }
   ]
 }

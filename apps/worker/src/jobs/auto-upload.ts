@@ -1,7 +1,9 @@
-// Step 13-1d: the per-platform auto-upload switch. Runs after a QA job: a video whose QA verdict is
-// "pass" goes to YouTube as a public post (upload-youtube). Anything else waits for a person, who
-// gets a Telegram note. A later "all platforms" switch (13-5) will sit on top of these.
+// Step 13-1d / 13-2: the per-platform auto-upload switches. Runs after a QA job: a video whose QA
+// verdict is "pass" goes public to every platform whose switch is on (YouTube: upload-youtube,
+// Threads: upload-threads with the link reply). Anything else waits for a person, who gets one
+// Telegram note. A later "all platforms" switch (13-5) will sit on top of these.
 import {
+  buildThreadsText,
   buildYoutubeText,
   createSocialPost,
   getAdminVideo,
@@ -10,37 +12,72 @@ import {
   listSocialAccounts,
   type ContentDb,
 } from "@repo/content";
-import { getAutomation, schema } from "@repo/db";
-import { eq } from "drizzle-orm";
+import { getAutomation, schema, type SocialPlatform } from "@repo/db";
+import { and, eq } from "drizzle-orm";
 import type { JobDeps } from "./types";
 
 export type AutoUploadOutcome = "off" | "queued" | "needs-review" | "re-rendering" | "already-uploaded" | "no-channel" | "no-script" | "post-not-published";
+export type AutoUploadPlatform = Extract<SocialPlatform, "youtube" | "threads">;
+
+const NAMES: Record<AutoUploadPlatform, string> = { youtube: "유튜브", threads: "스레드" };
 
 export async function autoUploadAfterQa(
   deps: { db: ContentDb; now: () => Date; enqueueVideo?: JobDeps["enqueueVideo"]; notify?: JobDeps["notify"]; siteHost: string },
   { videoId, verdict, retried }: { videoId: number; verdict: "pass" | "fail" | "incomplete"; retried: boolean },
-): Promise<AutoUploadOutcome> {
+): Promise<Record<AutoUploadPlatform, AutoUploadOutcome>> {
   const { db } = deps;
-  if (!(await getAutomation(db)).youtubeAutoUpload || !deps.enqueueVideo) return "off";
+  const automation = await getAutomation(db);
+  const on = { youtube: automation.youtubeAutoUpload, threads: automation.threadsAutoUpload };
+  const result: Record<AutoUploadPlatform, AutoUploadOutcome> = { youtube: "off", threads: "off" };
+  const active = (Object.keys(on) as AutoUploadPlatform[]).filter((p) => on[p]);
+  if (active.length === 0 || !deps.enqueueVideo) return result;
+  const all = (o: AutoUploadOutcome) => {
+    for (const p of active) result[p] = o;
+    return result;
+  };
   // A render problem was re-queued: the next QA decides.
-  if (retried) return "re-rendering";
+  if (retried) return all("re-rendering");
   const video = await getAdminVideo(db, videoId);
-  if (!video?.script) return "no-script";
+  if (!video?.script) return all("no-script");
   const say = (title: string, detail: string) => deps.notify?.(title, detail).catch(() => undefined);
   if (verdict !== "pass") {
-    await say(`영상 ${video.code} 확인 필요`, `QA 판정이 "${verdict === "fail" ? "실패" : "일부 확인 못함"}"이라 유튜브에 자동으로 올리지 않았습니다. /admin/videos/${videoId}에서 QA 리포트를 보고 직접 올려 주세요.`);
-    return "needs-review";
+    const where = active.map((p) => NAMES[p]).join("·");
+    await say(`영상 ${video.code} 확인 필요`, `QA 판정이 "${verdict === "fail" ? "실패" : "일부 확인 못함"}"이라 ${where}에 자동으로 올리지 않았습니다. /admin/videos/${videoId}에서 QA 리포트를 보고 직접 올려 주세요.`);
+    return all("needs-review");
   }
-  if ((await hasPublicSocialPost(db, videoId, "youtube")) || (await hasActiveSocialPost(db, videoId, "youtube"))) return "already-uploaded";
-  // The description points at /v/<code>, which only opens for a published guide.
+  // The texts point at /v/<code>, which only opens for a published guide.
   const [post] = await db.select({ status: schema.posts.status }).from(schema.posts).where(eq(schema.posts.id, video.postId));
-  if (post?.status !== "published") return "post-not-published";
-  if (!(await listSocialAccounts(db)).some((a) => a.platform === "youtube")) {
-    await say(`영상 ${video.code} 유튜브 자동 업로드 못함`, "유튜브 채널이 연결되어 있지 않습니다. 채널 연결에서 유튜브를 연결하세요.");
-    return "no-channel";
+  const accounts = await listSocialAccounts(db);
+
+  for (const platform of active) {
+    // A post the operator deleted stays deleted: only a person uploads it again.
+    const deleted = await db
+      .select({ id: schema.socialPosts.id })
+      .from(schema.socialPosts)
+      .where(and(eq(schema.socialPosts.videoId, videoId), eq(schema.socialPosts.platform, platform), eq(schema.socialPosts.status, "deleted")));
+    if (deleted.length > 0 || (await hasPublicSocialPost(db, videoId, platform)) || (await hasActiveSocialPost(db, videoId, platform))) {
+      result[platform] = "already-uploaded";
+      continue;
+    }
+    if (post?.status !== "published") {
+      result[platform] = "post-not-published";
+      continue;
+    }
+    if (!accounts.some((a) => a.platform === platform)) {
+      await say(`영상 ${video.code} ${NAMES[platform]} 자동 업로드 못함`, `${NAMES[platform]} 계정이 연결되어 있지 않습니다. 채널 연결에서 ${NAMES[platform]}를 연결하세요.`);
+      result[platform] = "no-channel";
+      continue;
+    }
+    if (platform === "youtube") {
+      const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: deps.siteHost });
+      const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title, caption: description, tags, now: deps.now() });
+      await deps.enqueueVideo("upload-youtube", { socialPostId });
+    } else {
+      const caption = buildThreadsText({ script: video.script, code: video.code });
+      const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title: null, caption, tags: [], now: deps.now() });
+      await deps.enqueueVideo("upload-threads", { socialPostId });
+    }
+    result[platform] = "queued";
   }
-  const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: deps.siteHost });
-  const socialPostId = await createSocialPost(db, { videoId, platform: "youtube", visibility: "public", title, caption: description, tags, now: deps.now() });
-  await deps.enqueueVideo("upload-youtube", { socialPostId });
-  return "queued";
+  return result;
 }

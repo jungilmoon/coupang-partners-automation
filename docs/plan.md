@@ -957,7 +957,17 @@ YouTube(videos.insert, OAuth), Instagram Reels(media_type=REELS), Threads(VIDEO 
   - **링크 댓글(13-1e, 2026-12-19 운영자 요청):** 쇼츠의 설명·댓글 링크는 눌리지 않지만(2023-08 유튜브 정책) 주소를 복사할 수 있도록, 공개 업로드 뒤 채널 이름으로 댓글 하나를 답니다(`commentThreads.insert`, youtube.force-ssl 권한).
     - 내용: 대가성 문구(`DISCLOSURE_TEXT`) → `https://cashpick.kr/v/코드` → "프로필 링크 → 코드". 가격은 넣지 않습니다(`buildYoutubeComment`).
     - 영상마다 한 번만 답니다(`social_posts.comment_id`). 이미 공개된 영상은 "유튜브 정보 업데이트"를 누르면 댓글이 없을 때만 답니다. 비공개 업로드에는 달지 않습니다.
-    - **고정은 API로 할 수 없어서** 유튜브 스튜디오에서 사람이 고정합니다. 댓글 실패는 업로드 실패로 보지 않고 사유만 남깁니다. 하루 상한은 업로드와 같은 youtube-upload 기록에 30회로 둡니다.
+    - **고정은 API로 할 수 없어서** 유튜브 스튜디오에서 사람이 고정합니다.
+- **13-2 스레드(2026-12-19 시작):**
+  - 계정: 캐시픽 전용 스레드 계정(인스타그램 계정으로 만듦, 13-3 릴스에도 같은 인스타 계정을 프로페셔널로 바꿔 씀). Meta 개발자 앱 하나에 "Threads API 액세스" 사용 사례를 추가하고, 이 계정을 **Threads 테스터**로 등록하면 앱 심사 없이 내 계정에 올릴 수 있습니다.
+  - 권한: `threads_basic`, `threads_content_publish`, `threads_manage_replies`(링크 답글), `threads_delete`(테스트 삭제). 리디렉션 URI는 `https://cashpick.kr/admin/settings/channels/threads/callback`.
+  - 서버 키: `THREADS_APP_ID`, `THREADS_APP_SECRET`(새 비밀값, `SECRET_ENV_KEYS`에 추가). 토큰은 유튜브와 같이 `SOCIAL_TOKEN_KEY`로 암호화해 `social_accounts`에 둡니다.
+  - 연결: `/admin/settings/channels/threads/start` → threads.net OAuth → `callback`에서 state 확인 → 짧은 토큰을 60일 토큰으로 바꿔 저장(`requireAdmin("operator")`). 만료 7일 전부터 업로드할 때 갱신하고, 갱신하지 못하면 텔레그램으로 알립니다.
+  - 업로드(`upload-threads`, video 큐): R2의 `video.mp4`를 1시간짜리 서명 주소로 넘김 → 영상 컨테이너(`media_type=VIDEO`, 본문, AI 표시 필드는 구현 때 공식 문서로 확인) → 처리 완료(`FINISHED`)까지 대기 → 게시 → 같은 게시물에 **링크 답글**(`reply_to_id`, `https://cashpick.kr/v/코드`). 스레드는 글 속 링크가 눌립니다.
+  - 본문(500자 이하): 첫 줄 `DISCLOSURE_TEXT` → 훅 → "상품은 답글 링크에서" → 주제 태그 1개. 가격 없음. 업로드 직전에 첫 줄 대가성 문구를 다시 확인합니다.
+  - 테스트: 스레드에는 비공개가 없으므로 공개로 올린 뒤 어드민 "스레드에서 삭제"(API 삭제)로 지울 수 있게 합니다.
+  - 자동 업로드: 영상 화면에 "스레드 자동 업로드"(`settings.threads_auto_upload`, 기본 꺼짐) 버튼. 조건은 유튜브와 같습니다(QA 통과, 이미 올린 영상 제외, 실패 시 텔레그램).
+  - 하루 상한: 게시 10건, 답글 10건(`api_usage` threads). 공식 한도(24시간 게시 250건, 답글 1,000건)보다 훨씬 낮게 둡니다. 댓글 실패는 업로드 실패로 보지 않고 사유만 남깁니다. 하루 상한은 업로드와 같은 youtube-upload 기록에 30회로 둡니다.
 
 ### 14단계. 성과 루프
 

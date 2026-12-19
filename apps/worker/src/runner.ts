@@ -22,8 +22,9 @@ import { describeRenderError, runRenderVideo, type RenderDeps } from "./jobs/vid
 import { runQaVideo, type QaDeps } from "./jobs/video-qa";
 import { autoUploadAfterQa } from "./jobs/auto-upload";
 import { getVideoForQa } from "@repo/content";
+import { runDeleteThreads, runUploadThreads, type ThreadsDeps } from "./jobs/social-threads";
 import { runUpdateYoutube, runUploadYoutube, type YoutubeUploadDeps } from "./jobs/social-youtube";
-import { describeYoutubeError } from "@repo/video";
+import { describeThreadsError, describeYoutubeError } from "@repo/video";
 import { assertJobAllowed, assertReferenceJobAllowed } from "./schedule";
 import { sanitizeError } from "./sanitize";
 
@@ -109,13 +110,14 @@ export function describeVideoJobError(name: string, e: unknown): string {
   if (name === "generate-video-voice") return describeVoiceError(e);
   if (name === "render-video") return describeRenderError(e);
   if (name === "upload-youtube" || name === "update-youtube") return describeYoutubeError(e);
+  if (name === "upload-threads" || name === "delete-threads") return sanitizeError(describeThreadsError(e));
   return sanitizeError(e);
 }
 
 /** Step 11: admin-triggered video jobs, recorded in `jobs` like the others. Never retried. */
 export async function runVideoJob(
   { name, payload, attempt }: { name: VideoJobName; payload: VideoJobPayload; attempt: number },
-  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; social?: () => Omit<YoutubeUploadDeps, "db" | "now">; enqueueVideo?: JobDeps["enqueueVideo"]; notify?: JobDeps["notify"]; siteHost?: string },
+  deps: VideoDeps & { voice?: () => Omit<VoiceDeps, "db" | "now">; render?: () => Omit<RenderDeps, "db" | "now">; qa?: () => Omit<QaDeps, "db" | "now">; social?: () => Omit<YoutubeUploadDeps, "db" | "now"> & Pick<ThreadsDeps, "threads" | "presign">; enqueueVideo?: JobDeps["enqueueVideo"]; notify?: JobDeps["notify"]; siteHost?: string },
 ): Promise<JobDetail> {
   if (!isVideoJobName(name)) throw new Error(`Unknown video job "${String(name)}"`);
   const { db } = deps;
@@ -134,6 +136,11 @@ export async function runVideoJob(
       if (!deps.social) throw new Error("social clients are not configured");
       const run = name === "upload-youtube" ? runUploadYoutube : runUpdateYoutube;
       detail = await run({ db, now: deps.now, notify: deps.notify, siteHost: deps.siteHost, ...deps.social() }, { socialPostId: payload.socialPostId! });
+    } else if (name === "upload-threads" || name === "delete-threads") {
+      if (!deps.social) throw new Error("social clients are not configured");
+      const { key, threads, presign } = deps.social();
+      const run = name === "upload-threads" ? runUploadThreads : runDeleteThreads;
+      detail = await run({ db, now: deps.now, notify: deps.notify, siteHost: deps.siteHost, key, threads, presign }, { socialPostId: payload.socialPostId! });
     } else if (name === "qa-video") {
       if (!deps.qa) throw new Error("QA clients are not configured");
       detail = await runQaVideo({ db, now: deps.now, ...deps.qa() }, { videoId: payload.videoId! });
@@ -144,7 +151,7 @@ export async function runVideoJob(
       detail = await runGenerateVideoScript(deps, { postId: payload.postId! });
     }
     await finish({ status: "succeeded", detail });
-    // Step 13-1d: a QA-passed video goes to YouTube (public) when that switch is on.
+    // Step 13-1d / 13-2: a QA-passed video goes to YouTube / Threads (public) when those switches are on.
     if (name === "qa-video" && typeof detail.videoId === "number") {
       try {
         // The verdict stored with the report (one source of truth with evaluateQa).
@@ -155,7 +162,7 @@ export async function runVideoJob(
         );
       } catch (e) {
         console.warn(`[worker] auto-upload check failed for video ${detail.videoId}: ${sanitizeError(e)}`);
-        await deps.notify?.("유튜브 자동 업로드 확인 실패", `영상 #${detail.videoId}: ${sanitizeError(e)}`).catch(() => undefined);
+        await deps.notify?.("자동 업로드 확인 실패", `영상 #${detail.videoId}: ${sanitizeError(e)}`).catch(() => undefined);
       }
     }
     // Step 12d: with the video switch on, each step queues the next (the render callback queues QA).

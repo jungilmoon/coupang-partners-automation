@@ -121,16 +121,17 @@ describe("createAlerter: secrets never reach Telegram", () => {
       RENDER_CALLBACK_SECRET: "render-cb-secret-123456",
       GOOGLE_OAUTH_CLIENT_SECRET: "GOCSPX-oauth-secret-1",
       SOCIAL_TOKEN_KEY: "c29jaWFsLXRva2VuLWtleQ==",
+      THREADS_APP_SECRET: "threads-app-secret-123456",
       DATABASE_URL: "postgresql://postgres.abc:SuperS3cretPw@aws-0.pooler.supabase.com:5432/postgres",
     };
     const fetchMock = okFetch();
     const alerter = createAlerter({ env, fetch: fetchMock as unknown as typeof fetch });
     await alerter.notify({
       title: "오류",
-      detail: "rv-0123456789abcdef cp-secret-zzzz cp-access-yyyy plainkey-without-prefix eyJtunneltoken SuperS3cretPw yt-key-123456 gm-key-123456 tts-key-123456 r2-access-123456 r2-secret-123456 cf-ai-token-123456 github_pat_render_123456 render-cb-secret-123456 GOCSPX-oauth-secret-1 c29jaWFsLXRva2VuLWtleQ==",
+      detail: "rv-0123456789abcdef cp-secret-zzzz cp-access-yyyy plainkey-without-prefix eyJtunneltoken SuperS3cretPw yt-key-123456 gm-key-123456 tts-key-123456 r2-access-123456 r2-secret-123456 cf-ai-token-123456 github_pat_render_123456 render-cb-secret-123456 GOCSPX-oauth-secret-1 c29jaWFsLXRva2VuLWtleQ== threads-app-secret-123456",
     });
     const body = rawBody(fetchMock);
-    for (const v of ["rv-0123456789abcdef", "cp-secret-zzzz", "cp-access-yyyy", "plainkey-without-prefix", "eyJtunneltoken", "SuperS3cretPw", "yt-key-123456", "gm-key-123456", "tts-key-123456", "r2-access-123456", "r2-secret-123456", "cf-ai-token-123456", "github_pat_render_123456", "render-cb-secret-123456", "GOCSPX-oauth-secret-1", "c29jaWFsLXRva2VuLWtleQ=="]) {
+    for (const v of ["rv-0123456789abcdef", "cp-secret-zzzz", "cp-access-yyyy", "plainkey-without-prefix", "eyJtunneltoken", "SuperS3cretPw", "yt-key-123456", "gm-key-123456", "tts-key-123456", "r2-access-123456", "r2-secret-123456", "cf-ai-token-123456", "github_pat_render_123456", "render-cb-secret-123456", "GOCSPX-oauth-secret-1", "c29jaWFsLXRva2VuLWtleQ==", "threads-app-secret-123456"]) {
       expect(body).not.toContain(v);
     }
   });

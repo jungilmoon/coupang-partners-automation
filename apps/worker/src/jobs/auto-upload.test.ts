@@ -40,14 +40,14 @@ describe("autoUploadAfterQa", () => {
   const posts = () => db.select().from(schema.socialPosts).where(eq(schema.socialPosts.videoId, videoId));
 
   it("does nothing while the switch is off", async () => {
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toBe("off");
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("off");
     expect(enqueueVideo).not.toHaveBeenCalled();
     expect(await posts()).toEqual([]);
   });
 
   it("queues a public YouTube upload for a QA-passed video, with the full text and 20 tags", async () => {
     await setAutomation(db, { youtubeAutoUpload: true });
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toBe("queued");
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("queued");
     const [row] = await posts();
     expect(row).toMatchObject({ platform: "youtube", visibility: "public", status: "queued" });
     expect(row!.caption.startsWith(DISCLOSURE_TEXT)).toBe(true);
@@ -58,7 +58,7 @@ describe("autoUploadAfterQa", () => {
   it("does not upload a video that failed QA or was not fully checked, and asks a person", async () => {
     await setAutomation(db, { youtubeAutoUpload: true });
     for (const verdict of ["fail", "incomplete"] as const) {
-      expect(await autoUploadAfterQa(deps(), { videoId, verdict, retried: false })).toBe("needs-review");
+      expect((await autoUploadAfterQa(deps(), { videoId, verdict, retried: false })).youtube).toBe("needs-review");
     }
     expect(enqueueVideo).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledTimes(2);
@@ -66,18 +66,48 @@ describe("autoUploadAfterQa", () => {
 
   it("waits for the automatic re-render's QA, never uploads twice, and needs a connected channel", async () => {
     await setAutomation(db, { youtubeAutoUpload: true });
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "fail", retried: true })).toBe("re-rendering");
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "fail", retried: true })).youtube).toBe("re-rendering");
     const id = await createSocialPost(db, { videoId, platform: "youtube", visibility: "public", title: "t", caption: DISCLOSURE_TEXT, tags: [], now: NOW });
     await updateSocialPost(db, id, { status: "published" });
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toBe("already-uploaded");
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("already-uploaded");
     await db.delete(schema.socialPosts);
     const [video] = await db.select().from(schema.videos).where(eq(schema.videos.id, videoId));
     await db.update(schema.posts).set({ status: "unpublished" }).where(eq(schema.posts.id, video!.postId));
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toBe("post-not-published");
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("post-not-published");
     await db.update(schema.posts).set({ status: "published" }).where(eq(schema.posts.id, video!.postId));
     await db.delete(schema.socialAccounts);
-    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toBe("no-channel");
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("no-channel");
     expect(enqueueVideo).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("queues Threads on its own switch, with the disclosure first and no title (13-2)", async () => {
+    await saveSocialAccount(db, { platform: "threads", externalId: "1784", accountName: "cashpick.kr", token: "THAA", expiresAt: null, key: KEY, now: NOW });
+    await setAutomation(db, { threadsAutoUpload: true });
+    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toEqual({ youtube: "off", threads: "queued" });
+    const [row] = await posts();
+    expect(row).toMatchObject({ platform: "threads", visibility: "public", status: "queued", title: null });
+    expect(row!.caption.startsWith(DISCLOSURE_TEXT)).toBe(true);
+    expect(enqueueVideo).toHaveBeenCalledWith("upload-threads", { socialPostId: row!.id });
+  });
+
+  it("with both switches on, queues both and asks a person only once for a failed video", async () => {
+    await saveSocialAccount(db, { platform: "threads", externalId: "1784", accountName: "cashpick.kr", token: "THAA", expiresAt: null, key: KEY, now: NOW });
+    await setAutomation(db, { youtubeAutoUpload: true, threadsAutoUpload: true });
+    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "fail", retried: false })).toEqual({ youtube: "needs-review", threads: "needs-review" });
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).toEqual({ youtube: "queued", threads: "queued" });
+    expect(enqueueVideo).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not post to Threads twice", async () => {
+    await saveSocialAccount(db, { platform: "threads", externalId: "1784", accountName: "cashpick.kr", token: "THAA", expiresAt: null, key: KEY, now: NOW });
+    await setAutomation(db, { threadsAutoUpload: true });
+    const id = await createSocialPost(db, { videoId, platform: "threads", visibility: "public", title: null, caption: DISCLOSURE_TEXT, tags: [], now: NOW });
+    await updateSocialPost(db, id, { status: "published" });
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).threads).toBe("already-uploaded");
+    // A post the operator deleted is not put back by the switch.
+    await updateSocialPost(db, id, { status: "deleted" });
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).threads).toBe("already-uploaded");
   });
 });
