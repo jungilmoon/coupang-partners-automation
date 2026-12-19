@@ -21,6 +21,7 @@ import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../../action-button";
+import { AutoRefresh } from "../../auto-refresh";
 import {
   generateVideoVoiceAction,
   renderVideoAction,
@@ -54,6 +55,11 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
   const [usage, socialPosts, accounts] = await Promise.all([ttsUsage(db, new Date()), listSocialPosts(db, video.id), listSocialAccounts(db)]);
   const youtube = accounts.find((a) => a.platform === "youtube");
   const threads = accounts.find((a) => a.platform === "threads");
+  // An upload still queued or running: its button shows "…올리는 중" and the page refreshes itself.
+  const busy = (platform: "youtube" | "threads") => socialPosts.some((p) => p.platform === platform && (p.status === "queued" || p.status === "uploading"));
+  // Remounts the buttons when the uploads change, so a held "…올리는 중" label clears once done.
+  const uploadKey = (platform: "youtube" | "threads") =>
+    `${busy(platform)}-${socialPosts.filter((p) => p.platform === platform).map((p) => `${p.id}:${p.status}`).join(",")}`;
   // The bucket is private: the admin plays narration through a 10-minute signed URL.
   const r2 = r2CredentialsFromEnv(process.env);
   const voiceUrl = video.voiceKey && r2 ? presignR2Url(r2, { key: video.voiceKey, expiresSec: 600 }) : null;
@@ -230,8 +236,22 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
           {youtube ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-neutral-500">유튜브: {youtube.accountName}</span>
-              <ActionButton action={uploadYoutubeAction.bind(null, video.id, "private")} label="유튜브에 비공개로 올리기" />
-              <ActionButton action={uploadYoutubeAction.bind(null, video.id, "public")} label="유튜브에 공개로 올리기" />
+              <ActionButton
+                action={uploadYoutubeAction.bind(null, video.id, "private")}
+                label="유튜브에 비공개로 올리기"
+                key={`youtube-private-${uploadKey("youtube")}`}
+                pendingLabel="유튜브에 올리는 중…"
+                busy={busy("youtube")}
+                holdOnSuccess
+              />
+              <ActionButton
+                action={uploadYoutubeAction.bind(null, video.id, "public")}
+                label="유튜브에 공개로 올리기"
+                key={`youtube-public-${uploadKey("youtube")}`}
+                pendingLabel="유튜브에 올리는 중…"
+                busy={busy("youtube")}
+                holdOnSuccess
+              />
             </div>
           ) : (
             <p className="text-xs text-neutral-500">
@@ -245,13 +265,21 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
           {threads ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-neutral-500">스레드: @{threads.accountName}</span>
-              <ActionButton action={uploadThreadsAction.bind(null, video.id)} label="스레드에 올리기" />
+              <ActionButton
+                action={uploadThreadsAction.bind(null, video.id)}
+                label="스레드에 올리기"
+                key={`threads-${uploadKey("threads")}`}
+                pendingLabel="스레드에 올리는 중…"
+                busy={busy("threads")}
+                holdOnSuccess
+              />
             </div>
           ) : (
             <p className="text-xs text-neutral-500">
               <Link href="/admin/settings/channels" className="underline">채널 연결</Link>에서 스레드를 연결하면 스레드에도 올릴 수 있습니다.
             </p>
           )}
+          <AutoRefresh active={busy("youtube") || busy("threads")} />
           {socialPosts.length > 0 && (
             <ul className="flex flex-col gap-1">
               {socialPosts.map((p) => (
