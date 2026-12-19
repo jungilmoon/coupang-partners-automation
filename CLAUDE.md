@@ -172,6 +172,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 업로드 키트와 배포 화면(13-4, `/admin/distribution`, 메뉴 "배포"): 렌더링이 끝난 영상마다 플랫폼 5개(유튜브·스레드·인스타그램·틱톡·네이버 클립)의 최신 게시 상태와 링크를 봅니다(`listDistribution`).
   - 틱톡·네이버 클립은 API가 없어 사람이 올립니다. 키트는 MP4·표지 내려받기(R2 1시간 서명 주소, `presignR2Url`의 `responseContentDisposition`으로 파일 이름 지정, 서버를 거치지 않음), 복사용 글(`buildTiktokCaption`, `buildNaverClipText`: 첫 줄 대가성 문구 → 훅 → 프로필 링크 → 코드 → 해시태그 5개, 가격·URL 없음), 확인 목록(AI 표시, 광고 표시, 프로필 링크)입니다.
   - "올렸어요"는 `recordManualPost`로 `social_posts`(플랫폼 `tiktok`/`naver_clip`, 공개, 올라감)를 남기고 영상을 `distributed`로 바꿉니다. 게시물 주소는 선택이고 `isManualPostUrl`(https, 틱톡은 tiktok.com, 클립은 naver.com·naver.me)만 받습니다. "기록 지우기"(`deleteManualPost`)는 이 두 플랫폼 기록만 지웁니다. 자동 업로드 대상이 아닙니다.
+  - **틱톡·클립 자동 업로드는 만들지 않습니다**(2026-12-20 운영자 결정). 틱톡 가이드라인이 내 계정에 올리는 도구를 허용하지 않고, 클립은 API가 없습니다. 브라우저 자동 조작도 하지 않습니다. 틱톡은 키트 + TikTok Studio 예약 게시로 올립니다.
+- 전체 자동 업로드(13-5): 영상 화면 맨 위 버튼이 `setAllAutoUpload`로 유튜브·스레드·인스타그램 자동 업로드 설정 셋을 함께 바꿉니다(별도 설정 칸 없음, `UPLOAD_AUTOMATION_KEYS`). 상태는 `uploadAutomationState`(all/some/off)로 "켜짐/일부 켜짐/꺼짐"을 보이고, 켤 때 연결 안 된 채널을 알려 줍니다.
 
 ## 어드민 (`apps/web/src/app/admin`)
 - 인증

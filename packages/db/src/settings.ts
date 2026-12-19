@@ -127,3 +127,17 @@ export async function setAutomation<T extends PgQueryResultHKT>(
   }
   return getAutomation(db);
 }
+
+/** Step 13-5: the per-platform auto-upload switches the "전체 자동 업로드" button turns together. */
+export const UPLOAD_AUTOMATION_KEYS = ["youtubeAutoUpload", "threadsAutoUpload", "instagramAutoUpload"] as const;
+
+/** "all" when every platform uploads by itself, "off" when none does, "some" in between. */
+export function uploadAutomationState(a: Automation): "all" | "some" | "off" {
+  const on = UPLOAD_AUTOMATION_KEYS.filter((k) => a[k]).length;
+  return on === UPLOAD_AUTOMATION_KEYS.length ? "all" : on === 0 ? "off" : "some";
+}
+
+/** Turns all the platform auto-upload switches on or off at once (no setting of its own). */
+export async function setAllAutoUpload<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>, on: boolean): Promise<Automation> {
+  return setAutomation(db, Object.fromEntries(UPLOAD_AUTOMATION_KEYS.map((k) => [k, on])) as Partial<Automation>);
+}

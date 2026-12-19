@@ -1,10 +1,10 @@
 import { isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
-import { VIDEO_STATUS_LABELS, getAutomation } from "@repo/db";
+import { VIDEO_STATUS_LABELS, getAutomation, uploadAutomationState } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { setInstagramAutoUploadAction, setThreadsAutoUploadAction, setVideoAutoCreateAction, setYoutubeAutoUploadAction } from "../actions";
+import { setAllAutoUploadAction, setInstagramAutoUploadAction, setThreadsAutoUploadAction, setVideoAutoCreateAction, setYoutubeAutoUploadAction } from "../actions";
 import { AutomationSwitch } from "../automation-switch";
 import { GenerateScriptForm } from "./forms";
 
@@ -57,9 +57,17 @@ export default async function VideosPage() {
         turnOff={setVideoAutoCreateAction.bind(null, false)}
       />
       <AutomationSwitch
+        title="전체 자동 업로드"
+        on={uploadAutomationState(automation) === "all"}
+        partial={uploadAutomationState(automation) === "some"}
+        description="유튜브·스레드·인스타그램 자동 업로드를 한 번에 켜고 끕니다. 켜면 QA를 통과한 영상이 세 곳에 공개로 올라갑니다. 아래에서 플랫폼별로 따로 바꿀 수도 있습니다. 틱톡·네이버 클립은 자동 업로드가 없어 '배포' 화면의 업로드 키트로 올립니다."
+        turnOn={setAllAutoUploadAction.bind(null, true)}
+        turnOff={setAllAutoUploadAction.bind(null, false)}
+      />
+      <AutomationSwitch
         title="유튜브 쇼츠 자동 업로드"
         on={automation.youtubeAutoUpload}
-        description="켜면 QA를 통과한 영상을 유튜브에 공개로 바로 올립니다(설명·태그 20개·표지 포함). QA 실패나 일부 확인 못함 영상은 올리지 않고 텔레그램으로 확인을 요청합니다. 이미 공개로 올라간 영상은 다시 올리지 않고, 하루 10회까지입니다. 전체 자동 업로드 버튼은 다음 단계에서 붙습니다."
+        description="켜면 QA를 통과한 영상을 유튜브에 공개로 바로 올립니다(설명·태그 20개·표지 포함). QA 실패나 일부 확인 못함 영상은 올리지 않고 텔레그램으로 확인을 요청합니다. 이미 공개로 올라간 영상은 다시 올리지 않고, 하루 10회까지입니다."
         turnOn={setYoutubeAutoUploadAction.bind(null, true)}
         turnOff={setYoutubeAutoUploadAction.bind(null, false)}
       />
