@@ -18,6 +18,8 @@ export const NAV = [
   { href: "/deals", label: "오늘의 특가" },
   { href: "/guide", label: "구매 가이드" },
   { href: "/review", label: "리뷰" },
+  // The SNS profile landing (still noindex), in the menu since 2026-12-19 (operator request).
+  { href: "/links", label: "영상으로 보기" },
   { href: "/search", label: "검색" },
 ] as const;
 

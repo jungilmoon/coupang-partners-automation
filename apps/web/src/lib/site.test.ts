@@ -1,7 +1,7 @@
 // Step 9: Google Search Console and Naver Search Advisor ownership meta tags, from env.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { siteVerification } from "./site";
+import { NAV, siteVerification } from "./site";
 
 describe("siteVerification", () => {
   it("is undefined when neither verification code is set", () => {
@@ -49,5 +49,13 @@ describe("siteVerification", () => {
   it("lives in a module tests can import (no server-only import)", () => {
     const source = readFileSync(new URL("./site.ts", import.meta.url), "utf8");
     expect(source).not.toMatch(/["']server-only["']/);
+  });
+});
+
+describe("NAV", () => {
+  it("links the video landing (/links) as 영상으로 보기, before search", () => {
+    const hrefs = NAV.map((n) => n.href);
+    expect(NAV.find((n) => n.href === "/links")?.label).toBe("영상으로 보기");
+    expect(hrefs.indexOf("/links")).toBe(hrefs.indexOf("/search") - 1);
   });
 });
