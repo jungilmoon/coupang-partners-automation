@@ -53,7 +53,7 @@ import {
   updateDraft,
   type CheckResult,
 } from "@repo/content";
-import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, setAutomation, updateSettings, type PostStatus } from "@repo/db";
+import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, setAllAutoUpload, setAutomation, updateSettings, type PostStatus } from "@repo/db";
 import { refresh, updateTag } from "next/cache";
 import { JOB_NAMES, type JobName } from "@repo/jobs";
 import { requireAdmin } from "@/lib/auth";
@@ -726,4 +726,29 @@ export async function deleteManualPostAction(socialPostId: number): Promise<Acti
   if (!(await deleteManualPost(getDb(), socialPostId))) return { error: "지울 수 있는 기록이 아닙니다." };
   refresh();
   return { ok: true, message: "기록을 지웠습니다." };
+}
+
+/** Step 13-5: turns the YouTube, Threads and Instagram auto-upload switches on or off together. */
+export async function setAllAutoUploadAction(on: boolean): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const db = getDb();
+  await setAllAutoUpload(db, on);
+  refresh();
+  if (!on) return { ok: true, message: "전체 자동 업로드를 껐습니다. 유튜브·스레드·인스타그램 모두 영상 상세에서 직접 올립니다." };
+  const connected = new Set((await listSocialAccounts(db)).map((a) => a.platform));
+  const missing = (
+    [
+      ["youtube", "유튜브"],
+      ["threads", "스레드"],
+      ["instagram", "인스타그램"],
+    ] as const
+  )
+    .filter(([p]) => !connected.has(p))
+    .map(([, name]) => name);
+  return {
+    ok: true,
+    message:
+      "전체 자동 업로드를 켰습니다. QA를 통과한 영상은 유튜브·스레드·인스타그램에 공개로 올라갑니다(틱톡·클립은 배포 화면의 업로드 키트)." +
+      (missing.length ? ` 연결되지 않은 채널: ${missing.join("·")} — 채널 연결에서 연결해야 올라갑니다.` : ""),
+  };
 }

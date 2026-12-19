@@ -10,10 +10,13 @@ import {
   DEFAULT_SETTINGS,
   SETTINGS_LIMITS,
   SettingsValidationError,
+  UPLOAD_AUTOMATION_KEYS,
   getAutomation,
   getSettings,
+  setAllAutoUpload,
   setAutomation,
   updateSettings,
+  uploadAutomationState,
   type Settings,
 } from "./settings";
 
@@ -181,6 +184,18 @@ describe("automation switches (step 12d)", () => {
     expect(await setAutomation(db, { videoAutoCreate: true })).toMatchObject({ draftAutoApprove: true, videoAutoCreate: true });
     expect(await setAutomation(db, { draftAutoApprove: false })).toMatchObject({ draftAutoApprove: false, videoAutoCreate: true });
     expect((await getSettings(db)).dailyPublishLimit).toBe(5);
+  });
+
+  it("the all-platforms switch (13-5) turns the three upload switches together and reports some/all/none", async () => {
+    expect(uploadAutomationState(await getAutomation(db))).toBe("off");
+    await setAutomation(db, { threadsAutoUpload: true });
+    expect(uploadAutomationState(await getAutomation(db))).toBe("some");
+    const on = await setAllAutoUpload(db, true);
+    expect(on).toMatchObject({ youtubeAutoUpload: true, threadsAutoUpload: true, instagramAutoUpload: true, draftAutoApprove: false, videoAutoCreate: false });
+    expect(uploadAutomationState(on)).toBe("all");
+    expect(UPLOAD_AUTOMATION_KEYS).toEqual(["youtubeAutoUpload", "threadsAutoUpload", "instagramAutoUpload"]);
+    const off = await setAllAutoUpload(db, false);
+    expect(uploadAutomationState(off)).toBe("off");
   });
 
   it("accept booleans only", async () => {

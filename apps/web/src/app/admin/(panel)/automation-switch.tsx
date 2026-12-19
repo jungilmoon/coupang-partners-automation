@@ -8,9 +8,12 @@ export function AutomationSwitch({
   description,
   turnOn,
   turnOff,
+  partial = false,
 }: {
   title: string;
   on: boolean;
+  /** Step 13-5: some (not all) of the switches this one controls are on. */
+  partial?: boolean;
   description: string;
   turnOn: () => Promise<ActionResult>;
   turnOff: () => Promise<ActionResult>;
@@ -22,11 +25,22 @@ export function AutomationSwitch({
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="font-semibold">
           {title}:{" "}
-          <span className={on ? "text-green-700 dark:text-green-400" : "text-neutral-500"}>{on ? "켜짐" : "꺼짐"}</span>
+          <span className={on ? "text-green-700 dark:text-green-400" : partial ? "text-amber-700 dark:text-amber-400" : "text-neutral-500"}>
+            {on ? "켜짐" : partial ? "일부 켜짐" : "꺼짐"}
+          </span>
         </p>
         <p className="text-xs text-neutral-500">{description}</p>
       </div>
-      {on ? <ActionButton action={turnOff} label="끄기" /> : <ActionButton action={turnOn} label="켜기" />}
+      {on ? (
+        <ActionButton action={turnOff} label="끄기" />
+      ) : partial ? (
+        <span className="flex gap-2">
+          <ActionButton action={turnOn} label="모두 켜기" />
+          <ActionButton action={turnOff} label="모두 끄기" />
+        </span>
+      ) : (
+        <ActionButton action={turnOn} label="켜기" />
+      )}
     </section>
   );
 }
