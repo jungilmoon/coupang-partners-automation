@@ -964,7 +964,7 @@ YouTube(videos.insert, OAuth), Instagram Reels(media_type=REELS), Threads(VIDEO 
   - 서버 키: `THREADS_APP_ID`, `THREADS_APP_SECRET`(새 비밀값, `SECRET_ENV_KEYS`에 추가). 토큰은 유튜브와 같이 `SOCIAL_TOKEN_KEY`로 암호화해 `social_accounts`에 둡니다.
   - 연결: `/admin/settings/channels/threads/start` → threads.net OAuth → `callback`에서 state 확인 → 짧은 토큰을 60일 토큰으로 바꿔 저장(`requireAdmin("operator")`). 만료 7일 전부터 업로드할 때 갱신하고, 갱신하지 못하면 텔레그램으로 알립니다.
   - 업로드(`upload-threads`, video 큐): R2의 `video.mp4`를 1시간짜리 서명 주소로 넘김 → 영상 컨테이너(`media_type=VIDEO`, 본문, AI 표시 필드는 구현 때 공식 문서로 확인) → 처리 완료(`FINISHED`)까지 대기 → 게시 → 같은 게시물에 **링크 답글**(`reply_to_id`, `https://cashpick.kr/v/코드`). 스레드는 글 속 링크가 눌립니다.
-  - 본문(500자 이하): 첫 줄 `DISCLOSURE_TEXT` → 훅 → "상품은 답글 링크에서" → 주제 태그 1개. 가격 없음. 업로드 직전에 첫 줄 대가성 문구를 다시 확인합니다.
+  - 본문(500자 이하): 첫 줄 `DISCLOSURE_TEXT` → 훅 → "상품은 답글 링크에서" → 해시태그 최대 10개(2026-12-19 운영자 요청, 유튜브 한글 태그 순서: 주제·쿠팡파트너스·캐시픽·구매가이드·상품. 스레드는 첫 태그만 주제로 인정하고 나머지는 글자로 보임). 가격 없음. 업로드 직전에 첫 줄 대가성 문구를 다시 확인합니다.
   - 테스트: 스레드에는 비공개가 없으므로 공개로 올린 뒤 어드민 "스레드에서 삭제"(API 삭제)로 지울 수 있게 합니다.
   - 자동 업로드: 영상 화면에 "스레드 자동 업로드"(`settings.threads_auto_upload`, 기본 꺼짐) 버튼. 조건은 유튜브와 같습니다(QA 통과, 이미 올린 영상 제외, 실패 시 텔레그램).
   - 하루 상한: 게시 10건, 답글 10건(`api_usage` threads). 공식 한도(24시간 게시 250건, 답글 1,000건)보다 훨씬 낮게 둡니다. 댓글 실패는 업로드 실패로 보지 않고 사유만 남깁니다. 하루 상한은 업로드와 같은 youtube-upload 기록에 30회로 둡니다.

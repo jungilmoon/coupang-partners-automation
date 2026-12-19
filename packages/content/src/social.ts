@@ -121,15 +121,26 @@ export function buildYoutubeComment({ code, siteHost }: { code: string; siteHost
 }
 
 const THREADS_TEXT_MAX = 500;
+const THREADS_MAX_TAGS = 10;
+const THREADS_TAGS_MAX_CHARS = 200;
 
 /**
  * Step 13-2: the Threads video post. The disclosure first, the hook, where the link is (the reply
- * below, since a video post takes no link attachment) and one topic tag (Threads uses one).
+ * below, since a video post takes no link attachment) and up to 10 hashtags (13-2b: the topic first,
+ * which Threads links; the rest show as text).
  * No price and no URL in the post itself.
  */
 export function buildThreadsText({ script, code }: { script: ScriptLike; code: string }): string {
-  const topic = clean(script.scenes.find((s) => s.kind === "intro")?.caption ?? "");
-  const tail = ["", `영상 속 상품은 답글 링크에서 볼 수 있어요(코드 ${code})`, ...(topic ? [hashtag(topic)] : [])];
+  // The YouTube Korean tags, topic first (Threads links only the first tag; the rest show as text).
+  // At most 10 and 200 characters, so the hook keeps its room within the 500-character limit.
+  const tags: string[] = [];
+  for (const t of buildYoutubeTags(script).filter((x) => !/^[A-Za-z0-9 ]+$/.test(x))) {
+    const tag = hashtag(t);
+    if (tag.length < 2 || tags.includes(tag) || tags.length >= THREADS_MAX_TAGS) continue;
+    if ([...[...tags, tag].join(" ")].length > THREADS_TAGS_MAX_CHARS) break;
+    tags.push(tag);
+  }
+  const tail = ["", `영상 속 상품은 답글 링크에서 볼 수 있어요(코드 ${code})`, ...(tags.length ? ["", tags.join(" ")] : [])];
   const head = `${DISCLOSURE_TEXT}\n\n`;
   const room = THREADS_TEXT_MAX - [...head].length - [...tail.join("\n")].length - 1;
   const h = [...clean(script.hook)];
