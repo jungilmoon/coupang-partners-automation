@@ -999,6 +999,19 @@ YouTube(videos.insert, OAuth), Instagram Reels(media_type=REELS), Threads(VIDEO 
 
 **완료 기준:** 주간 작업이 돌면 다음 주 주제 점수가 바뀌고 그 이유가 어드민에 표시된다.
 
+**진행 방식(2026-12-20 운영자 결정: 세 플랫폼 조회수 모두 자동 수집):**
+- 플랫폼 조회수(`social_post_stats`: 게시물마다 날짜별 조회·좋아요·댓글 스냅숏, 하루 1번 KST 05:00 `social-stats` 작업)
+  - 유튜브: `videos.list?part=statistics`(50개씩, 지금 권한 그대로).
+  - 스레드: `GET /{media-id}/insights?metric=views,likes,replies,reposts,shares`(`threads_manage_insights` 권한 추가, 다시 연결).
+  - 인스타그램: `GET /{media-id}/insights?metric=views,likes,comments,shares,saved`(`instagram_manage_insights` 권한이 든 새 로그인 구성, 다시 연결). 최대 48시간 늦을 수 있고 없으면 빈 값.
+  - 틱톡·클립: 배포 화면에서 조회수를 직접 적습니다(선택).
+  - 호출은 `api_usage`에 먼저 기록하고 하루 상한(플랫폼별 100회)을 둡니다. 권한이 없으면 건너뛰고 화면에 "권한 필요"로 표시합니다.
+- /v 방문 수(`video_visits`: 날짜·영상 코드별 숫자만, 개인정보·쿠키 없음, 봇·HEAD 제외). `/v/[code]`는 캐시된 페이지라 방문 기록은 작은 비콘(`POST /api/v-visit`)으로 남깁니다. 같은 브라우저가 30분 안에 다시 와도 한 번만 셉니다(sessionStorage).
+- 상품 클릭: `clicks.referrer`의 경로가 `/v/코드`이면 그 영상의 클릭으로 봅니다. 주문·수수료는 기존 방식(기간 안 클릭 비율)으로 영상에 나눕니다.
+- 화면 `/admin/reports/social`: 기간(기본 14일) 안의 영상별 퍼널(플랫폼별 조회수 → /v 방문 → 클릭 → 주문·수수료)과 카테고리별 합계, CSV.
+- 주간 작업(월 06:00 KST `performance-weekly`): 카테고리별 영상 성과 지수 = (/v 방문 + 5×클릭) ÷ 조회수를 최고값 대비 0~1로. 대기 주제 점수 = min(1, 기본 + 0.3×사이트 성과 + 0.2×영상 성과), 이유 예: "사이트 +0.12(2위) · 영상 +0.08(1위)". 매일 08:00 주제 추천의 재점수에도 같은 식을 씁니다. 결과는 `jobs` 기록과 주제 화면에 보입니다.
+- 훅 유형: 대본에 `hookType`(지금은 조립식 한 가지 "assembled")을 기록만 하고, 틀이 여러 개 생기면 비교합니다.
+
 ### 15단계. 완전 자동 발행 전환
 
 ```text

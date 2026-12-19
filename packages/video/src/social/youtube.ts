@@ -1,6 +1,8 @@
 // Step 13-1: YouTube Shorts upload (YouTube Data API v3, OAuth refresh token of the CashPick
 // channel). Resumable upload with the AI label (containsSyntheticMedia) and the privacy chosen by
 // the admin (private in test mode). The tokens go in the request body or headers only.
+import { StatsPermissionError, statNumber, type PostStats } from "./stats";
+
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export class YoutubeError extends Error {
@@ -60,6 +62,8 @@ export interface YoutubeUploader {
   update(videoId: string, text: YoutubeText): Promise<void>;
   /** Posts a top-level comment as the channel (commentThreads.insert, 50 quota units); returns its id. */
   comment(videoId: string, text: string): Promise<string>;
+  /** Step 14: view/like/comment counts of our videos (videos.list statistics, 50 ids a call, 1 unit). */
+  statistics(videoIds: string[]): Promise<Map<string, PostStats>>;
 }
 
 export function createYoutubeUploader({
@@ -159,6 +163,30 @@ export function createYoutubeUploader({
       const j = (await res.json()) as { id?: string };
       if (!j.id) throw new YoutubeError(res.status, "no_id", "YouTube returned no comment id");
       return j.id;
+    },
+    async statistics(videoIds) {
+      const out = new Map<string, PostStats>();
+      for (let i = 0; i < videoIds.length; i += 50) {
+        const ids = videoIds.slice(i, i + 50);
+        const token = await accessToken();
+        const res = await fetch(`https://www.googleapis.com/youtube/v3/videos?part=statistics&${new URLSearchParams({ id: ids.join(","), maxResults: "50" })}`, {
+          headers: { authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) {
+          const err = await failure(res, secrets());
+          if (err.status === 403 && /permission|scope/i.test(`${err.reason} ${err.message}`)) {
+            throw new StatsPermissionError("youtube", "유튜브 통계 권한이 없습니다. 채널 연결에서 유튜브를 다시 연결하세요.");
+          }
+          throw err;
+        }
+        const j = (await res.json()) as { items?: { id?: string; statistics?: Record<string, string> }[] };
+        for (const it of j.items ?? []) {
+          if (!it.id) continue;
+          const s = it.statistics ?? {};
+          out.set(it.id, { views: statNumber(s.viewCount), likes: statNumber(s.likeCount), comments: statNumber(s.commentCount), shares: null });
+        }
+      }
+      return out;
     },
     async setThumbnail(videoId, image) {
       const token = await accessToken();

@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 스택
 - pnpm(12) + Turborepo 모노레포, TypeScript strict(`tsconfig.base.json`), Node.js 22 이상
 - `apps/web`: Next.js 16 App Router + Tailwind 4(Turbopack). 독자 사이트, `/admin`, `/api`를 한 앱에 둡니다. 인증은 Supabase Auth(5단계).
-- `apps/worker`: Node + tsx + BullMQ(Redis). 배치 작업 7개를 KST cron으로 돌립니다(아래 "워커" 참고).
+- `apps/worker`: Node + tsx + BullMQ(Redis). 배치 작업 9개(14단계 조회수 수집·주간 성과 반영 포함)를 KST cron으로 돌립니다(아래 "워커" 참고).
 - `packages/*`: `@repo/db`, `@repo/coupang`, `@repo/content`, `@repo/jobs`, `@repo/video`(10단계 레퍼런스 클라이언트, 11단계 대본·음성), `@repo/render`(11-3 Remotion, GitHub Actions 전용), `@repo/qa`, `@repo/social`. 빌드 없이 TypeScript 소스를 바로 export합니다(`"exports": "./src/index.ts"`). 그래서 web에서 쓰려면 `next.config.ts`의 `transpilePackages`에 추가해야 합니다.
 - DB: PostgreSQL(운영은 Supabase/Neon) + Drizzle ORM(2단계)
 - LLM: Anthropic SDK 구조화 출력(JSON), 기본 모델은 Sonnet 5.5
@@ -212,7 +212,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 성과 리포트 (`@repo/content/src/reports.ts`, `/admin/reports`)
 - 클릭은 `/go` 기록(`clicks`)을, 주문과 수수료는 쿠팡 주문 리포트 원본(`report_orders`, 상품 단위)을 씁니다. 주문은 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 나누고, 클릭이 없으면 "글 밖에서 발생"으로 둡니다.
 - 주제 자동 승인(9-9단계, 기본 꺼짐): `settings.topic_auto_approve_daily`(0~3)와 최소 점수 %를 한도 화면에서 정합니다. 08:00 주제 추천이 끝난 뒤 카테고리가 있고 점수가 기준 이상인 대기 주제를 하루 개수만큼 승인하고 `topics.auto_approved_at`을 남깁니다. 초안 승인은 "초안 자동 승인" 버튼이 꺼져 있으면 사람이 합니다.
-- 주제 점수는 `score = min(1, base_score + 0.3 × 카테고리 성과 지수)`입니다(지난 14일, `rescoreTopics`). 대기 주제만 다시 계산하며, 승인이나 발행은 하지 않습니다.
+- 주제 점수는 `score = min(1, base_score + 0.3 × 사이트 성과 지수 + 0.2 × 영상 성과 지수)`입니다(지난 14일, `rescoreTopics`, 14단계에서 영상 추가). 이유는 "카테고리 성과 — 사이트 +0.12 (지난 14일 2위) · 영상 +0.08 (1위)"처럼 남깁니다. 대기 주제만 다시 계산하며, 승인이나 발행은 하지 않습니다. 매일 08:00 주제 추천과 매주 월 06:00 `performance-weekly`가 실행합니다.
+- 영상 성과(14단계, `/admin/reports/social`, `videoFunnel`): 영상마다 플랫폼 조회수 → /v 방문 → /v에서 누른 상품 클릭 → 주문·수수료(그 상품 전체 클릭 중 /v 클릭 비율)를 봅니다.
+  - 조회수: `social-stats`(매일 05:00) 작업이 유튜브 `videos.list` 통계(50개씩), 스레드 `/{id}/insights`(`threads_manage_insights`), 인스타그램 `/{id}/insights`(`instagram_manage_insights`, 새 로그인 구성 필요, 최대 48시간 늦음)를 읽어 `social_post_stats`에 하루 한 줄씩 둡니다. 호출은 `api_usage`(endpoint `stats`)에 먼저 기록하고 플랫폼별 하루 100회입니다. 권한이 없으면 그 플랫폼만 건너뛰고 텔레그램으로 한 번 알립니다. 틱톡·클립 조회수는 배포 화면에서 직접 넣습니다(`recordManualStats`).
+  - /v 방문: `/v/[code]`의 비콘(`VideoVisitBeacon`, 탭마다 코드당 30분에 한 번)이 `POST /api/v-visit`으로 날짜·영상별 숫자만 올립니다(`video_visits`). IP·user agent·쿠키는 저장하지 않고 봇과 다른 사이트에서 온 요청은 세지 않습니다.
+  - /v 클릭은 `clicks.referrer` 경로가 `/v/코드`인 클릭입니다. 영상 성과 지수 = (방문 + 5×클릭) ÷ 조회수를 가장 좋은 카테고리 대비 0~1로 봅니다.
+  - `videos.hook_type`(조립식 "assembled", LLM "llm")은 훅 유형 비교용으로 기록만 합니다.
 - CSV는 `toCsv`로 만듭니다. BOM과 CRLF를 쓰고, 글자 칸의 수식은 무력화합니다.
 - 시드는 실행 시각 기준 지난 13일의 가짜 성과 데이터를 넣습니다(`seed(db, { now })`).
 

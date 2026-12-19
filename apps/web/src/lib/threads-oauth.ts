@@ -5,7 +5,7 @@
  * basic: every call and the username; content_publish: the video post; manage_replies: our link
  * reply; delete: taking a post down again (Threads has no private mode).
  */
-export const THREADS_SCOPES = ["threads_basic", "threads_content_publish", "threads_manage_replies", "threads_delete"];
+export const THREADS_SCOPES = ["threads_basic", "threads_content_publish", "threads_manage_replies", "threads_delete", "threads_manage_insights"];
 export const THREADS_STATE_COOKIE = "th_oauth_state";
 export const THREADS_CALLBACK_PATH = "/admin/settings/channels/threads/callback";
 

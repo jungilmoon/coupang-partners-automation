@@ -41,7 +41,7 @@ describe("schedulableJobs", () => {
 
   it("schedules only the non-Coupang jobs in production mock mode, in JOB_NAMES order", () => {
     const jobs = schedulableJobs(PROD_MOCK);
-    expect(jobs).toEqual(["generate-drafts", "publish-scheduled"]);
+    expect(jobs).toEqual(["generate-drafts", "publish-scheduled", "social-stats", "performance-weekly"]);
     expect(jobs).toEqual(JOB_NAMES.filter((n) => !COUPANG_JOBS.has(n)));
     for (const name of jobs) expect(COUPANG_JOBS.has(name)).toBe(false);
   });

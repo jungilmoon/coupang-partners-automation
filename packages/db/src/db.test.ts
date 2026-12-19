@@ -39,9 +39,12 @@ const EXPECTED_TABLES = [
   "settings",
   // Step 13 (plan data model): connected accounts and uploads.
   "social_accounts",
+  "social_post_stats",
   "social_posts",
   "topics",
   "video_references",
+  // Step 14: /v visit counts (numbers only, no visitor data).
+  "video_visits",
   "videos",
 ];
 
@@ -461,6 +464,8 @@ describe("constraints", () => {
       "rendered_at",
       // Step 12: QA measurements and report (JSON).
       "qa_json",
+      // Step 14: the hook's origin, for comparing hook types.
+      "hook_type",
     ]);
     expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
   });

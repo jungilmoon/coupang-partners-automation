@@ -37,10 +37,12 @@ const EXPECTED_CRON: Record<JobName, string> = {
   "generate-drafts": "0 9 * * *",
   "publish-scheduled": "*/30 * * * *",
   "sync-reports": "30 15 * * *",
+  "social-stats": "0 5 * * *",
+  "performance-weekly": "0 6 * * 1",
 };
 
 describe("JOB_NAMES", () => {
-  it("lists the seven batch jobs of the plan in schedule order", () => {
+  it("lists the seven batch jobs of the plan in schedule order, then the step 14 stats jobs", () => {
     expect([...JOB_NAMES]).toEqual([
       "price-check",
       "goldbox",
@@ -49,6 +51,8 @@ describe("JOB_NAMES", () => {
       "generate-drafts",
       "publish-scheduled",
       "sync-reports",
+      "social-stats",
+      "performance-weekly",
     ]);
   });
 });

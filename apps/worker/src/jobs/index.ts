@@ -4,6 +4,7 @@ import { runGenerateDrafts } from "./generate-drafts";
 import { runGoldbox } from "./goldbox";
 import { runPriceCheck } from "./price-check";
 import { runPublishScheduled } from "./publish-scheduled";
+import { runPerformanceWeekly, runSocialStats } from "./social-stats";
 import { runSyncReports } from "./sync-reports";
 import { runTopicSuggest } from "./topic-suggest";
 import type { JobDeps, JobDetail } from "./types";
@@ -22,4 +23,6 @@ export const HANDLERS: Record<JobName, JobHandler> = {
   "generate-drafts": (deps, p) => runGenerateDrafts(deps, p.postId !== undefined ? { postId: p.postId } : {}),
   "publish-scheduled": (deps) => runPublishScheduled(deps),
   "sync-reports": (deps) => runSyncReports(deps),
+  "social-stats": (deps) => runSocialStats(deps),
+  "performance-weekly": (deps) => runPerformanceWeekly(deps),
 };

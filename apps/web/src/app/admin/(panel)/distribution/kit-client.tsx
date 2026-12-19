@@ -75,3 +75,42 @@ export function ManualPostForm({
     </form>
   );
 }
+
+/** Step 14: the current views of a hand-posted TikTok / Naver Clip post (no API for those). */
+export function ManualViewsForm({ action, current }: { action: (views: string) => Promise<ActionResult>; current: string | null }) {
+  const [views, setViews] = useState("");
+  const [pending, start] = useTransition();
+  const [result, setResult] = useState<ActionResult>({});
+  return (
+    <form
+      className="flex w-full flex-col gap-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await action(views);
+          setResult(r);
+          if (!r.error) setViews("");
+        });
+      }}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-neutral-500">조회수{current ? `: ${current}` : ""}</span>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          value={views}
+          onChange={(e) => setViews(e.target.value)}
+          placeholder="지금 조회수"
+          aria-label="지금 조회수"
+          className="input w-28 text-xs"
+        />
+        <button type="submit" className="btn text-xs" disabled={pending || views === ""}>
+          {pending ? "저장 중…" : "조회수 저장"}
+        </button>
+      </div>
+      {result.error && <span className="text-xs text-red-600">{result.error}</span>}
+      {result.message && <span className="text-xs text-green-700">{result.message}</span>}
+    </form>
+  );
+}

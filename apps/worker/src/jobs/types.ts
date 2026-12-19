@@ -1,5 +1,6 @@
 import type { ContentDb, LlmClient } from "@repo/content";
 import type { CoupangClient } from "@repo/coupang";
+import type { StatsClients } from "./social-stats";
 
 /** Everything a job needs, injected so jobs run against PGlite + mock Coupang in tests. */
 export interface JobDeps {
@@ -18,6 +19,8 @@ export interface JobDeps {
     name: "generate-video-script" | "generate-video-voice" | "render-video" | "upload-youtube" | "upload-threads" | "upload-instagram",
     payload: { postId: number } | { videoId: number } | { socialPostId: number },
   ) => Promise<void>;
+  /** Step 14: platform clients for the daily view counts (built per run; missing keys skip the job). */
+  social?: () => StatsClients;
 }
 
 export type JobDetail = Record<string, number>;

@@ -73,6 +73,10 @@ export {
   reportByCategory,
   reportByPost,
   rescoreTopics,
+  videoFunnel,
+  funnelByCategory,
+  videoPerformanceByCategory,
+  type VideoFunnelRow,
   toCsv,
   type DateRange,
 } from "./reports";
@@ -248,3 +252,16 @@ export {
   updateSocialPost,
   type DistributionCell,
 } from "./social";
+export {
+  MANUAL_STATS_PLATFORMS,
+  ManualStatsError,
+  STATS_API_PLATFORMS,
+  latestStatsByPost,
+  listStatTargets,
+  recordManualStats,
+  recordVideoVisit,
+  saveSocialStats,
+  statsCoverage,
+  type StatValues,
+  type StatsApiPlatform,
+} from "./social-stats";

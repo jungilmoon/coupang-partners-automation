@@ -1,5 +1,6 @@
 import { dailySeries, defaultRange, referrerBreakdown, reportByCategory, reportByPost } from "@repo/content";
 import { POST_STATUS_LABELS, type PostStatus } from "@repo/db";
+import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
@@ -46,7 +47,12 @@ export default async function ReportsPage({ searchParams }: PageProps<"/admin/re
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-xl font-semibold">성과 리포트</h1>
+        <div className="flex items-baseline gap-3">
+          <h1 className="text-xl font-semibold">성과 리포트</h1>
+          <Link href="/admin/reports/social" className="text-sm underline">
+            영상 성과(조회수 → 방문 → 클릭)
+          </Link>
+        </div>
         <form className="flex flex-wrap items-end gap-2 text-sm" action="/admin/reports">
           <label className="flex flex-col gap-1">
             시작일

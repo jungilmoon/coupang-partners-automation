@@ -393,6 +393,8 @@ export const videos = pgTable(
     renderedAt: timestamp("rendered_at", { withTimezone: true }),
     // Step 12: { measurements, report, autoRetries } — QA of the rendered video.
     qaJson: jsonb("qa_json"),
+    // Step 14: how the hook was made ("assembled" from the guide, "llm"), to compare hook types later.
+    hookType: text("hook_type"),
   },
   (t) => [index("videos_created_idx").on(t.createdAt)],
 );
@@ -435,4 +437,36 @@ export const socialPosts = pgTable(
     publishedAt: timestamp("published_at", { withTimezone: true }),
   },
   (t) => [index("social_posts_video_idx").on(t.videoId, t.platform)],
+);
+
+// Step 14: per-post numbers from each platform, one snapshot per KST day (null = not provided).
+// TikTok/Naver Clip rows are typed in by the operator (no API).
+export const socialPostStats = pgTable(
+  "social_post_stats",
+  {
+    id: id(),
+    socialPostId: integer("social_post_id")
+      .notNull()
+      .references(() => socialPosts.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    views: integer("views"),
+    likes: integer("likes"),
+    comments: integer("comments"),
+    shares: integer("shares"),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("social_post_stats_post_date_key").on(t.socialPostId, t.date)],
+);
+
+// Step 14: /v landing visits, a bare count per video and KST day (no IP, user agent or cookie).
+export const videoVisits = pgTable(
+  "video_visits",
+  {
+    videoId: integer("video_id")
+      .notNull()
+      .references(() => videos.id, { onDelete: "cascade" }),
+    date: date("date", { mode: "string" }).notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.videoId, t.date] })],
 );
