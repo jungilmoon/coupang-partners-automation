@@ -528,6 +528,7 @@ describe("videos DB helpers", () => {
         postTitle: "에어프라이어 고르는 법과 추천 5선",
         createdAt: new Date("2026-11-26T00:00:00Z"),
         rendered: false,
+        youtubeId: null,
       });
     });
 
@@ -568,6 +569,7 @@ describe("videos DB helpers", () => {
           postTitle: "동계 캠핑 준비물 고르는 법과 추천 5선",
           createdAt: new Date("2026-11-27T00:00:00Z"),
           rendered: false,
+          youtubeId: null,
         },
         {
           code: "AAA",
@@ -576,8 +578,21 @@ describe("videos DB helpers", () => {
           postTitle: "에어프라이어 고르는 법과 추천 5선",
           createdAt: new Date("2026-11-26T00:00:00Z"),
           rendered: false,
+          youtubeId: null,
         },
       ]);
+    });
+
+    it("carries the YouTube id only for a public, published YouTube upload (the /links player)", async () => {
+      const videoId = (await videoOf(fryerId))!.id;
+      const add = (visibility: string, status: "published" | "queued" | "deleted", externalId: string) =>
+        db.insert(schema.socialPosts).values({ videoId, platform: "youtube", visibility, caption: "c", status, externalId, publishedAt: NOW });
+      await add("private", "published", "PRIVATE1234");
+      await add("public", "queued", "QUEUED12345");
+      expect((await getPublicVideo(db, "AAA"))?.youtubeId).toBeNull();
+      await add("public", "published", "PgVkfYOysPs");
+      expect((await getPublicVideo(db, "AAA"))?.youtubeId).toBe("PgVkfYOysPs");
+      expect((await listPublicVideos(db)).find((v) => v.code === "AAA")?.youtubeId).toBe("PgVkfYOysPs");
     });
 
     it("listPublicVideos honours the limit", async () => {

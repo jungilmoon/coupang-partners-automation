@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Disclosure } from "@/components/disclosure";
+import { YoutubeShortButton } from "@/components/youtube-short-button";
 import { cachedVideo, cachedVideoList } from "@/lib/public-data";
 
 export const metadata: Metadata = {
@@ -60,12 +61,13 @@ async function VideoList() {
   return (
     <ul className="flex flex-col gap-2">
       {videos.map((v) => (
-        <li key={v.code}>
-          <Link href={`/v/${v.code}`} className="flex items-center gap-3 rounded border border-neutral-200 p-3 hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-900">
+        <li key={v.code} className="flex items-center gap-3 rounded border border-neutral-200 p-3 dark:border-neutral-800">
+          <Link href={`/v/${v.code}`} className="flex flex-1 items-center gap-3 hover:underline">
             <span className="font-mono font-semibold">{v.code}</span>
             <span className="flex-1">{v.postTitle}</span>
-            <span className="text-xs text-neutral-500">{kstDate(v.createdAt)}</span>
           </Link>
+          <span className="shrink-0 text-xs text-neutral-500">{kstDate(v.createdAt)}</span>
+          {v.youtubeId && <YoutubeShortButton youtubeId={v.youtubeId} title={v.postTitle} />}
         </li>
       ))}
     </ul>

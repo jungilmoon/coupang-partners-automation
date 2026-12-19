@@ -137,7 +137,7 @@ export async function runVideoJob(
     } else if (name === "upload-youtube" || name === "update-youtube") {
       if (!deps.social) throw new Error("social clients are not configured");
       const run = name === "upload-youtube" ? runUploadYoutube : runUpdateYoutube;
-      detail = await run({ db, now: deps.now, notify: deps.notify, siteHost: deps.siteHost, ...deps.social() }, { socialPostId: payload.socialPostId! });
+      detail = await run({ db, now: deps.now, notify: deps.notify, siteHost: deps.siteHost, revalidate: deps.revalidate, ...deps.social() }, { socialPostId: payload.socialPostId! });
     } else if (name === "upload-threads" || name === "delete-threads") {
       if (!deps.social) throw new Error("social clients are not configured");
       const { key, threads, presign } = deps.social();

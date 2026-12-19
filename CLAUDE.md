@@ -140,7 +140,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.
 - 대가성 문구(첫 3초)와 마지막 "프로필 링크 → 코드" 장면은 대본이 아니라 영상 템플릿이 넣습니다.
 - 대본 생성(`generate-video-script`)은 `video` 큐에서 어드민이 눌렀을 때, 또는 "영상 자동 생성"이 켜져 있을 때 글 발행 직후에 실행하고 재시도하지 않습니다. GitHub Actions 렌더링은 하루 10회(`api_usage` github-actions)로 제한합니다. `apps/web`은 `@repo/video`를 import할 수 없습니다.
-- `/v/[code]`와 `/links`는 발행 글의 영상(실패 제외)만 보여 주고 noindex입니다. 페이지 진입 시 쿠팡이나 다른 곳으로 자동 이동하지 않습니다.
+- `/v/[code]`와 `/links`는 발행 글의 영상(실패 제외)만 보여 주고 noindex입니다. `/links`의 "영상 보기"는 유튜브에 공개로 올라간 우리 쇼츠(`PublicVideo.youtubeId`)만 누를 때 대화상자로 띄웁니다. 공개 업로드가 끝나면 워커가 공개 캐시를 갱신합니다. 페이지 진입 시 쿠팡이나 다른 곳으로 자동 이동하지 않습니다.
 
 ## 소셜 배포 (13단계, `@repo/content/src/social.ts`, `@repo/video/src/social`, `/admin/settings/channels`)
 - 한 플랫폼씩 붙입니다. 13-1 유튜브 쇼츠(캐시픽 전용 채널) → 13-2 스레드 → 13-3 인스타그램 릴스 → 13-4 업로드 키트 → 13-5 자동 업로드 버튼. 처음에는 비공개(테스트)로 올립니다.
