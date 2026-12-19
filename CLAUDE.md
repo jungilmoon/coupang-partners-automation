@@ -36,7 +36,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 스키마 `packages/db/src/schema.ts`, enum 값과 한국어 이름표는 `packages/db/src/labels.ts` 한 곳에서 관리합니다. enum을 바꿀 때는 labels.ts를 고칩니다.
 - 글 상태 enum은 영어 값을 씁니다: `topic_candidate → products_collected → draft → in_review → scheduled → published → needs_update`, 그리고 `unpublished`(비공개). 주제 상태(`pending/approved/held/rejected`)는 별도 enum입니다.
 - 금액은 원 단위 정수, 시각은 `timestamptz`, 가격 기준일은 `posts.price_basis_date`입니다. `clicks`에는 개인정보 컬럼을 두지 않습니다(테스트가 컬럼 목록을 고정합니다).
-- DB 테스트는 PGlite(메모리 안의 Postgres)에 실제 마이그레이션을 적용해서 돌리므로 Docker 없이 실행됩니다. 앱 코드의 연결은 `createDb(url)`(postgres.js)을 씁니다.
+- DB 테스트는 PGlite(메모리 안의 Postgres)에 실제 마이그레이션을 적용해서 돌리므로 Docker 없이 실행됩니다. 다만 PGlite는 통과하는데 운영 드라이버(postgres.js)에서만 실패하는 경우가 있습니다. `sql` 템플릿 안의 식(예: `coalesce(...)`)과 비교할 때는 `Date`를 그대로 넘기지 말고 `toISOString()` 문자열로 넘깁니다(14단계 `social-stats` 실패, 2026-12-20). 새 쿼리는 로컬 Docker Postgres에서도 한 번 돌려 봅니다. 앱 코드의 연결은 `createDb(url)`(postgres.js)을 씁니다.
 - `api_cache`는 기획서 데이터 모델에 없던 테이블입니다(3단계에서 승인받아 추가). 외부 API 응답 캐시용입니다.
 
 ## 쿠팡 클라이언트 (`@repo/coupang`)

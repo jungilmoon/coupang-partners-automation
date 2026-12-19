@@ -34,7 +34,7 @@ export async function listStatTargets(db: ContentDb, { now, days = 60 }: { now: 
         eq(p.visibility, "public"),
         eq(p.status, "published"),
         isNotNull(p.externalId),
-        gte(sql`coalesce(${p.publishedAt}, ${p.createdAt})`, new Date(now.getTime() - days * 24 * 60 * 60 * 1000)),
+        gte(sql`coalesce(${p.publishedAt}, ${p.createdAt})`, new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString()),
       ),
     )
     .orderBy(p.id) as Promise<{ id: number; platform: StatsApiPlatform; externalId: string }[]>;
