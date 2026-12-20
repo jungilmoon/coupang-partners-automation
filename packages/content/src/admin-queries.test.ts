@@ -13,6 +13,8 @@ import {
   listProducts,
   listReviewQueue,
   listTopics,
+  listTopicDays,
+  groupTopicsByDay,
   pagePostsByStatus,
   searchProducts,
   setTopicStatus,
@@ -225,6 +227,38 @@ describe("admin queries", () => {
       const approved = await listTopics(db, { status: "approved" });
       expect(approved.map((t) => t.title)).toEqual(["에어프라이어 고르는 법", "동계 캠핑 준비물", "무선 이어폰 고르는 법"]);
       expect((await listTopics(db, { status: "held" })).map((t) => t.title)).toEqual(["휴대용 유모차 비교"]);
+    });
+
+    // 2026-12-20: the operator manages topics by the day they were made (KST).
+    it("filters by the KST day a topic was made and lists those days", async () => {
+      const all = await listTopics(db, {});
+      const [a, b, c] = all;
+      await db.update(schema.topics).set({ createdAt: new Date("2026-12-01T03:00:00Z") });
+      // 12-19 23:30 KST and 12-20 00:10 KST are different days; 12-20 23:59 KST is still the 20th.
+      await db.update(schema.topics).set({ createdAt: new Date("2026-12-19T14:30:00Z") }).where(eq(schema.topics.id, a!.id));
+      await db.update(schema.topics).set({ createdAt: new Date("2026-12-19T15:10:00Z") }).where(eq(schema.topics.id, b!.id));
+      await db.update(schema.topics).set({ createdAt: new Date("2026-12-20T14:59:00Z") }).where(eq(schema.topics.id, c!.id));
+      expect((await listTopics(db, { date: "2026-12-20" })).map((t) => t.id).sort()).toEqual([b!.id, c!.id].sort());
+      expect((await listTopics(db, { date: "2026-12-19" })).map((t) => t.id)).toEqual([a!.id]);
+      expect((await listTopics(db, { date: "2026-12-20", status: "approved" })).every((t) => t.status === "approved")).toBe(true);
+      // A malformed date is ignored.
+      expect(await listTopics(db, { date: "12/20" })).toHaveLength(all.length);
+
+      const days = await listTopicDays(db, {});
+      expect(days.slice(0, 2)).toEqual([
+        { date: "2026-12-20", count: 2 },
+        { date: "2026-12-19", count: 1 },
+      ]);
+      expect(days.reduce((n, d) => n + d.count, 0)).toBe(all.length);
+    });
+
+    it("groups topics by KST day, newest day first, keeping each day's order", async () => {
+      const t = (id: number, iso: string) => ({ id, createdAt: new Date(iso) });
+      const groups = groupTopicsByDay([t(1, "2026-12-19T14:30:00Z"), t(2, "2026-12-20T01:00:00Z"), t(3, "2026-12-19T15:10:00Z")]);
+      expect(groups.map((g) => [g.date, g.topics.map((x) => x.id)])).toEqual([
+        ["2026-12-20", [2, 3]],
+        ["2026-12-19", [1]],
+      ]);
     });
 
     it("setTopicStatus approves, holds and rejects", async () => {
