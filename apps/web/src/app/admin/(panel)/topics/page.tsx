@@ -19,14 +19,19 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
   await requireAdmin();
   const { status, date } = await searchParams;
   const filter = (TOPIC_STATUSES as readonly string[]).includes(String(status)) ? (status as TopicStatus) : undefined;
-  const day = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
+  // Default: only the latest day with topics (operator request, 2026-12-20); "all" shows every day.
+  const showAll = date === "all";
   const db = getDb();
-  const [topics, days, categories] = await Promise.all([
-    listTopics(db, { status: filter, date: day }),
+  const [days, categories] = await Promise.all([
     listTopicDays(db, { status: filter }),
     db.select({ id: schema.categories.id, name: schema.categories.name }).from(schema.categories),
   ]);
+  const picked = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
+  const day = showAll ? undefined : (picked ?? days[0]?.date);
+  const topics = showAll || day ? await listTopics(db, { status: filter, date: day }) : [];
   const groups = groupTopicsByDay(topics);
+  const chip = (active: boolean) =>
+    `rounded border px-2 py-0.5 ${active ? "border-neutral-800 bg-neutral-800 text-white dark:border-neutral-200 dark:bg-neutral-200 dark:text-neutral-900" : "border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"}`;
   const href = (s: TopicStatus | undefined, d: string | undefined) => {
     const q = new URLSearchParams();
     if (s) q.set("status", s);
@@ -39,25 +44,25 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
     <div className="flex flex-col gap-6">
       <h1 className="text-xl font-semibold">주제 후보</h1>
       <nav className="flex gap-3 text-sm">
-        <Link href={href(undefined, day)} className={!filter ? "font-semibold" : ""}>
+        <Link href={href(undefined, showAll ? "all" : picked)} className={!filter ? "font-semibold" : ""}>
           전체
         </Link>
         {TOPIC_STATUSES.map((s) => (
-          <Link key={s} href={href(s, day)} className={filter === s ? "font-semibold" : ""}>
+          <Link key={s} href={href(s, showAll ? "all" : picked)} className={filter === s ? "font-semibold" : ""}>
             {TOPIC_STATUS_LABELS[s]}
           </Link>
         ))}
       </nav>
       <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="만든 날">
         <span className="text-neutral-500">만든 날</span>
-        <Link href={href(filter, undefined)} className={`badge ${!day ? "bg-neutral-800 text-white" : "bg-neutral-100"}`}>
-          모든 날
-        </Link>
         {days.map((d) => (
-          <Link key={d.date} href={href(filter, d.date)} className={`badge ${day === d.date ? "bg-neutral-800 text-white" : "bg-neutral-100"}`}>
+          <Link key={d.date} href={href(filter, d.date)} className={chip(day === d.date)}>
             {dayLabel(d.date)} · {d.count}
           </Link>
         ))}
+        <Link href={href(filter, "all")} className={chip(showAll)}>
+          모든 날
+        </Link>
       </nav>
       {groups.length === 0 && <p className="text-sm text-neutral-500">이 조건의 주제가 없습니다.</p>}
       {groups.map((g) => (
@@ -68,10 +73,10 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
           <table className="table-admin">
             <thead>
               <tr>
-                <th>번호</th>
+                <th className="whitespace-nowrap">번호</th>
                 <th>주제</th>
                 <th>키워드</th>
-                <th>카테고리</th>
+                <th className="whitespace-nowrap">카테고리</th>
                 <th>출처</th>
                 <th>점수</th>
                 <th>상태</th>
