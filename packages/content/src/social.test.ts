@@ -25,6 +25,7 @@ import {
   encryptToken,
   getSocialAccount,
   hasPublicSocialPost,
+  hasPublishedSocialPost,
   isManualPostUrl,
   listDistribution,
   listSocialAccounts,
@@ -35,6 +36,7 @@ import {
   updateSocialPost,
 } from "./social";
 import { saveVideoScript } from "./videos";
+import * as contentIndex from "./index";
 
 const KEY = randomBytes(32);
 const NOW = new Date("2026-12-19T03:00:00Z");
@@ -291,6 +293,31 @@ describe("social accounts and posts", () => {
       expect.objectContaining({ id, platform: "youtube", visibility: "private", status: "published", url: "https://youtube.com/shorts/abc", error: null }),
     ]);
   });
+  // 2026-12-20: a video already up on a platform (private included) is never uploaded there again.
+  it("hasPublishedSocialPost: any post that is up, private included, other than the one given", async () => {
+    const [post] = await db.select().from(schema.posts).where(eq(schema.posts.slug, "air-fryer-guide"));
+    const { videoId } = await saveVideoScript(db, {
+      postId: post!.id,
+      script: { hook: "에어프라이어", scenes: Array.from({ length: 5 }, () => ({ kind: "intro" as const, narration: "말", caption: "자막" })) },
+      model: "m",
+      now: NOW,
+    });
+    expect(await hasPublishedSocialPost(db, videoId, "youtube")).toBe(false);
+    const priv = await createSocialPost(db, { videoId, platform: "youtube", visibility: "private", title: "t", caption: "c", tags: [], now: NOW });
+    expect(await hasPublishedSocialPost(db, videoId, "youtube")).toBe(false); // queued is not up yet
+    await updateSocialPost(db, priv, { status: "published" });
+    expect(await hasPublishedSocialPost(db, videoId, "youtube")).toBe(true);
+    expect(await hasPublishedSocialPost(db, videoId, "youtube", { exceptId: priv })).toBe(false);
+    expect(await hasPublishedSocialPost(db, videoId, "threads")).toBe(false);
+    // Deleted or failed posts do not block a new upload.
+    const th = await createSocialPost(db, { videoId, platform: "threads", visibility: "public", title: null, caption: "c", tags: [], now: NOW });
+    await updateSocialPost(db, th, { status: "deleted" });
+    const th2 = await createSocialPost(db, { videoId, platform: "threads", visibility: "public", title: null, caption: "c", tags: [], now: NOW });
+    await updateSocialPost(db, th2, { status: "failed", error: "x" });
+    expect(await hasPublishedSocialPost(db, videoId, "threads")).toBe(false);
+    expect(contentIndex.hasPublishedSocialPost).toBe(hasPublishedSocialPost);
+  });
+
   it("records a TikTok or Naver Clip post made by hand once, marks the video distributed, and lets the record be removed (13-4)", async () => {
     const [post] = await db.select().from(schema.posts).where(eq(schema.posts.slug, "air-fryer-guide"));
     const { videoId } = await saveVideoScript(db, {

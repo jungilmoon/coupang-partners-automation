@@ -70,6 +70,9 @@ describe("autoUploadAfterQa", () => {
     const id = await createSocialPost(db, { videoId, platform: "youtube", visibility: "public", title: "t", caption: DISCLOSURE_TEXT, tags: [], now: NOW });
     await updateSocialPost(db, id, { status: "published" });
     expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("already-uploaded");
+    // A private test upload counts too (2026-12-20): it is made public in YouTube Studio, not uploaded again.
+    await db.update(schema.socialPosts).set({ visibility: "private" });
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("already-uploaded");
     await db.delete(schema.socialPosts);
     const [video] = await db.select().from(schema.videos).where(eq(schema.videos.id, videoId));
     await db.update(schema.posts).set({ status: "unpublished" }).where(eq(schema.posts.id, video!.postId));

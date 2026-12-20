@@ -9,7 +9,7 @@ import {
   createSocialPost,
   getAdminVideo,
   hasActiveSocialPost,
-  hasPublicSocialPost,
+  hasPublishedSocialPost,
   listSocialAccounts,
   type ContentDb,
 } from "@repo/content";
@@ -69,7 +69,7 @@ export async function autoUploadAfterQa(
       .select({ id: schema.socialPosts.id })
       .from(schema.socialPosts)
       .where(and(eq(schema.socialPosts.videoId, videoId), eq(schema.socialPosts.platform, platform), eq(schema.socialPosts.status, "deleted")));
-    if (deleted.length > 0 || (await hasPublicSocialPost(db, videoId, platform)) || (await hasActiveSocialPost(db, videoId, platform))) {
+    if (deleted.length > 0 || (await hasPublishedSocialPost(db, videoId, platform)) || (await hasActiveSocialPost(db, videoId, platform))) {
       result[platform] = "already-uploaded";
       continue;
     }

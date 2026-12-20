@@ -11,6 +11,7 @@ import {
   updateSocialAccountToken,
   updateSocialPost,
   type ContentDb,
+  hasPublishedSocialPost,
 } from "@repo/content";
 import { describeThreadsError, reserveDailyCall, type ThreadsClient } from "@repo/video";
 import { sanitizeError } from "../sanitize";
@@ -60,6 +61,8 @@ export async function runUploadThreads(deps: ThreadsDeps, { socialPostId }: { so
     return new Error(reason);
   };
   if (post.platform !== "threads") throw await fail("스레드 업로드 기록이 아닙니다.");
+  // Never a second copy on the same platform (private included, 2026-12-20).
+  if (await hasPublishedSocialPost(db, post.videoId, "threads", { exceptId: socialPostId })) throw await fail("이 영상은 이미 스레드에 올라가 있어 다시 올리지 않았습니다.");
   if (!post.videoKey || (post.videoStatus !== "in_review" && post.videoStatus !== "distributed")) throw await fail("렌더링이 끝난 영상만 올릴 수 있습니다.");
   // Last check before anything goes out: the post must open with the fixed disclosure.
   if (!post.caption.startsWith(DISCLOSURE_TEXT)) throw await fail("본문 첫 줄에 대가성 문구가 없어 올리지 않았습니다.");

@@ -93,6 +93,14 @@ describe("upload-instagram", () => {
     expect(await usage("comment")).toBe(1);
   });
 
+  it("refuses a second post when the video is already up (2026-12-20)", async () => {
+    await runUploadInstagram(deps(), { socialPostId: await newPost() });
+    const second = await newPost();
+    await expect(runUploadInstagram(deps(), { socialPostId: second })).rejects.toThrow(/이미 인스타그램에 올라가/);
+    expect(ig.reels).toHaveLength(1);
+    expect(await row(second)).toMatchObject({ status: "failed" });
+  });
+
   it("refuses a caption without the disclosure first, and needs a connected account", async () => {
     const id = await newPost("캡션만");
     await expect(runUploadInstagram(deps(), { socialPostId: id })).rejects.toThrow(/대가성/);
