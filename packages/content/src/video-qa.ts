@@ -143,6 +143,39 @@ export function textMatchRatio(expected: string, heard: string): number {
   return Math.max(0, 1 - editDistance(a, b) / Math.max([...a].length, [...b].length));
 }
 
+// Hangul syllables: 0xAC00 + (initial * 21 + medial) * 28 + final.
+const HANGUL_BASE = 0xac00;
+const HANGUL_LAST = 0xd7a3;
+const SILENT_INITIAL = 11; // ㅇ
+// Final consonant index → [final left behind, initial carried over] (initial index, -1 = none).
+const FINAL_SPLIT: Readonly<Record<number, readonly [number, number]>> = Object.freeze({
+  1: [0, 0], 2: [0, 1], 3: [1, 9], 4: [0, 2], 5: [4, 12], 6: [0, 2], 7: [0, 3], 8: [0, 5],
+  9: [8, 0], 10: [8, 6], 11: [8, 7], 12: [8, 9], 13: [8, 16], 14: [8, 17], 15: [0, 5],
+  16: [0, 6], 17: [0, 7], 18: [17, 9], 19: [0, 9], 20: [0, 10], 22: [0, 12], 23: [0, 14],
+  24: [0, 15], 25: [0, 16], 26: [0, 17], 27: [0, -1],
+});
+
+/**
+ * Spelling → sound for linking (연음): a final consonant before a syllable that starts with the
+ * silent ㅇ is read as that syllable's initial ("돌이" → "도리", "맑은" → "말근"; final ㅎ drops).
+ * Whisper may write either spelling for the same sound.
+ */
+export function linkSounds(text: string): string {
+  const chars = [...text];
+  for (let i = 0; i + 1 < chars.length; i++) {
+    const a = chars[i]!.codePointAt(0)!;
+    const b = chars[i + 1]!.codePointAt(0)!;
+    if (a < HANGUL_BASE || a > HANGUL_LAST || b < HANGUL_BASE || b > HANGUL_LAST) continue;
+    const final = (a - HANGUL_BASE) % 28;
+    const bInitial = Math.floor((b - HANGUL_BASE) / 588);
+    if (final === 0 || final === 21 || bInitial !== SILENT_INITIAL) continue; // no final, or ㅇ (ng) stays
+    const [keep, carry] = FINAL_SPLIT[final]!;
+    chars[i] = String.fromCodePoint(a - final + keep);
+    if (carry >= 0) chars[i + 1] = String.fromCodePoint(b + (carry - SILENT_INITIAL) * 588);
+  }
+  return chars.join("");
+}
+
 /** Best match of `name` anywhere in `heard` (a sliding window of the same length). */
 function bestWindowMatch(name: string, heard: string): number {
   const n = [...name];
@@ -155,6 +188,13 @@ function bestWindowMatch(name: string, heard: string): number {
     if (best === 1) break;
   }
   return best;
+}
+
+/** How well a product name is heard: by spelling, or by sound (linking undone on both sides). */
+function nameHeardRatio(caption: string, heard: string, heardLinked: string): number {
+  return Math.max(
+    ...nameVariants(caption).flatMap((v) => [bestWindowMatch(plain(v), heard), bestWindowMatch(linkSounds(plain(v)), heardLinked)]),
+  );
 }
 
 // --- Report ---
@@ -282,8 +322,9 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
     const expected = script.scenes.map((s) => s.narration).join(" ");
     const ratio = textMatchRatio(expected, transcript);
     const heard = plain(transcript);
+    const heardLinked = linkSounds(heard);
     const misread = script.scenes.flatMap((s, i) =>
-      s.kind === "product" && Math.max(...nameVariants(s.caption).map((v) => bestWindowMatch(plain(v), heard))) < QA_NAME_MATCH_MIN ? [i + 1] : [],
+      s.kind === "product" && nameHeardRatio(s.caption, heard, heardLinked) < QA_NAME_MATCH_MIN ? [i + 1] : [],
     );
     const issues: string[] = [];
     if (ratio < QA_VOICE_MATCH_MIN) issues.push(`대본과 일치율 ${(ratio * 100).toFixed(1)}%(기준 ${QA_VOICE_MATCH_MIN * 100}%)`);

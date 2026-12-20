@@ -135,6 +135,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 검사: 완료 알림이 오면 사이트가 `qa-video` 작업을 넣습니다. 워커는 R2의 렌더링 지시서(실제 렌더링 입력)와 `voice.wav`를 읽고 Workers AI를 부른 뒤 `evaluateQa`로 항목 8개를 판정합니다. 호출은 `api_usage`(cf-ai, whisper 하루 30회, llama-vision 100회)에 먼저 기록합니다.
   - 판정: 항목마다 통과/실패/확인 못함과 장면 번호를 남깁니다. 렌더링 오류(규격, 무음, 검은 화면, 멈춘 화면)는 한 번만 자동으로 다시 렌더링하고(`QA_MAX_AUTO_RETRIES`), 내용 문제는 사람이 판단합니다. 영상 상태는 "검수 대기" 그대로입니다.
   - 음성 내용과 화면(AI 검사)은 "확인 못함"이어도 최종 판정을 통과로 둡니다(12e, `QA_SKIP_OK`). Cloudflare 무료 하루 한도(10,000뉴런, 09:00 KST 재설정)를 넘으면 429가 오고, 그 검사에서는 남은 AI 호출을 보내지 않고 이유를 리포트에 남깁니다.
+  - 상품 이름이 들렸는지는 글자로 한 번, 연음을 풀어(`linkSounds`, "돌이"→"도리") 소리로 한 번 비교해 더 높은 값을 씁니다(2026-12-20 TWS 오판정).
   - 비전 모델(`@cf/meta/llama-3.2-11b-vision-instruct`)은 사진 속 **글자만 읽고**, 가격·할인 판정은 `photoFindingFromText`가 합니다. 모델에게 참/거짓을 바로 물으면 잘못 판정했습니다. Meta 라이선스 동의는 2026-12-18에 보냈습니다.
 - 영상 자동 생성(12d, `settings.video_auto_create`, 기본 꺼짐, 영상 화면의 버튼): 켜져 있으면 발행 시 대본 → 음성 → 렌더링 → QA를 잇습니다(`runner.ts`의 다음 작업 넣기, 발행은 `publish-scheduled`가 대본을 넣음).
 - 운영자 목소리 녹음(`moon_voice.*`)은 개인정보입니다. 커밋하거나 외부 서비스에 올리지 않습니다.
@@ -218,7 +219,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 성과 리포트 (`@repo/content/src/reports.ts`, `/admin/reports`)
 - 클릭은 `/go` 기록(`clicks`)을, 주문과 수수료는 쿠팡 주문 리포트 원본(`report_orders`, 상품 단위)을 씁니다. 주문은 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 나누고, 클릭이 없으면 "글 밖에서 발생"으로 둡니다.
-- 주제 자동 승인(9-9단계, 기본 꺼짐): `settings.topic_auto_approve_daily`(0~3)와 최소 점수 %를 한도 화면에서 정합니다. 08:00 주제 추천이 끝난 뒤 카테고리가 있고 점수가 기준 이상인 대기 주제를 하루 개수만큼 승인하고 `topics.auto_approved_at`을 남깁니다. 초안 승인은 "초안 자동 승인" 버튼이 꺼져 있으면 사람이 합니다.
+- 주제 자동 승인(9-9단계, 기본 꺼짐): `settings.topic_auto_approve_daily`(0~3)와 최소 점수 %를 한도 화면에서 정합니다. 08:00 주제 추천이 끝난 뒤 카테고리가 있고 점수가 기준 이상인 대기 주제를 하루 개수만큼 승인하고 `topics.auto_approved_at`을 남깁니다. 카테고리당 하루 1개만, 최근 7일 글(비공개 제외)과 글이 아직 없는 승인 주제를 합쳐 2개 이상인 카테고리는 건너뜁니다(`busyCategories`, 2026-12-20 물티슈 쏠림). 초안 승인은 "초안 자동 승인" 버튼이 꺼져 있으면 사람이 합니다.
 - 주제 점수는 `score = min(1, base_score + 0.3 × 사이트 성과 지수 + 0.2 × 영상 성과 지수)`입니다(지난 14일, `rescoreTopics`, 14단계에서 영상 추가). 이유는 "카테고리 성과 — 사이트 +0.12 (지난 14일 2위) · 영상 +0.08 (1위)"처럼 남깁니다. 대기 주제만 다시 계산하며, 승인이나 발행은 하지 않습니다. 매일 08:00 주제 추천과 매주 월 06:00 `performance-weekly`가 실행합니다.
 - 영상 성과(14단계, `/admin/reports/social`, `videoFunnel`): 영상마다 플랫폼 조회수 → /v 방문 → /v에서 누른 상품 클릭 → 주문·수수료(그 상품 전체 클릭 중 /v 클릭 비율)를 봅니다.
   - 조회수: `social-stats`(매일 05:00) 작업이 유튜브 `videos.list` 통계(50개씩), 스레드 `/{id}/insights`(`threads_manage_insights`), 인스타그램 `/{id}/insights`(`instagram_manage_insights`, 새 로그인 구성 필요, 최대 48시간 늦음)를 읽어 `social_post_stats`에 하루 한 줄씩 둡니다. 호출은 `api_usage`(endpoint `stats`)에 먼저 기록하고 플랫폼별 하루 100회입니다. 권한이 없으면 그 플랫폼만 건너뛰고 텔레그램으로 한 번 알립니다. 틱톡·클립 조회수는 배포 화면에서 직접 넣습니다(`recordManualStats`).
