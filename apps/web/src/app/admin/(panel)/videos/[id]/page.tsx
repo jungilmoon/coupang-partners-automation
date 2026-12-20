@@ -87,8 +87,15 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
       <div className="flex flex-wrap items-baseline gap-2">
         <h1 className="text-xl font-semibold">영상 {video.code}</h1>
         <span className="badge bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{VIDEO_STATUS_LABELS[video.status]}</span>
+        {video.sampleReviewAt && <span className="badge bg-amber-100 text-amber-800">샘플 검수</span>}
         <span className="text-xs text-neutral-500">{video.llmModel === ASSEMBLED_SCRIPT_MODEL ? "가이드 글로 조립(무료)" : (video.llmModel ?? "-")}</span>
       </div>
+      {video.sampleReviewAt && (
+        <p className="rounded border border-amber-400 bg-amber-50 p-2 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-300">
+          샘플 검수 영상입니다. 자동 업로드 5개 중 1개는 사람이 직접 보고 올립니다. 아래 QA 리포트와 영상을 확인한 뒤 &ldquo;플랫폼에 올리기&rdquo;에서 올리면 표시가
+          사라지고, 판단은 일치율에 쌓입니다.
+        </p>
+      )}
       <p className="text-sm">
         원본 글: <Link href={`/guide/${video.postSlug}`} className="underline">{video.postTitle}</Link>
         {video.status !== "failed" && (
