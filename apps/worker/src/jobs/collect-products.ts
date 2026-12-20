@@ -2,7 +2,7 @@
 // post in "products_collected" (the 09:00 job writes the draft). Per topic: 1 search + 1 deeplink.
 import { defaultDraftSlug, isValidSlug } from "@repo/content";
 import { schema } from "@repo/db";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { createLinks, kstDate, upsertApiProduct } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
@@ -30,7 +30,9 @@ export async function runCollectProducts(
   } else {
     topics = await base
       .where(and(eq(schema.topics.status, "approved"), isNull(schema.posts.id)))
-      .orderBy(desc(schema.topics.score), schema.topics.id)
+      // Oldest first (2026-12-20): by score, topics a person approved could wait forever behind
+      // newer auto-approved ones. Score only breaks ties.
+      .orderBy(asc(schema.topics.createdAt), desc(schema.topics.score), asc(schema.topics.id))
       .limit(maxTopics);
   }
 
