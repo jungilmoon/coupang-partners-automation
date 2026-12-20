@@ -151,18 +151,27 @@ describe("runCollectProducts", () => {
     expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(0);
   });
 
-  it("takes at most maxTopics (default 2), highest score first", async () => {
-    await setTopicStatus(db, DEHUMIDIFIER_TOPIC, "approved"); // 0.64
-    await setTopicStatus(db, STROLLER_TOPIC, "approved"); // 0.4
-    const best = await insertApprovedTopic(db, { title: "가습기 고르는 법", keyword: "가습기", score: 0.9, categorySlug: "living" });
+  // 2026-12-20: by score, two topics a person approved on 12-13 waited a week while newer,
+  // higher-scoring auto-approved topics went first. Oldest first; score only breaks ties.
+  it("takes at most maxTopics (default 2), oldest topic first, then highest score", async () => {
+    const DAY = 24 * 3_600_000;
+    const at = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY);
+    const old = await insertApprovedTopic(db, { title: "제습기 오래된 주제", keyword: "제습기", score: 0.4, categorySlug: "living" });
+    const sameDayLow = await insertApprovedTopic(db, { title: "텐트 고르는 법", keyword: "텐트", score: 0.5, categorySlug: "camping" });
+    const sameDayHigh = await insertApprovedTopic(db, { title: "유모차 고르는 법", keyword: "유모차", score: 0.8, categorySlug: "baby" });
+    const best = await insertApprovedTopic(db, { title: "가습기 고르는 법", keyword: "가습기", score: 0.99, categorySlug: "living" });
+    await db.update(schema.topics).set({ createdAt: at(7) }).where(eq(schema.topics.id, old));
+    await db.update(schema.topics).set({ createdAt: at(3) }).where(inArray(schema.topics.id, [sameDayLow, sameDayHigh]));
+    await db.update(schema.topics).set({ createdAt: at(0) }).where(eq(schema.topics.id, best));
 
     const detail = await runCollectProducts(makeDeps(db));
 
     expect(detail.topics).toBe(2);
     expect(detail.posts).toBe(2);
-    expect(await postsOfTopic(db, best)).toHaveLength(1);
-    expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(1);
-    expect(await postsOfTopic(db, STROLLER_TOPIC)).toHaveLength(0);
+    expect(await postsOfTopic(db, old)).toHaveLength(1);
+    expect(await postsOfTopic(db, sameDayHigh)).toHaveLength(1);
+    expect(await postsOfTopic(db, sameDayLow)).toHaveLength(0);
+    expect(await postsOfTopic(db, best)).toHaveLength(0);
     // One search per topic.
     expect(await apiUsageCount(db, { endpoint: "search" })).toBe(2);
     // Every post gets its own valid, unique slug.
