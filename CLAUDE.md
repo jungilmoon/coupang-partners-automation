@@ -236,6 +236,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 운영(`NODE_ENV=production`, compose에서 고정)이면서 `COUPANG_MOCK`이 `false`가 아니면 쿠팡 작업 5개는 등록되지 않고, 손으로 실행해도 막힙니다(`apps/worker/src/schedule.ts`).
 - 오류 알림은 `@repo/alerts`(텔레그램)로 보냅니다. 메시지는 비밀값을 가린 뒤 보내고, 새 비밀 환경변수를 추가하면 `SECRET_ENV_KEYS`에도 넣습니다.
 - CI(`ci.yml`)는 비밀값 없이 lint, typecheck, test를 실행합니다.
+- **저장소는 공개입니다**(2026-12-20, 비공개 Actions 무료 시간 소진으로 운영자 결정). 비밀값·개인정보·서버 주소·목소리 파일을 커밋하지 않습니다. 작은 수정은 모아서 한 번에 배포합니다.
 
 ## 환경변수
 - 비밀값은 **루트 `.env.local`** 하나에 둡니다. web은 `next.config.ts`에서, worker는 `apps/worker/src/env.ts`에서, db 스크립트는 `packages/db/src/env.ts`에서 이 파일을 읽습니다. 형식은 `.env.example`을 따릅니다.
