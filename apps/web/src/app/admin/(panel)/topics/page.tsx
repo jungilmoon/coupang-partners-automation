@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { ActionButton } from "../action-button";
 import { collectTopicAction, rescoreTopicsAction, setTopicStatusAction } from "../actions";
+import { DayPicker } from "./day-picker";
 import { NewTopicForm } from "./new-topic-form";
 
 export const metadata = { title: "주제" };
@@ -66,13 +67,7 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
         ) : (
           <span className={`${chip(false)} opacity-40`}>◀ 이전 날</span>
         )}
-        <form method="get" action="/admin/topics" className="flex items-center gap-1">
-          {filter && <input type="hidden" name="status" value={filter} />}
-          <input type="date" name="date" defaultValue={day ?? ""} max={days[0]?.date} min={days.at(-1)?.date} className="input py-0.5" aria-label="날짜 고르기" />
-          <button type="submit" className="btn">
-            보기
-          </button>
-        </form>
+        <DayPicker key={day ?? "all"} value={day} min={days.at(-1)?.date} max={days[0]?.date} status={filter} />
         {newer ? (
           <Link href={href(filter, newer)} className={chip(false)}>
             다음 날 ▶
