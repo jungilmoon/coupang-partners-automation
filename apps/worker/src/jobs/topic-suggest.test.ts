@@ -445,6 +445,44 @@ describe("runTopicSuggest: topic auto-approval", () => {
     expect(await autoApproved()).toHaveLength(2);
   });
 
+  // 2026-12-20: three auto-approvals a day all went to one category (baby wipes, four guides in
+  // three days). Spread them out.
+  it("approves at most one topic per category a day", async () => {
+    await setAuto(3, 50);
+    await runTopicSuggest(makeDeps(db));
+    const cats = (await autoApproved()).map((t) => t.categoryId);
+    expect(new Set(cats).size).toBe(cats.length);
+  });
+
+  it("skips a category that already has two recent posts or approved topics waiting", async () => {
+    const [cat] = await db.select({ id: schema.categories.id }).from(schema.categories).limit(1);
+    const catId = cat!.id;
+    // Only this category's pending topics are eligible, and they score highest.
+    await db.update(schema.topics).set({ status: "held" }).where(eq(schema.topics.status, "pending"));
+    const mk = (keyword: string, status: "pending" | "approved") =>
+      db.insert(schema.topics).values({ title: `${keyword} 고르는 법`, keyword, categoryId: catId, source: "best", status, score: 0.9, baseScore: 0.9, createdAt: NOW });
+    await mk("분산 테스트 하나", "pending");
+    await mk("분산 테스트 둘", "pending");
+    // Recent load: one post made 3 days ago + one approved topic without a post yet = 2.
+    await db.update(schema.posts).set({ createdAt: new Date(NOW.getTime() - 30 * DAY) });
+    await mk("분산 대기 주제", "approved");
+    const [anyPost] = await db.select().from(schema.posts).limit(1);
+    const rest: Partial<typeof anyPost> = { ...anyPost! };
+    delete rest.id;
+    await db.insert(schema.posts).values({ ...(rest as Omit<NonNullable<typeof anyPost>, "id">), slug: "spread-test-recent", categoryId: catId, topicId: null, status: "published", createdAt: new Date(NOW.getTime() - 3 * DAY) });
+    await setAuto(3, 50);
+    // Pending topics in other categories may be re-created by suggestion; only ours matter here.
+    await runTopicSuggest(makeDeps(db));
+    const ours = (await autoApproved()).filter((t) => t.categoryId === catId);
+    expect(ours).toEqual([]);
+
+    // A week later the old post no longer counts: one approval (load 1 → still below 2).
+    await db.update(schema.topics).set({ status: "rejected" }).where(eq(schema.topics.keyword, "분산 대기 주제"));
+    await runTopicSuggest(makeDeps(db, { now: new Date(NOW.getTime() + 8 * DAY) }));
+    const later = (await autoApproved()).filter((t) => t.categoryId === catId);
+    expect(later).toHaveLength(1);
+  });
+
   it("never touches held or rejected topics", async () => {
     await db.update(schema.topics).set({ status: "held", score: 0.99 }).where(eq(schema.topics.status, "pending"));
     const before = await db.select().from(schema.topics).where(eq(schema.topics.status, "held"));

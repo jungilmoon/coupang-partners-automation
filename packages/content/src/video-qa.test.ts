@@ -7,6 +7,7 @@ import {
   analyzeAudio,
   analyzeFrames,
   evaluateQa,
+  linkSounds,
   photoFindingFromText,
   textMatchRatio,
   type QaInput,
@@ -235,5 +236,47 @@ describe("evaluateQa: five faulty videos are caught and a normal one passes (ste
     const input = normal();
     input.measurements = null;
     expect(evaluateQa(input).verdict).toBe("incomplete");
+  });
+});
+
+// 2026-12-20, video TWS: Whisper wrote "청담도리" as "청담돌이" (the same sound) and QA failed it.
+describe("product names are compared by sound", () => {
+  const named = (caption: string, heardName: string) => {
+    const s: VideoScript = {
+      ...script,
+      scenes: script.scenes.map((x, i) => (i === 1 ? { ...x, caption, narration: `먼저 ${caption}은 착용감이 좋아요.` } : x)),
+    };
+    const input = normal();
+    input.script = s;
+    input.props = buildRenderProps({ code: "9TJ", script: s, voice, productImages: {} });
+    input.allowedNumbersText = `${input.allowedNumbersText} ${caption}`;
+    input.transcript = s.scenes.map((x) => x.narration).join(" ").replace(caption, heardName);
+    return evaluateQa(input).items.find((i) => i.key === "voice")!;
+  };
+
+  it("hears a name written with the final consonant carried over (연음)", () => {
+    expect(named("청담도리 저자극", "청담돌이 저자극").scenes).toEqual([]);
+    expect(named("청담돌이 저자극", "청담도리 저자극").scenes).toEqual([]);
+    expect(named("맑은이 물티슈", "말근이 물티슈").scenes).toEqual([]);
+  });
+
+  it("undoes linking the way Korean is read", () => {
+    expect(linkSounds("청담돌이")).toBe("청담도리");
+    expect(linkSounds("맑은")).toBe("말근");
+    expect(linkSounds("좋아")).toBe("조아");
+    expect(linkSounds("않아")).toBe("아나");
+    expect(linkSounds("강아지")).toBe("강아지"); // final ㅇ stays
+    expect(linkSounds("abc 도리")).toBe("abc 도리");
+  });
+
+  it("the TWS transcript hears every product name", () => {
+    const heard = "먼저 블루나 화이트는 한 번에 여러 팩을 사서 쟁여두고 쓰려는 분께 잘 맞아요. 랄랄라 캡형이 좋아요. 청담돌이 저자극은 모양의 두툼한 물티슈를. 블루나 캡형을 권해요. 마지막으로 이벤스 캡형은";
+    for (const name of ["블루나 화이트", "랄랄라 캡형", "청담도리 저자극", "블루나 캡형", "리벤스 캡형"]) {
+      expect(named(name, heard.includes(name) ? name : heard).scenes, name).toEqual([]);
+    }
+  });
+
+  it("still fails a name that sounds different", () => {
+    expect(named("청담도리 저자극", "청담두루 저자극").scenes).toEqual([2]);
   });
 });

@@ -5,7 +5,7 @@
 import { rescoreTopics, shortenProductKeyword } from "@repo/content";
 import { CoupangApiError, RateLimitDeferredError } from "@repo/coupang";
 import { getSettings, schema } from "@repo/db";
-import { and, asc, count, desc, eq, gte, isNotNull, max as maxOf } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, isNotNull, max as maxOf, ne, notExists, sql } from "drizzle-orm";
 import { sanitizeError } from "../sanitize";
 import { EVERGREEN_TOPICS } from "./evergreen-topics";
 import { kstDate } from "./shared";
@@ -152,7 +152,8 @@ export async function runTopicSuggest(deps: JobDeps, { max = 5 }: { max?: number
 /**
  * Step 9-9 (off by default): approve the best pending topics that have a category and reach the
  * minimum score, at most `topicAutoApproveDaily` per KST day (counted by auto_approved_at, so a
- * second run the same day adds nothing). Collection and drafting follow; drafts still need a person.
+ * second run the same day adds nothing), spread over categories (`busyCategories`). Collection and
+ * drafting follow.
  */
 async function autoApproveTopics({ db }: JobDeps, now: Date): Promise<number> {
   const { topicAutoApproveDaily: daily, topicAutoApproveMinScorePct: minPct } = await getSettings(db);
@@ -161,12 +162,21 @@ async function autoApproveTopics({ db }: JobDeps, now: Date): Promise<number> {
   const [done] = await db.select({ n: count() }).from(schema.topics).where(gte(schema.topics.autoApprovedAt, dayStart));
   const remaining = daily - Number(done?.n ?? 0);
   if (remaining <= 0) return 0;
-  const picks = await db
-    .select({ id: schema.topics.id })
+  const candidates = await db
+    .select({ id: schema.topics.id, categoryId: schema.topics.categoryId })
     .from(schema.topics)
     .where(and(eq(schema.topics.status, "pending"), isNotNull(schema.topics.categoryId), gte(schema.topics.score, minPct / 100)))
-    .orderBy(desc(schema.topics.score), asc(schema.topics.id))
-    .limit(remaining);
+    .orderBy(desc(schema.topics.score), asc(schema.topics.id));
+  // Spread over categories (2026-12-20): one a day per category, none for a category that already
+  // has TOPIC_CATEGORY_RECENT_MAX recent posts or approved topics still waiting for one.
+  const busy = await busyCategories(db, now, dayStart);
+  const picks: { id: number }[] = [];
+  for (const c of candidates) {
+    if (picks.length >= remaining) break;
+    if (busy.has(c.categoryId!)) continue;
+    picks.push(c);
+    busy.add(c.categoryId!);
+  }
   for (const p of picks) {
     await db
       .update(schema.topics)
@@ -174,6 +184,43 @@ async function autoApproveTopics({ db }: JobDeps, now: Date): Promise<number> {
       .where(and(eq(schema.topics.id, p.id), eq(schema.topics.status, "pending")));
   }
   return picks.length;
+}
+
+export const TOPIC_CATEGORY_RECENT_DAYS = 7;
+export const TOPIC_CATEGORY_RECENT_MAX = 2;
+
+/**
+ * Categories auto-approval leaves alone today: one already auto-approved today, or the recent load
+ * (posts made in the last 7 days, unpublished ones aside, plus approved topics without a post yet)
+ * has reached the maximum. A person can still approve any topic.
+ */
+export async function busyCategories(db: JobDeps["db"], now: Date, dayStart: Date): Promise<Set<number>> {
+  const t = schema.topics;
+  const p = schema.posts;
+  const since = new Date(now.getTime() - TOPIC_CATEGORY_RECENT_DAYS * 24 * 3_600_000);
+  const load = new Map<number, number>();
+  const add = (id: number | null, n: number) => {
+    if (id !== null) load.set(id, (load.get(id) ?? 0) + n);
+  };
+  const recentPosts = await db
+    .select({ categoryId: p.categoryId, n: count() })
+    .from(p)
+    .where(and(isNotNull(p.categoryId), gte(p.createdAt, since), ne(p.status, "unpublished")))
+    .groupBy(p.categoryId);
+  for (const r of recentPosts) add(r.categoryId, Number(r.n));
+  const waiting = await db
+    .select({ categoryId: t.categoryId, n: count() })
+    .from(t)
+    .where(and(eq(t.status, "approved"), isNotNull(t.categoryId), notExists(db.select({ one: sql`1` }).from(p).where(eq(p.topicId, t.id)))))
+    .groupBy(t.categoryId);
+  for (const r of waiting) add(r.categoryId, Number(r.n));
+  const busy = new Set([...load].filter(([, n]) => n >= TOPIC_CATEGORY_RECENT_MAX).map(([id]) => id));
+  const today = await db
+    .selectDistinct({ categoryId: t.categoryId })
+    .from(t)
+    .where(and(gte(t.autoApprovedAt, dayStart), isNotNull(t.categoryId)));
+  for (const r of today) busy.add(r.categoryId!);
+  return busy;
 }
 
 export { EVERGREEN_TOPICS };
