@@ -102,6 +102,14 @@ describe("Threads jobs", () => {
     expect(Number(usage!.n)).toBe(2); // the post and the reply, recorded before each call
   });
 
+  it("refuses a second post when the video is already up (2026-12-20)", async () => {
+    await runUploadThreads(deps(), { socialPostId: await newPost() });
+    const second = await newPost();
+    await expect(runUploadThreads(deps(), { socialPostId: second })).rejects.toThrow(/이미 스레드에 올라가/);
+    expect(threads.published).toHaveLength(1);
+    expect(await row(second)).toMatchObject({ status: "failed" });
+  });
+
   it("refreshes a token that expires within 7 days and stores the new one", async () => {
     await saveSocialAccount(db, { platform: "threads", externalId: "17841400000000001", accountName: "cashpick.kr", token: "THAAold", expiresAt: new Date(NOW.getTime() + 3 * DAY), key: KEY, now: NOW });
     await runUploadThreads(deps(), { socialPostId: await newPost() });

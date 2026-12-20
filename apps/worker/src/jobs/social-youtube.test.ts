@@ -85,6 +85,17 @@ describe("runUploadYoutube", () => {
     expect(Number(usage!.n)).toBe(3); // the upload, one processing check and the thumbnail
   });
 
+  // 2026-12-20: something already up on YouTube (private included) is never uploaded again.
+  it("refuses a second upload when the video is already up on YouTube, private included", async () => {
+    const yt = fakeYoutube();
+    const first = await newPost("private");
+    await runUploadYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: first });
+    const second = await newPost("public");
+    await expect(runUploadYoutube({ db, now: () => NOW, storage, youtube: () => yt, key: KEY }, { socialPostId: second })).rejects.toThrow(/이미 유튜브에 올라가/);
+    expect(yt.uploads).toHaveLength(1);
+    expect((await db.select().from(schema.socialPosts).where(eq(schema.socialPosts.id, second)))[0]).toMatchObject({ status: "failed" });
+  });
+
   it("a public upload marks the video distributed and refreshes the public site (the /links player)", async () => {
     const id = await newPost("public");
     let revalidated = 0;

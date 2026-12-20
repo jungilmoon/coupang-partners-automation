@@ -365,6 +365,24 @@ export async function hasPublicSocialPost(db: ContentDb, videoId: number, platfo
   return rows.length > 0;
 }
 
+/**
+ * Something of this video is up on the platform (private included): no second upload there
+ * (operator decision 2026-12-20). `exceptId` leaves out the row being uploaded right now.
+ * Failed and deleted posts do not count, so those can be uploaded again.
+ */
+export async function hasPublishedSocialPost(
+  db: ContentDb,
+  videoId: number,
+  platform: SocialPlatform,
+  { exceptId }: { exceptId?: number } = {},
+): Promise<boolean> {
+  const rows = await db
+    .select({ id: p.id })
+    .from(p)
+    .where(and(eq(p.videoId, videoId), eq(p.platform, platform), eq(p.status, "published")));
+  return rows.some((r) => r.id !== exceptId);
+}
+
 // --- Upload kit (13-4): TikTok and Naver Clip are posted by hand and only recorded here ---
 
 const isManual = (platform: string): platform is ManualSocialPlatform => (MANUAL_SOCIAL_PLATFORMS as readonly string[]).includes(platform);

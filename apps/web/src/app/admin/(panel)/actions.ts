@@ -29,7 +29,7 @@ import {
   socialTokenKeyFromEnv,
   getAdminVideo,
   hasActiveSocialPost,
-  hasPublicSocialPost,
+  hasPublishedSocialPost,
   getSocialPostForUpload,
   updateSocialPost,
   listSocialAccounts,
@@ -552,7 +552,8 @@ export async function uploadYoutubeAction(videoId: number, visibility: "private"
   if (!video.script) return { error: "대본이 없습니다." };
   if (!(await listSocialAccounts(db)).some((a) => a.platform === "youtube")) return { error: "채널 연결에서 유튜브를 먼저 연결하세요." };
   if (await hasActiveSocialPost(db, videoId, "youtube")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
-  if (visibility === "public" && (await hasPublicSocialPost(db, videoId, "youtube"))) return { error: "이 영상은 이미 유튜브에 공개로 올라가 있습니다." };
+  // Already up (private included): a private test video is made public in YouTube Studio (2026-12-20).
+  if (await hasPublishedSocialPost(db, videoId, "youtube")) return { error: "이 영상은 이미 유튜브에 올라가 있습니다. 비공개 영상은 유튜브 스튜디오에서 공개로 바꾸세요." };
   const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: new URL(siteUrl()).host });
   const socialPostId = await createSocialPost(db, { videoId, platform: "youtube", visibility, title, caption: description, tags, now: new Date() });
   try {
@@ -617,7 +618,7 @@ export async function uploadThreadsAction(videoId: number): Promise<ActionResult
   if (!video.script) return { error: "대본이 없습니다." };
   if (!(await listSocialAccounts(db)).some((a) => a.platform === "threads")) return { error: "채널 연결에서 스레드를 먼저 연결하세요." };
   if (await hasActiveSocialPost(db, videoId, "threads")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
-  if (await hasPublicSocialPost(db, videoId, "threads")) return { error: "이 영상은 이미 스레드에 올라가 있습니다." };
+  if (await hasPublishedSocialPost(db, videoId, "threads")) return { error: "이 영상은 이미 스레드에 올라가 있습니다." };
   const caption = buildThreadsText({ script: video.script, code: video.code });
   const socialPostId = await createSocialPost(db, { videoId, platform: "threads", visibility: "public", title: null, caption, tags: [], now: new Date() });
   try {
@@ -670,7 +671,7 @@ export async function uploadInstagramAction(videoId: number): Promise<ActionResu
   if (!video.script) return { error: "대본이 없습니다." };
   if (!(await listSocialAccounts(db)).some((a) => a.platform === "instagram")) return { error: "채널 연결에서 인스타그램을 먼저 연결하세요." };
   if (await hasActiveSocialPost(db, videoId, "instagram")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
-  if (await hasPublicSocialPost(db, videoId, "instagram")) return { error: "이 영상은 이미 인스타그램에 올라가 있습니다." };
+  if (await hasPublishedSocialPost(db, videoId, "instagram")) return { error: "이 영상은 이미 인스타그램에 올라가 있습니다." };
   const caption = buildInstagramCaption({ script: video.script, code: video.code });
   const socialPostId = await createSocialPost(db, { videoId, platform: "instagram", visibility: "public", title: null, caption, tags: [], now: new Date() });
   try {

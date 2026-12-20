@@ -60,6 +60,13 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
   const instagram = accounts.find((a) => a.platform === "instagram");
   // An upload still queued or running: its button shows "…올리는 중" and the page refreshes itself.
   const busy = (platform: "youtube" | "threads" | "instagram") => socialPosts.some((p) => p.platform === platform && (p.status === "queued" || p.status === "uploading"));
+  // Already up there (private included): no second upload (2026-12-20). Failed/deleted posts do not count.
+  const uploaded = (platform: "youtube" | "threads" | "instagram") => !busy(platform) && socialPosts.some((p) => p.platform === platform && p.status === "published");
+  const uploadedButton = (title: string) => (
+    <button type="button" className="btn" disabled title={title}>
+      이미 올라감
+    </button>
+  );
   // Remounts the buttons when the uploads change, so a held "…올리는 중" label clears once done.
   const uploadKey = (platform: "youtube" | "threads" | "instagram") =>
     `${busy(platform)}-${socialPosts.filter((p) => p.platform === platform).map((p) => `${p.id}:${p.status}`).join(",")}`;
@@ -239,22 +246,28 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
           {youtube ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-neutral-500">유튜브: {youtube.accountName}</span>
-              <ActionButton
-                action={uploadYoutubeAction.bind(null, video.id, "private")}
-                label="유튜브에 비공개로 올리기"
-                key={`youtube-private-${uploadKey("youtube")}`}
-                pendingLabel="유튜브에 올리는 중…"
-                busy={busy("youtube")}
-                holdOnSuccess
-              />
-              <ActionButton
-                action={uploadYoutubeAction.bind(null, video.id, "public")}
-                label="유튜브에 공개로 올리기"
-                key={`youtube-public-${uploadKey("youtube")}`}
-                pendingLabel="유튜브에 올리는 중…"
-                busy={busy("youtube")}
-                holdOnSuccess
-              />
+              {uploaded("youtube") ? (
+                uploadedButton("이미 유튜브에 올라간 영상입니다. 비공개 영상을 공개로 바꾸려면 유튜브 스튜디오에서 바꾸세요.")
+              ) : (
+                <>
+                  <ActionButton
+                    action={uploadYoutubeAction.bind(null, video.id, "private")}
+                    label="유튜브에 비공개로 올리기"
+                    key={`youtube-private-${uploadKey("youtube")}`}
+                    pendingLabel="유튜브에 올리는 중…"
+                    busy={busy("youtube")}
+                    holdOnSuccess
+                  />
+                  <ActionButton
+                    action={uploadYoutubeAction.bind(null, video.id, "public")}
+                    label="유튜브에 공개로 올리기"
+                    key={`youtube-public-${uploadKey("youtube")}`}
+                    pendingLabel="유튜브에 올리는 중…"
+                    busy={busy("youtube")}
+                    holdOnSuccess
+                  />
+                </>
+              )}
             </div>
           ) : (
             <p className="text-xs text-neutral-500">
@@ -268,14 +281,18 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
           {threads ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-neutral-500">스레드: @{threads.accountName}</span>
-              <ActionButton
-                action={uploadThreadsAction.bind(null, video.id)}
-                label="스레드에 올리기"
-                key={`threads-${uploadKey("threads")}`}
-                pendingLabel="스레드에 올리는 중…"
-                busy={busy("threads")}
-                holdOnSuccess
-              />
+              {uploaded("threads") ? (
+                uploadedButton("이미 스레드에 올라간 영상입니다. 다시 올리려면 먼저 “스레드에서 삭제”하세요.")
+              ) : (
+                <ActionButton
+                  action={uploadThreadsAction.bind(null, video.id)}
+                  label="스레드에 올리기"
+                  key={`threads-${uploadKey("threads")}`}
+                  pendingLabel="스레드에 올리는 중…"
+                  busy={busy("threads")}
+                  holdOnSuccess
+                />
+              )}
             </div>
           ) : (
             <p className="text-xs text-neutral-500">
@@ -290,14 +307,18 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
           {instagram ? (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-neutral-500">인스타그램: @{instagram.accountName}</span>
-              <ActionButton
-                action={uploadInstagramAction.bind(null, video.id)}
-                label="인스타그램 릴스에 올리기"
-                key={`instagram-${uploadKey("instagram")}`}
-                pendingLabel="인스타그램에 올리는 중…"
-                busy={busy("instagram")}
-                holdOnSuccess
-              />
+              {uploaded("instagram") ? (
+                uploadedButton("이미 인스타그램에 올라간 영상입니다. 다시 올리려면 인스타그램 앱에서 지운 뒤 “인스타그램에서 지웠어요”를 누르세요.")
+              ) : (
+                <ActionButton
+                  action={uploadInstagramAction.bind(null, video.id)}
+                  label="인스타그램 릴스에 올리기"
+                  key={`instagram-${uploadKey("instagram")}`}
+                  pendingLabel="인스타그램에 올리는 중…"
+                  busy={busy("instagram")}
+                  holdOnSuccess
+                />
+              )}
             </div>
           ) : (
             <p className="text-xs text-neutral-500">

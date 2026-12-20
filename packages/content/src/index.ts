@@ -243,6 +243,7 @@ export {
   markVideoDistributed,
   hasActiveSocialPost,
   hasPublicSocialPost,
+  hasPublishedSocialPost,
   isManualPostUrl,
   listDistribution,
   listSocialAccounts,
