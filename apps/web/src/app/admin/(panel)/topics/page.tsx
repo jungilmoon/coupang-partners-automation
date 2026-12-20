@@ -1,4 +1,4 @@
-import { listTopics } from "@repo/content";
+import { groupTopicsByDay, listTopicDays, listTopics } from "@repo/content";
 import { TOPIC_SOURCE_LABELS, TOPIC_STATUSES, TOPIC_STATUS_LABELS, schema, type TopicStatus } from "@repo/db";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
@@ -17,77 +17,108 @@ const ACTIONS: { to: TopicStatus; label: string }[] = [
 
 export default async function TopicsPage({ searchParams }: PageProps<"/admin/topics">) {
   await requireAdmin();
-  const { status } = await searchParams;
+  const { status, date } = await searchParams;
   const filter = (TOPIC_STATUSES as readonly string[]).includes(String(status)) ? (status as TopicStatus) : undefined;
+  const day = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
   const db = getDb();
-  const [topics, categories] = await Promise.all([
-    listTopics(db, { status: filter }),
+  const [topics, days, categories] = await Promise.all([
+    listTopics(db, { status: filter, date: day }),
+    listTopicDays(db, { status: filter }),
     db.select({ id: schema.categories.id, name: schema.categories.name }).from(schema.categories),
   ]);
+  const groups = groupTopicsByDay(topics);
+  const href = (s: TopicStatus | undefined, d: string | undefined) => {
+    const q = new URLSearchParams();
+    if (s) q.set("status", s);
+    if (d) q.set("date", d);
+    const qs = q.toString();
+    return qs ? `/admin/topics?${qs}` : "/admin/topics";
+  };
 
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-xl font-semibold">주제 후보</h1>
       <nav className="flex gap-3 text-sm">
-        <Link href="/admin/topics" className={!filter ? "font-semibold" : ""}>
+        <Link href={href(undefined, day)} className={!filter ? "font-semibold" : ""}>
           전체
         </Link>
         {TOPIC_STATUSES.map((s) => (
-          <Link key={s} href={`/admin/topics?status=${s}`} className={filter === s ? "font-semibold" : ""}>
+          <Link key={s} href={href(s, day)} className={filter === s ? "font-semibold" : ""}>
             {TOPIC_STATUS_LABELS[s]}
           </Link>
         ))}
       </nav>
-      <table className="table-admin">
-        <thead>
-          <tr>
-            <th>주제</th>
-            <th>키워드</th>
-            <th>카테고리</th>
-            <th>출처</th>
-            <th>점수</th>
-            <th>상태</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {topics.map((t) => (
-            <tr key={t.id}>
-              <td>{t.title}</td>
-              <td>{t.keyword}</td>
-              <td>{t.categoryName ?? "-"}</td>
-              <td>{TOPIC_SOURCE_LABELS[t.source]}</td>
-              <td className="tabular-nums">
-                {t.score.toFixed(2)}
-                {t.scoreReason && <span className="block text-xs text-neutral-500">{t.scoreReason}</span>}
-              </td>
-              <td>
-                {TOPIC_STATUS_LABELS[t.status]}
-                {t.autoApprovedAt && (
-                  <span className="badge ml-1 bg-purple-100 text-purple-800" title="08:00 주제 추천이 한도 설정에 따라 자동으로 승인했습니다">
-                    자동
-                  </span>
-                )}
-              </td>
-              <td className="flex flex-wrap gap-1">
-                {ACTIONS.filter((a) => a.to !== t.status).map((a) => (
-                  <form key={a.to} action={setTopicStatusAction.bind(null, t.id, a.to)}>
-                    <button type="submit" className="btn">
-                      {a.label}
-                    </button>
-                  </form>
-                ))}
-                <ActionButton
-                  action={collectTopicAction.bind(null, t.id)}
-                  label="상품 수집"
-                  disabled={t.status !== "approved"}
-                  title={t.status === "approved" ? "워커가 쿠팡에서 상품을 모으고 딥링크를 만듭니다" : "승인한 주제만 수집할 수 있습니다"}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="만든 날">
+        <span className="text-neutral-500">만든 날</span>
+        <Link href={href(filter, undefined)} className={`badge ${!day ? "bg-neutral-800 text-white" : "bg-neutral-100"}`}>
+          모든 날
+        </Link>
+        {days.map((d) => (
+          <Link key={d.date} href={href(filter, d.date)} className={`badge ${day === d.date ? "bg-neutral-800 text-white" : "bg-neutral-100"}`}>
+            {dayLabel(d.date)} · {d.count}
+          </Link>
+        ))}
+      </nav>
+      {groups.length === 0 && <p className="text-sm text-neutral-500">이 조건의 주제가 없습니다.</p>}
+      {groups.map((g) => (
+        <section key={g.date} className="flex flex-col gap-2">
+          <h2 className="font-semibold">
+            {dayLabel(g.date)} <span className="text-sm font-normal text-neutral-500">· {g.topics.length}개</span>
+          </h2>
+          <table className="table-admin">
+            <thead>
+              <tr>
+                <th>번호</th>
+                <th>주제</th>
+                <th>키워드</th>
+                <th>카테고리</th>
+                <th>출처</th>
+                <th>점수</th>
+                <th>상태</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {g.topics.map((t) => (
+                <tr key={t.id}>
+                  <td className="tabular-nums text-neutral-500">#{t.id}</td>
+                  <td>{t.title}</td>
+                  <td>{t.keyword}</td>
+                  <td>{t.categoryName ?? "-"}</td>
+                  <td>{TOPIC_SOURCE_LABELS[t.source]}</td>
+                  <td className="tabular-nums">
+                    {t.score.toFixed(2)}
+                    {t.scoreReason && <span className="block text-xs text-neutral-500">{t.scoreReason}</span>}
+                  </td>
+                  <td>
+                    {TOPIC_STATUS_LABELS[t.status]}
+                    {t.autoApprovedAt && (
+                      <span className="badge ml-1 bg-purple-100 text-purple-800" title="08:00 주제 추천이 한도 설정에 따라 자동으로 승인했습니다">
+                        자동
+                      </span>
+                    )}
+                  </td>
+                  <td className="flex flex-wrap gap-1">
+                    {ACTIONS.filter((a) => a.to !== t.status).map((a) => (
+                      <form key={a.to} action={setTopicStatusAction.bind(null, t.id, a.to)}>
+                        <button type="submit" className="btn">
+                          {a.label}
+                        </button>
+                      </form>
+                    ))}
+                    <ActionButton
+                      action={collectTopicAction.bind(null, t.id)}
+                      label="상품 수집"
+                      disabled={t.status !== "approved"}
+                      title={t.status === "approved" ? "워커가 쿠팡에서 상품을 모으고 딥링크를 만듭니다" : "승인한 주제만 수집할 수 있습니다"}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
       <div className="flex items-center gap-2 text-sm">
         <ActionButton action={rescoreTopicsAction} label="성과 반영해 점수 다시 계산" pendingLabel="계산 중…" />
         <span className="text-xs text-neutral-500">대기 주제 점수 = 원래 점수 + 0.3 × 지난 14일 카테고리 사이트 성과 + 0.2 × 영상 성과(최대 1). 매일 08:00 주제 추천과 매주 월요일 06:00 주간 성과 반영 때 자동 계산됩니다.</span>
@@ -98,4 +129,12 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
       </section>
     </div>
   );
+}
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+/** "2026-12-20" → "12월 20일(일)". */
+function dayLabel(date: string): string {
+  const [, m, d] = date.split("-").map(Number);
+  const weekday = WEEKDAYS[new Date(`${date}T12:00:00+09:00`).getUTCDay()];
+  return `${m}월 ${d}일(${weekday})`;
 }

@@ -41,6 +41,8 @@ export {
   listReviewQueue,
   listJobRuns,
   listTopics,
+  listTopicDays,
+  groupTopicsByDay,
   PAGE_SIZE_OPTIONS,
   pagePostsByStatus,
   PRODUCTS_PAGE_SIZE,

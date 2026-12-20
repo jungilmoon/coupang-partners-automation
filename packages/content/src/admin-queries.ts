@@ -1,6 +1,6 @@
 // Read/write helpers for the admin screens (step 5). DB only: no Coupang or LLM calls.
 import { schema, type PostStatus, type TopicStatus } from "@repo/db";
-import { and, asc, desc, eq, gte, ilike, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, lt, sql } from "drizzle-orm";
 import { allChecksPassed, type CheckId } from "./checks";
 import type { ContentDb, PostType } from "./db";
 import { loadDraftForReview } from "./review";
@@ -93,7 +93,40 @@ export async function pagePostsByStatus(
   return { items, total, page: w.page, pageCount: w.pageCount, pageSize: w.pageSize };
 }
 
-export async function listTopics(db: ContentDb, { status }: { status?: TopicStatus } = {}) {
+const TOPIC_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** [start, end) of a KST day as instants; null for a malformed day. */
+function kstDayRange(day: string | undefined): [Date, Date] | null {
+  if (!day || !TOPIC_DAY_RE.test(day)) return null;
+  const start = new Date(`${day}T00:00:00+09:00`);
+  if (Number.isNaN(start.getTime())) return null;
+  return [start, new Date(start.getTime() + 24 * 3_600_000)];
+}
+
+/** Topics grouped by the KST day they were made, newest day first; order inside a day is kept. */
+export function groupTopicsByDay<T extends { createdAt: Date }>(topics: T[]): { date: string; topics: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const t of topics) {
+    const day = kstDay(t.createdAt);
+    groups.set(day, [...(groups.get(day) ?? []), t]);
+  }
+  return [...groups].sort(([a], [b]) => (a < b ? 1 : -1)).map(([date, list]) => ({ date, topics: list }));
+}
+
+/** The KST days that have topics (with the status filter), newest first. */
+export async function listTopicDays(db: ContentDb, { status, limit = 30 }: { status?: TopicStatus; limit?: number }) {
+  const day = sql<string>`to_char(${schema.topics.createdAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD')`;
+  const rows = await db
+    .select({ date: day, count: sql<number>`count(*)::int` })
+    .from(schema.topics)
+    .where(status ? eq(schema.topics.status, status) : undefined)
+    .groupBy(day)
+    .orderBy(desc(day))
+    .limit(limit);
+  return rows.map((r) => ({ date: r.date, count: Number(r.count) }));
+}
+
+export async function listTopics(db: ContentDb, { status, date }: { status?: TopicStatus; date?: string } = {}) {
+  const range = kstDayRange(date);
   return db
     .select({
       id: schema.topics.id,
@@ -111,7 +144,13 @@ export async function listTopics(db: ContentDb, { status }: { status?: TopicStat
     })
     .from(schema.topics)
     .leftJoin(schema.categories, eq(schema.categories.id, schema.topics.categoryId))
-    .where(status ? eq(schema.topics.status, status) : undefined)
+    .where(
+      and(
+        status ? eq(schema.topics.status, status) : undefined,
+        range ? gte(schema.topics.createdAt, range[0]) : undefined,
+        range ? lt(schema.topics.createdAt, range[1]) : undefined,
+      ),
+    )
     .orderBy(desc(schema.topics.score), asc(schema.topics.id));
 }
 
