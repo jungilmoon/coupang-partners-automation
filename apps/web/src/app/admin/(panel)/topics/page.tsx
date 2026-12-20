@@ -23,13 +23,17 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
   const showAll = date === "all";
   const db = getDb();
   const [days, categories] = await Promise.all([
-    listTopicDays(db, { status: filter }),
+    listTopicDays(db, { status: filter, limit: 1000 }),
     db.select({ id: schema.categories.id, name: schema.categories.name }).from(schema.categories),
   ]);
   const picked = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
   const day = showAll ? undefined : (picked ?? days[0]?.date);
   const topics = showAll || day ? await listTopics(db, { status: filter, date: day }) : [];
   const groups = groupTopicsByDay(topics);
+  // Days are newest first: "older" is the next day in the list, "newer" the previous one.
+  const at = day ? days.findIndex((d) => d.date === day) : -1;
+  const older = at >= 0 ? days[at + 1]?.date : day ? days.find((d) => d.date < day)?.date : undefined;
+  const newer = at > 0 ? days[at - 1]?.date : at < 0 && day ? [...days].reverse().find((d) => d.date > day)?.date : undefined;
   const chip = (active: boolean) =>
     `rounded border px-2 py-0.5 ${active ? "border-neutral-800 bg-neutral-800 text-white dark:border-neutral-200 dark:bg-neutral-200 dark:text-neutral-900" : "border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"}`;
   const href = (s: TopicStatus | undefined, d: string | undefined) => {
@@ -55,14 +59,34 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
       </nav>
       <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="만든 날">
         <span className="text-neutral-500">만든 날</span>
-        {days.map((d) => (
-          <Link key={d.date} href={href(filter, d.date)} className={chip(day === d.date)}>
-            {dayLabel(d.date)} · {d.count}
+        {older ? (
+          <Link href={href(filter, older)} className={chip(false)}>
+            ◀ 이전 날
           </Link>
-        ))}
+        ) : (
+          <span className={`${chip(false)} opacity-40`}>◀ 이전 날</span>
+        )}
+        <form method="get" action="/admin/topics" className="flex items-center gap-1">
+          {filter && <input type="hidden" name="status" value={filter} />}
+          <input type="date" name="date" defaultValue={day ?? ""} max={days[0]?.date} min={days.at(-1)?.date} className="input py-0.5" aria-label="날짜 고르기" />
+          <button type="submit" className="btn">
+            보기
+          </button>
+        </form>
+        {newer ? (
+          <Link href={href(filter, newer)} className={chip(false)}>
+            다음 날 ▶
+          </Link>
+        ) : (
+          <span className={`${chip(false)} opacity-40`}>다음 날 ▶</span>
+        )}
+        <Link href={href(filter, undefined)} className={chip(!showAll && !picked)}>
+          최근 날
+        </Link>
         <Link href={href(filter, "all")} className={chip(showAll)}>
           모든 날
         </Link>
+        <span className="text-neutral-500">주제가 있는 날 {days.length}일</span>
       </nav>
       {groups.length === 0 && <p className="text-sm text-neutral-500">이 조건의 주제가 없습니다.</p>}
       {groups.map((g) => (
