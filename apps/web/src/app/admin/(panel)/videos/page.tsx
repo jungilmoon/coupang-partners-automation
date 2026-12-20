@@ -136,6 +136,11 @@ export default async function VideosPage() {
               </td>
               <td>{v.postTitle}</td>
               <td>
+                {v.sampleReviewAt && (
+                  <span className="badge mr-2 bg-amber-100 text-amber-800" title="자동 업로드 5개 중 1개는 사람이 직접 보고 올립니다. 올리면 표시가 사라집니다.">
+                    샘플 검수
+                  </span>
+                )}
                 {v.status === "in_review" ? (
                   <span className={`badge ${v.qaVerdict ? QA_BADGE[v.qaVerdict] : STATUS_BADGE.in_review}`}>
                     완성 · {v.qaVerdict ? QA_LABELS[v.qaVerdict] : "QA 전"}
