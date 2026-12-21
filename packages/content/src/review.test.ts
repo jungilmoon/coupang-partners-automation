@@ -542,27 +542,6 @@ describe("review", () => {
       expect(result.skipped.find((s) => s.postId === again.id)?.reason).toMatch(/slug|주소/);
     });
 
-    it("holds every 5th approvable draft for a person (sample review), and never counts blocked ones (step 15)", async () => {
-      const ok = await postBySlug(db, DRAFT_SLUG);
-      // Four candidates were already counted: this one is the 5th.
-      await db.insert(schema.settings).values({ id: 1, draftSampleSeq: 4 }).onConflictDoUpdate({ target: schema.settings.id, set: { draftSampleSeq: 4 } });
-      let result = await autoApproveDrafts(db, { now: NOW });
-      expect(result.approved).toEqual([]);
-      expect(result.skipped.find((x) => x.postId === ok.id)?.reason).toMatch(/샘플 검수/);
-      expect(await postById(db, ok.id)).toMatchObject({ status: "draft", sampleReviewAt: NOW });
-      // The blocked in_review post did not move the counter (only the sampled draft did).
-      expect((await db.select().from(schema.settings))[0]!.draftSampleSeq).toBe(5);
-      // A held sample stays with the person on the next runs.
-      result = await autoApproveDrafts(db, { now: NOW });
-      expect(result.approved).toEqual([]);
-      expect((await db.select().from(schema.settings))[0]!.draftSampleSeq).toBe(5);
-      // The person approves it: the flag clears and the decision is recorded (machine pass, human pass).
-      await approveDraft(db, ok.id, { reviewer: "editor@example.com", now: NOW });
-      expect((await postById(db, ok.id)).sampleReviewAt).toBeNull();
-      expect(await db.select().from(schema.automationDecisions)).toEqual([
-        expect.objectContaining({ kind: "draft", targetId: ok.id, autoVerdict: "pass", humanVerdict: "pass" }),
-      ]);
-    });
 
     it("a person taking a draft off the queue (unpublish) is a human fail next to the checks (step 15)", async () => {
       const ok = await postBySlug(db, DRAFT_SLUG);

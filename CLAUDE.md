@@ -72,7 +72,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 우리 카테고리는 `categories.coupang_category_id`로 쿠팡 베스트 카테고리 하나에 연결합니다(unique). 번호표는 `@repo/content`의 `COUPANG_BEST_CATEGORIES` 한 곳에서 관리하고, 연결은 `setCategoryCoupangId`로만 합니다.
 - 08:00 주제 추천은 연결된 카테고리마다 베스트를 한 번 조회합니다. 시즌 키워드는 쿠팡 번호로 카테고리를 찾고, 없으면 slug로 찾습니다. 베스트 주제 키워드는 `shortenProductKeyword`로 줄입니다.
 - 주제 추천은 하루 0건이 되면 안 됩니다. 시즌 → 베스트 → 상시 키워드(`apps/worker/src/jobs/evergreen-topics.ts`, 출처 `evergreen`) 순서로 채우고, 베스트 조회가 실패하거나 한도에 걸려도 상시 키워드로 채웁니다. 쿠팡 캐시 이름에는 요청 경로가 들어갑니다(베스트는 카테고리 번호가 경로에 있음).
-- 상품 수집(하루 2개 주제)은 오래된 주제부터 고르고 점수는 같은 시각 주제끼리만 봅니다(2026-12-20, 점수 순이면 사람이 승인한 주제가 굶음). 주제 자동 승인 개수는 수집 개수를 넘기지 않습니다. 검색 결과의 중복 상품을 빼고, 글과 `post_products`를 한 트랜잭션으로 저장합니다. 초안 생성은 상품이 연결된 글만 고릅니다.
+- 상품 수집(하루 3개 주제, 2026-12-21 하루 3개 발행)은 오래된 주제부터 고르고 점수는 같은 시각 주제끼리만 봅니다(2026-12-20, 점수 순이면 사람이 승인한 주제가 굶음). 주제 자동 승인 개수는 수집 개수를 넘기지 않습니다(운영 설정 3). 검색 결과의 중복 상품을 빼고, 글과 `post_products`를 한 트랜잭션으로 저장합니다. 초안 생성은 상품이 연결된 글만 고릅니다.
 
 ## 레퍼런스 분석 (10단계, `@repo/video/src/references`, `/admin/references`)
 - 인기 쇼츠의 **형식**(훅, 장면 수, 컷 길이, 자막, CTA)만 텍스트로 저장합니다(`video_references`). 영상·썸네일·자막을 내려받거나 저장하는 코드와 컬럼을 만들지 않습니다.
@@ -180,7 +180,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 판정 일치율(표시만, 스위치를 잠그지 않음, 2026-12-20 운영자 결정): `automation_decisions`에 초안·영상마다 한 줄(마지막 사람 판정이 덮어씀)로 자동 판정과 사람 판정을 남기고, `agreementRate`(최근 30건)를 검수 큐·영상 화면의 스위치 아래에 보입니다. 90% 아래나 10건 미만이면 주황색 경고만 띄웁니다.
   - 초안: 사람 승인(`approveDraft`, 승인자가 `자동 승인`이 아닐 때) = pass, 다시 생성 요청·비공개로 내림 = fail. 자동 판정은 그 순간의 점검 5종입니다. 자동 승인은 기록하지 않습니다.
   - 영상: 사람이 공개로 올림(유튜브 공개·스레드·인스타그램 버튼) = pass, QA 뒤 다시 렌더링·대본 다시 만듦 = fail. 자동 판정은 저장된 QA 판정(일부 확인 못함은 fail), QA 리포트가 없으면 기록하지 않습니다.
-- 샘플 검수(5개 중 1개): `settings.draft_sample_seq`/`video_sample_seq`를 원자적으로 하나씩 올리고(`nextSampleSeq`) 5의 배수 차례는 자동 처리하지 않습니다(`isSampleTurn`). 초안은 `posts.sample_review_at`이 찍혀 검수 큐 맨 위에 "샘플 검수"로 남고, 영상은 `videos.sample_review_at`과 텔레그램 "샘플 검수: 영상 코드…"로 알립니다. 승인·차단될 글이나 올릴 곳이 없는 영상은 세지 않고, 사람이 처리하면 표시가 지워집니다.
+- 샘플 검수는 없앴습니다(2026-12-21 운영자 결정). 스위치가 켜져 있으면 점검·QA를 통과한 건을 모두 자동으로 처리하고, 일치율에는 사람이 직접 처리한 건만 쌓입니다.
 - 예산·한도 자동 중지: 자동 단계(자동 승인, 발행 시 영상 대본 넣기, 영상 체인의 다음 단계, 자동 업로드) 직전에 `budgetStatus`(오늘 KST 사용량, TTS는 이번 달도)를 보고 하나라도 80%(`BUDGET_PAUSE_RATIO`)를 넘으면 건너뜁니다. 텔레그램은 하루 한 번(`claimBudgetPauseNotice`, `api_usage` automation/budget-paused 표시). 스위치 값은 바꾸지 않고, 손으로 누르는 버튼은 막지 않습니다. 상한 표 `AUTOMATION_CAPS`는 각 클라이언트의 상수와 같아야 하고 워커 테스트가 확인합니다. LLM 월 예산은 사용 금액을 기록하지 않아 아직 넣지 않았습니다.
 
 ## 어드민 (`apps/web/src/app/admin`)

@@ -153,7 +153,7 @@ describe("runCollectProducts", () => {
 
   // 2026-12-20: by score, two topics a person approved on 12-13 waited a week while newer,
   // higher-scoring auto-approved topics went first. Oldest first; score only breaks ties.
-  it("takes at most maxTopics (default 2), oldest topic first, then highest score", async () => {
+  it("takes at most maxTopics (default 3, 2026-12-21: three posts a day), oldest topic first, then highest score", async () => {
     const DAY = 24 * 3_600_000;
     const at = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY);
     const old = await insertApprovedTopic(db, { title: "제습기 오래된 주제", keyword: "제습기", score: 0.4, categorySlug: "living" });
@@ -166,14 +166,14 @@ describe("runCollectProducts", () => {
 
     const detail = await runCollectProducts(makeDeps(db));
 
-    expect(detail.topics).toBe(2);
-    expect(detail.posts).toBe(2);
+    expect(detail.topics).toBe(3);
+    expect(detail.posts).toBe(3);
     expect(await postsOfTopic(db, old)).toHaveLength(1);
     expect(await postsOfTopic(db, sameDayHigh)).toHaveLength(1);
-    expect(await postsOfTopic(db, sameDayLow)).toHaveLength(0);
+    expect(await postsOfTopic(db, sameDayLow)).toHaveLength(1);
     expect(await postsOfTopic(db, best)).toHaveLength(0);
     // One search per topic.
-    expect(await apiUsageCount(db, { endpoint: "search" })).toBe(2);
+    expect(await apiUsageCount(db, { endpoint: "search" })).toBe(3);
     // Every post gets its own valid, unique slug.
     const slugs = (await db.select({ slug: schema.posts.slug }).from(schema.posts)).map((r) => r.slug);
     expect(new Set(slugs).size).toBe(slugs.length);

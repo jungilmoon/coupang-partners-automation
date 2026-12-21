@@ -305,12 +305,10 @@ export async function listAdminVideos(db: ContentDb) {
       postTitle: schema.posts.title,
       createdAt: v.createdAt,
       updatedAt: v.updatedAt,
-      sampleReviewAt: v.sampleReviewAt,
     })
     .from(v)
     .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
-    // Step 15: videos held for a sample review come first (a person uploads them).
-    .orderBy(sql`${v.sampleReviewAt} is null`, desc(v.createdAt), desc(v.id));
+    .orderBy(desc(v.createdAt), desc(v.id));
   // Step 12: the QA verdict next to the stage, so a finished video shows whether it passed.
   return rows.map(({ qaJson, ...r }) => ({ ...r, qaVerdict: QaStateSchema.safeParse(qaJson ?? {}).data?.report?.verdict ?? null }));
 }
@@ -356,7 +354,6 @@ export async function getAdminVideo(db: ContentDb, id: number) {
     qa: row.video.qaJson ? (QaStateSchema.safeParse(row.video.qaJson).data ?? null) : null,
     createdAt: row.video.createdAt,
     updatedAt: row.video.updatedAt,
-    sampleReviewAt: row.video.sampleReviewAt,
   };
 }
 

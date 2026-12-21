@@ -468,8 +468,6 @@ describe("constraints", () => {
       "qa_json",
       // Step 14: the hook's origin, for comparing hook types.
       "hook_type",
-      // Step 15: held back for a person by the 1-in-5 sample.
-      "sample_review_at",
     ]);
     expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
   });

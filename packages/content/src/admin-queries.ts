@@ -15,19 +15,16 @@ export async function listReviewQueue(db: ContentDb, { now = new Date() }: { now
       title: schema.posts.title,
       status: schema.posts.status,
       updatedAt: schema.posts.updatedAt,
-      sampleReviewAt: schema.posts.sampleReviewAt,
     })
     .from(schema.posts)
     .where(inArray(schema.posts.status, ["draft", "in_review"]))
-    // Step 15: drafts held for a sample review first.
-    .orderBy(sql`${schema.posts.sampleReviewAt} is null`, desc(schema.posts.updatedAt), desc(schema.posts.id));
+    .orderBy(desc(schema.posts.updatedAt), desc(schema.posts.id));
 
   const out: {
     id: number;
     title: string;
     status: PostStatus;
     updatedAt: Date;
-    sampleReviewAt: Date | null;
     passed: boolean;
     failedChecks: CheckId[];
     formatError: boolean;

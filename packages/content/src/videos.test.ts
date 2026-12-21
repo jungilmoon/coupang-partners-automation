@@ -604,22 +604,6 @@ describe("videos DB helpers", () => {
   });
 
   describe("admin queries", () => {
-    // 2026-12-20: a video held for a sample review is marked and listed first.
-    it("listAdminVideos puts sample-review videos first and getAdminVideo shows the hold", async () => {
-      await publish(campingId, LATER);
-      await saveVideoScript(db, { postId: fryerId, script: makeScript(fryerProducts), model: "m", now: NOW, random: () => 0 });
-      await saveVideoScript(db, { postId: campingId, script: makeScript(campingProducts), model: "m", now: NOW, random: () => 0.999999 });
-      await setVideo(fryerId, { createdAt: new Date("2026-11-27T00:00:00Z") });
-      await setVideo(campingId, { createdAt: new Date("2026-11-26T00:00:00Z"), sampleReviewAt: NOW });
-      const list = await listAdminVideos(db);
-      expect(list.map((x) => [x.code, x.sampleReviewAt])).toEqual([
-        ["999", NOW],
-        ["AAA", null],
-      ]);
-      expect((await getAdminVideo(db, list[0]!.id))?.sampleReviewAt).toEqual(NOW);
-      expect((await getAdminVideo(db, list[1]!.id))?.sampleReviewAt).toBeNull();
-    });
-
     it("listAdminVideos lists every video newest first, including failed ones and unpublished posts", async () => {
       await publish(campingId, LATER);
       await saveVideoScript(db, { postId: fryerId, script: makeScript(fryerProducts), model: "m", now: NOW, random: () => 0 });
@@ -640,7 +624,6 @@ describe("videos DB helpers", () => {
           createdAt: new Date("2026-11-27T00:00:00Z"),
           updatedAt: NOW,
           qaVerdict: null,
-          sampleReviewAt: null,
         },
         {
           id: expect.any(Number),
@@ -652,7 +635,6 @@ describe("videos DB helpers", () => {
           createdAt: new Date("2026-11-26T00:00:00Z"),
           updatedAt: NOW,
           qaVerdict: null,
-          sampleReviewAt: null,
         },
       ]);
     });
@@ -696,7 +678,6 @@ describe("videos DB helpers", () => {
         ],
         createdAt: expect.any(Date),
         updatedAt: NOW,
-        sampleReviewAt: null,
       });
     });
 

@@ -86,17 +86,12 @@ describe("agreement rate (machine vs human)", () => {
       now: NOW,
     });
     expect(await recordVideoDecision(db, { videoId, human: "pass", now: NOW })).toBe(false);
-    await db.update(schema.videos).set({ qaJson: { report: { verdict: "incomplete" } }, sampleReviewAt: NOW }).where(eq(schema.videos.id, videoId));
+    await db.update(schema.videos).set({ qaJson: { report: { verdict: "incomplete" } } }).where(eq(schema.videos.id, videoId));
     expect(await recordVideoDecision(db, { videoId, human: "pass", now: NOW })).toBe(true);
     expect((await db.select().from(schema.automationDecisions))[0]).toMatchObject({ kind: "video", targetId: videoId, autoVerdict: "fail", humanVerdict: "pass" });
-    // A person acted on it: the sample hold is cleared.
-    expect((await db.select().from(schema.videos).where(eq(schema.videos.id, videoId)))[0]!.sampleReviewAt).toBeNull();
     // By post (the script button): a rewrite after QA is a human fail.
-    await db.update(schema.videos).set({ sampleReviewAt: NOW }).where(eq(schema.videos.id, videoId));
     expect(await recordVideoDecisionForPost(db, { postId: post.id, human: "fail", now: NOW })).toBe(true);
     expect((await db.select().from(schema.automationDecisions))[0]).toMatchObject({ humanVerdict: "fail" });
-    // Sent back, a sampled video stays held: the re-rendered one is not auto-uploaded either.
-    expect((await db.select().from(schema.videos).where(eq(schema.videos.id, videoId)))[0]!.sampleReviewAt).toEqual(NOW);
     expect(await recordVideoDecisionForPost(db, { postId: 999_999, human: "fail", now: NOW })).toBe(false);
   });
 });

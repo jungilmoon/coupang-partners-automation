@@ -10,7 +10,7 @@ const PRODUCTS_PER_POST = 5;
 
 export async function runCollectProducts(
   deps: JobDeps,
-  { topicId, maxTopics = 2 }: { topicId?: number; maxTopics?: number } = {},
+  { topicId, maxTopics = 3 }: { topicId?: number; maxTopics?: number } = {},
 ): Promise<JobDetail> {
   const { db, coupang } = deps;
   const now = deps.now();
