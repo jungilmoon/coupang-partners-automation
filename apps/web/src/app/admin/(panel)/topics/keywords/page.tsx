@@ -83,7 +83,14 @@ export default async function TopicKeywordsPage({ searchParams }: PageProps<"/ad
                       </span>
                     )}
                   </td>
-                  <td>{k.enabled ? "사용" : "쉬는 중"}</td>
+                  <td className="whitespace-nowrap">
+                    {k.enabled ? "사용" : "쉬는 중"}
+                    {k.lastSuggestedAt && (
+                      <span className="badge ml-1 bg-blue-100 text-blue-800" title="이 키워드로 주제가 추천된 적이 있습니다">
+                        추천됨
+                      </span>
+                    )}
+                  </td>
                   <td className="whitespace-nowrap tabular-nums text-neutral-500">
                     {k.lastSuggestedAt ? (
                       <>
