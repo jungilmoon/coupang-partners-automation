@@ -15,13 +15,11 @@ import {
 } from "../test-helpers";
 import { runCollectProducts } from "./index";
 
-// fixtures/coupang/search.json, top 5
-const TOP5 = [
-  { cid: "900000001", name: "원터치 텐트 4인용", price: 89000 },
-  { cid: "900000002", name: "돔 텐트 2인용", price: 54900 },
-  { cid: "900000003", name: "타프 스크린 텐트", price: 129000 },
-  { cid: "900000004", name: "백패킹 텐트 1인용", price: 74500 },
-  { cid: "900000005", name: "거실형 텐트 5인용", price: 239000 },
+// fixtures/coupang/search.json: the results at or under TOPIC_PRICE_MAX (30,000원), in search order.
+const CHEAP = [
+  { cid: "900000008", name: "텐트 방수포", price: 19800 },
+  { cid: "900000009", name: "텐트 팩 20개", price: 12900 },
+  { cid: "900000010", name: "텐트 수납 가방", price: 15900 },
 ] as const;
 
 // Seed topics: 1-3 approved (each already has a post), 4 제습기 pending (living), 5 held.
@@ -56,7 +54,7 @@ describe("runCollectProducts", () => {
 
   it("does nothing when every approved topic already has a post", async () => {
     const detail = await runCollectProducts(makeDeps(db));
-    expect(detail).toEqual({ topics: 0, products: 0, posts: 0 });
+    expect(detail).toEqual({ topics: 0, products: 0, posts: 0, held: 0 });
     expect(await apiUsageCount(db, { endpoint: "search" })).toBe(0);
   });
 
@@ -70,8 +68,8 @@ describe("runCollectProducts", () => {
       detail = await runCollectProducts(deps);
     });
 
-    it("reports one topic, five products and one post", () => {
-      expect(detail).toEqual({ topics: 1, products: 5, posts: 1 });
+    it("reports one topic, three cheap products and one post", () => {
+      expect(detail).toEqual({ topics: 1, products: 3, posts: 1, held: 0 });
     });
 
     it("makes one search call and one deeplink call", async () => {
@@ -79,14 +77,14 @@ describe("runCollectProducts", () => {
       expect(await apiUsageCount(db, { endpoint: "deeplink" })).toBe(1);
     });
 
-    it("upserts the top 5 search results into the topic's category with API values", async () => {
+    it("upserts only the search results at or under 30,000원 into the topic's category with API values", async () => {
       const living = await categoryIdBySlug(db, "living");
       const rows = await db
         .select()
         .from(schema.products)
-        .where(inArray(schema.products.coupangProductId, TOP5.map((t) => t.cid)))
+        .where(inArray(schema.products.coupangProductId, CHEAP.map((t) => t.cid)))
         .orderBy(asc(schema.products.coupangProductId));
-      expect(rows.map((r) => [r.coupangProductId, r.name, r.price])).toEqual(TOP5.map((t) => [t.cid, t.name, t.price]));
+      expect(rows.map((r) => [r.coupangProductId, r.name, r.price])).toEqual(CHEAP.map((t) => [t.cid, t.name, t.price]));
       for (const r of rows) {
         expect(r.categoryId).toBe(living);
         expect(r.imageUrl).toBe(`https://mock-image.invalid/${r.coupangProductId}.jpg`);
@@ -97,10 +95,11 @@ describe("runCollectProducts", () => {
         .select()
         .from(schema.productPrices)
         .where(inArray(schema.productPrices.productId, rows.map((r) => r.id)));
-      expect(history).toHaveLength(5);
-      // Results 6..10 are not stored.
-      const extra = await db.select().from(schema.products).where(eq(schema.products.coupangProductId, "900000006"));
-      expect(extra).toHaveLength(0);
+      expect(history).toHaveLength(3);
+      // Pricier results (32,900원, 89,000원, ...) are not stored.
+      for (const cid of ["900000001", "900000006"]) {
+        expect(await db.select().from(schema.products).where(eq(schema.products.coupangProductId, cid))).toHaveLength(0);
+      }
     });
 
     it("creates a products_collected guide post for the topic", async () => {
@@ -117,7 +116,7 @@ describe("runCollectProducts", () => {
       expect(post!.publishedAt).toBeNull();
     });
 
-    it("links the 5 products in search order with new partner links and empty pros/cons", async () => {
+    it("links the 3 products in search order with new partner links and empty pros/cons", async () => {
       const [post] = await postsOfTopic(db, DEHUMIDIFIER_TOPIC);
       const rows = await db
         .select({ pp: schema.postProducts, p: schema.products, l: schema.links })
@@ -126,12 +125,12 @@ describe("runCollectProducts", () => {
         .innerJoin(schema.links, eq(schema.links.id, schema.postProducts.linkId))
         .where(eq(schema.postProducts.postId, post!.id))
         .orderBy(asc(schema.postProducts.rank));
-      expect(rows.map((r) => r.pp.rank)).toEqual([1, 2, 3, 4, 5]);
-      expect(rows.map((r) => r.p.coupangProductId)).toEqual(TOP5.map((t) => t.cid));
+      expect(rows.map((r) => r.pp.rank)).toEqual([1, 2, 3]);
+      expect(rows.map((r) => r.p.coupangProductId)).toEqual(CHEAP.map((t) => t.cid));
       for (const r of rows) {
         expect(r.l.productId).toBe(r.p.id);
         expect(r.l.subId).toBe("collect-sub");
-        expect(r.l.deeplinkUrl).toMatch(/^https:\/\/mock-deeplink\.invalid\/s\/[1-5]$/);
+        expect(r.l.deeplinkUrl).toMatch(/^https:\/\/mock-deeplink\.invalid\/s\/[1-3]$/);
         expect(r.pp.pros).toEqual([]);
         expect(r.pp.cons).toEqual([]);
       }
@@ -139,7 +138,7 @@ describe("runCollectProducts", () => {
 
     it("does not collect the same topic again", async () => {
       const again = await runCollectProducts(makeDeps(db));
-      expect(again).toEqual({ topics: 0, products: 0, posts: 0 });
+      expect(again).toEqual({ topics: 0, products: 0, posts: 0, held: 0 });
       expect(await postsOfTopic(db, DEHUMIDIFIER_TOPIC)).toHaveLength(1);
     });
   });
@@ -225,8 +224,25 @@ describe("runCollectProducts: duplicate products and partial failures", () => {
     expect(post).toBeDefined();
     const productIds = await productIdsOfPost(db, post!.id);
     expect(new Set(productIds).size).toBe(productIds.length);
-    expect(productIds.length).toBe(5);
-    expect(detail).toMatchObject({ topics: 1, posts: 1, products: 5 });
+    expect(productIds.length).toBe(3);
+    expect(detail).toMatchObject({ topics: 1, posts: 1, products: 3 });
+  });
+
+  // 2026-12-21: a topic without enough cheap products is held (not retried every day).
+  it("holds a topic with fewer than 3 products at or under 30,000원 and makes no post", async () => {
+    const topicId = await insertApprovedTopic(db, { title: "비싼 텐트 고르는 법", keyword: "텐트", score: 0.99, categorySlug: "camping" });
+    const deps = makeDeps(db);
+    const search = deps.coupang.search.bind(deps.coupang);
+    deps.coupang.search = async (keyword, opts) => {
+      const r = await search(keyword, opts);
+      return { ...r, productData: r.productData.filter((p) => p.productPrice !== 12900 && p.productPrice !== 15900) };
+    };
+    const detail = await runCollectProducts(deps, { topicId });
+    expect(detail).toEqual({ topics: 1, products: 0, posts: 0, held: 1 });
+    expect(await postsOfTopic(db, topicId)).toHaveLength(0);
+    const [t] = await db.select().from(schema.topics).where(eq(schema.topics.id, topicId));
+    expect(t!.status).toBe("held");
+    expect(t!.scoreReason).toBe("상품 수집 보류: 30,000원 이하 상품이 1개뿐입니다(3개 필요).");
   });
 
   it("leaves no post behind when linking the products fails, so the topic is collected again", async () => {

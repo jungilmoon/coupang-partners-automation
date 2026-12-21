@@ -71,9 +71,10 @@ export function mockTransport(fixturesDir: string = DEFAULT_FIXTURES_DIR): Trans
       if (keyword === "__error__") return { status: 200, json: load("error") };
       const limit = Number(req.query.get("limit") ?? 10);
       const fixture = load("search") as { rCode: string; rMessage: string; data: { landingUrl: string; productData: Record<string, unknown>[] } };
-      // Real searches often list one product twice (its options): A, A, B, B, C, C, …
+      // Real searches often list one product twice (its options): A, A, B, B, C, C, … (from the end
+      // of the fixture, where the cheap products are, so collection still finds enough of them).
       if (keyword === "__duplicates__") {
-        fixture.data.productData = fixture.data.productData.flatMap((p) => [p, p]);
+        fixture.data.productData = [...fixture.data.productData].reverse().flatMap((p) => [p, p]);
       }
       return {
         status: 200,
