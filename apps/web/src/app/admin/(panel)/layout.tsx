@@ -41,7 +41,7 @@ async function Account() {
 export default function AdminLayout({ children }: LayoutProps<"/admin">) {
   return (
     <div className="flex min-h-full flex-1 flex-col">
-      <header className="border-b border-neutral-200 dark:border-neutral-800">
+      <header className="sticky top-0 z-40 border-b border-neutral-200 bg-background dark:border-neutral-800">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <nav className="flex flex-wrap gap-4 text-sm">
             {NAV.map((n) => (
