@@ -23,7 +23,7 @@ describe("ACCEPTANCE: full cycle in mock mode", () => {
 
     // 08:30 collect
     const collected = await runCollectProducts(makeDeps(db));
-    expect(collected).toEqual({ topics: 1, products: 5, posts: 1 });
+    expect(collected).toEqual({ topics: 1, products: 3, posts: 1, held: 0 });
     const [post] = await db.select().from(schema.posts).where(eq(schema.posts.topicId, DEHUMIDIFIER_TOPIC));
     expect(post?.status).toBe("products_collected");
 
@@ -54,7 +54,7 @@ describe("ACCEPTANCE: full cycle in mock mode", () => {
     expect(final.status).toBe("published");
     const page = await getPublishedPost(db, { slug: final.slug, type: "guide" });
     expect(page).not.toBeNull();
-    expect(page!.products).toHaveLength(5);
+    expect(page!.products).toHaveLength(3);
     expect(page!.products.every((p) => p.linkId !== null)).toBe(true);
     expect((await listForSitemap(db)).map((e) => e.path)).toContain(`/guide/${final.slug}`);
   });

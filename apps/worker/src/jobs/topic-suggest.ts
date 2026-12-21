@@ -2,7 +2,7 @@
 // Sources, in order: a season keyword calendar, each category's Coupang best sellers, and an
 // evergreen keyword list. It never creates zero topics (2026-12-14: one day it did, and the whole
 // pipeline stopped).
-import { rescoreTopics, shortenProductKeyword } from "@repo/content";
+import { TOPIC_PRICE_MAX, rescoreTopics, shortenProductKeyword } from "@repo/content";
 import { CoupangApiError, RateLimitDeferredError } from "@repo/coupang";
 import { getSettings, schema } from "@repo/db";
 import { and, asc, count, desc, eq, gte, isNotNull, max as maxOf, ne, notExists, sql } from "drizzle-orm";
@@ -15,22 +15,221 @@ import type { JobDeps, JobDetail } from "./types";
  * Season keywords by KST month. A keyword goes to our category linked to its Coupang best-category
  * id (step 9-4); the slug is the fallback for categories without a link (dev seed, old data).
  */
-export const SEASON_KEYWORDS: Readonly<Record<number, { keyword: string; coupang: number; category: string }[]>> = {
-  1: [{ keyword: "가습기", coupang: 1016, category: "living" }, { keyword: "전기요", coupang: 1016, category: "living" }, { keyword: "아기 체온계", coupang: 1011, category: "baby" }],
-  2: [{ keyword: "제습기", coupang: 1016, category: "living" }, { keyword: "새학기 가방", coupang: 1021, category: "living" }, { keyword: "보조배터리", coupang: 1016, category: "digital" }],
-  3: [{ keyword: "공기청정기", coupang: 1016, category: "living" }, { keyword: "캠핑 의자", coupang: 1017, category: "camping" }, { keyword: "무선 이어폰", coupang: 1016, category: "digital" }],
-  4: [{ keyword: "캠핑 테이블", coupang: 1017, category: "camping" }, { keyword: "휴대용 유모차", coupang: 1011, category: "baby" }, { keyword: "전기포트", coupang: 1013, category: "kitchen" }],
-  5: [{ keyword: "아이스박스", coupang: 1017, category: "camping" }, { keyword: "선풍기", coupang: 1016, category: "living" }, { keyword: "에어프라이어", coupang: 1013, category: "kitchen" }],
-  6: [{ keyword: "제습기", coupang: 1016, category: "living" }, { keyword: "써큘레이터", coupang: 1016, category: "living" }, { keyword: "아기 욕조", coupang: 1011, category: "baby" }],
-  7: [{ keyword: "선풍기", coupang: 1016, category: "living" }, { keyword: "아이스박스", coupang: 1017, category: "camping" }, { keyword: "휴대용 선풍기", coupang: 1016, category: "digital" }],
-  8: [{ keyword: "제습기", coupang: 1016, category: "living" }, { keyword: "캠핑 랜턴", coupang: 1017, category: "camping" }, { keyword: "무선 핸드블렌더", coupang: 1013, category: "kitchen" }],
-  9: [{ keyword: "원터치 텐트", coupang: 1017, category: "camping" }, { keyword: "기계식 키보드", coupang: 1016, category: "digital" }, { keyword: "수유 쿠션", coupang: 1011, category: "baby" }],
-  10: [{ keyword: "침낭", coupang: 1017, category: "camping" }, { keyword: "전기요", coupang: 1016, category: "living" }, { keyword: "웹캠", coupang: 1016, category: "digital" }],
-  11: [{ keyword: "전기요", coupang: 1016, category: "living" }, { keyword: "가습기", coupang: 1016, category: "living" }, { keyword: "동계 침낭", coupang: 1017, category: "camping" }, { keyword: "온수매트", coupang: 1014, category: "living" }],
-  12: [{ keyword: "가습기", coupang: 1016, category: "living" }, { keyword: "온수매트", coupang: 1014, category: "living" }, { keyword: "아기 체온계", coupang: 1011, category: "baby" }],
+// 2026-12-21 (operator): what people need that month, cheap everyday idea products (mostly under
+// TOPIC_PRICE_MAX), spread over many categories so one auto-approval per category still fills a day.
+export const SEASON_KEYWORDS: Readonly<Record<number, { keyword: string; coupang: number | null; category: string }[]>> = {
+  1: [
+    season("문풍지", 1015, "home-interior"),
+    season("창문 단열 뽁뽁이", 1015, "home-interior"),
+    season("충전식 손난로", null, "digital"),
+    season("수면양말", 1014, "household"),
+    season("발열 깔창", 1017, "camping-leisure"),
+    season("정전기 방지 스프레이", 1014, "household"),
+    season("보온 도시락", 1013, "kitchenware"),
+    season("보온 텀블러", 1013, "kitchenware"),
+    season("차량 성에 제거 스크래퍼", 1018, "car"),
+    season("핸드크림", 1010, "beauty"),
+    season("립밤", 1010, "beauty"),
+    season("아기 손싸개", 1011, "baby"),
+    season("강아지 패딩", 1029, "pet"),
+    season("무릎담요", 1021, "office"),
+    season("미니 가습기", 1016, "home-appliances"),
+  ],
+  2: [
+    season("새학기 필통", 1021, "office"),
+    season("네임 스티커", 1021, "office"),
+    season("독서대", 1021, "office"),
+    season("실내화 주머니", 1011, "baby"),
+    season("보조배터리", null, "digital"),
+    season("결로 방지 테이프", 1015, "home-interior"),
+    season("옷장 제습제", 1014, "household"),
+    season("차량 김서림 방지제", 1018, "car"),
+    season("바디로션", 1010, "beauty"),
+    season("수면 안대", 1014, "household"),
+    season("전자레인지 계란찜기", 1013, "kitchenware"),
+    season("고양이 스크래쳐", 1029, "pet"),
+    season("신발 탈취제", 1014, "household"),
+    season("정리 바구니", 1015, "home-interior"),
+    season("무선 마우스", null, "digital"),
+  ],
+  3: [
+    season("황사 마스크", 1024, "health-supplements"),
+    season("코 세척기", 1024, "health-supplements"),
+    season("창문 미세먼지 필터", 1015, "home-interior"),
+    season("차량용 에어컨 필터", 1018, "car"),
+    season("이불 압축팩", 1014, "household"),
+    season("의류 수납함", 1015, "home-interior"),
+    season("먼지 제거 롤러", null, "cleaning"),
+    season("선크림", 1010, "beauty"),
+    season("미니 화분", 1015, "home-interior"),
+    season("텃밭 키트", 1020, "toys-hobby"),
+    season("자전거 라이트", 1017, "camping-leisure"),
+    season("물티슈 케이스", 1011, "baby"),
+    season("강아지 산책 가방", 1029, "pet"),
+    season("다용도 주방 집게", 1013, "kitchenware"),
+    season("마스크 스트랩", 1014, "household"),
+  ],
+  4: [
+    season("피크닉 돗자리", 1017, "camping-leisure"),
+    season("접이식 보냉백", 1013, "kitchenware"),
+    season("도시락통", 1013, "kitchenware"),
+    season("팔토시", 1017, "camping-leisure"),
+    season("선스틱", 1010, "beauty"),
+    season("차량용 햇빛가리개", 1018, "car"),
+    season("방충망 보수 테이프", 1015, "home-interior"),
+    season("반려견 휴대용 물병", 1029, "pet"),
+    season("유아 선글라스", 1011, "baby"),
+    season("휴대폰 방수팩", null, "digital"),
+    season("USB 미니 선풍기", 1016, "home-appliances"),
+    season("운동화 세탁 솔", null, "cleaning"),
+    season("비눗방울 장난감", 1020, "toys-hobby"),
+    season("텀블러 세척솔", 1013, "kitchenware"),
+    season("휴대용 우비", 1014, "household"),
+  ],
+  5: [
+    season("모기 기피제", 1014, "household"),
+    season("쿨토시", 1017, "camping-leisure"),
+    season("휴대용 손선풍기", 1016, "home-appliances"),
+    season("냉감 마스크", 1024, "health-supplements"),
+    season("아이스 트레이", 1013, "kitchenware"),
+    season("비눗방울 총", 1020, "toys-hobby"),
+    season("차량용 햇빛가리개", 1018, "car"),
+    season("방충망 테이프", 1015, "home-interior"),
+    season("강아지 쿨매트", 1029, "pet"),
+    season("아기 모자", 1011, "baby"),
+    season("샤워 필터", 1014, "household"),
+    season("메이크업 픽서", 1010, "beauty"),
+    season("냉장고 정리함", 1013, "kitchenware"),
+    season("캠핑 의자 쿠션", 1017, "camping-leisure"),
+    season("케이블 정리 클립", null, "digital"),
+  ],
+  6: [
+    season("제습제", 1014, "household"),
+    season("곰팡이 제거제", null, "cleaning"),
+    season("장우산", 1014, "household"),
+    season("냉감 패드", 1015, "home-interior"),
+    season("수박 칼", 1013, "kitchenware"),
+    season("아이스팩", 1013, "kitchenware"),
+    season("차량용 발수 코팅제", 1018, "car"),
+    season("데오드란트", 1010, "beauty"),
+    season("아기 모기장", 1011, "baby"),
+    season("강아지 쿨조끼", 1029, "pet"),
+    season("넥밴드 선풍기", 1016, "home-appliances"),
+    season("휴대폰 방수팩", null, "digital"),
+    season("방수 신발 커버", 1017, "camping-leisure"),
+    season("빨래 건조 옷걸이", 1014, "household"),
+    season("물놀이 장난감", 1020, "toys-hobby"),
+  ],
+  7: [
+    season("모기 퇴치 팔찌", 1014, "household"),
+    season("쿨토시", 1017, "camping-leisure"),
+    season("냉감 이불", 1015, "home-interior"),
+    season("휴대용 손선풍기", 1016, "home-appliances"),
+    season("아이스 텀블러", 1013, "kitchenware"),
+    season("빙수기", 1013, "kitchenware"),
+    season("물놀이 튜브", 1017, "camping-leisure"),
+    season("휴대폰 방수팩", null, "digital"),
+    season("아기 수영모자", 1011, "baby"),
+    season("워터프루프 선크림", 1010, "beauty"),
+    season("강아지 아이스 매트", 1029, "pet"),
+    season("차량용 시트 쿨링 커버", 1018, "car"),
+    season("얼음틀", 1013, "kitchenware"),
+    season("겨드랑이 땀패드", 1010, "beauty"),
+    season("물총", 1020, "toys-hobby"),
+  ],
+  8: [
+    season("모기향", 1014, "household"),
+    season("옷장 제습제", 1014, "household"),
+    season("아쿠아슈즈", 1017, "camping-leisure"),
+    season("쿨 스카프", 1017, "camping-leisure"),
+    season("수박 보관통", 1013, "kitchenware"),
+    season("캠핑 모기장", 1017, "camping-leisure"),
+    season("방충망 롤", 1015, "home-interior"),
+    season("애프터선 진정 젤", 1010, "beauty"),
+    season("새학기 필통", 1021, "office"),
+    season("어린이 물통", 1011, "baby"),
+    season("고양이 쿨매트", 1029, "pet"),
+    season("차량용 USB 선풍기", 1018, "car"),
+    season("음식물 쓰레기통", null, "cleaning"),
+    season("넥밴드 선풍기", 1016, "home-appliances"),
+    season("보조배터리", null, "digital"),
+  ],
+  9: [
+    season("전 뒤집개", 1013, "kitchenware"),
+    season("기름 튀김 방지망", 1013, "kitchenware"),
+    season("차량용 목쿠션", 1018, "car"),
+    season("트렁크 정리함", 1018, "car"),
+    season("등산 스틱", 1017, "camping-leisure"),
+    season("독서대", 1021, "office"),
+    season("무드등", 1015, "home-interior"),
+    season("립밤", 1010, "beauty"),
+    season("코 세척기", 1024, "health-supplements"),
+    season("고양이 장난감", 1029, "pet"),
+    season("아기 수면조끼", 1011, "baby"),
+    season("수납 박스", 1015, "home-interior"),
+    season("보풀 제거기", 1014, "household"),
+    season("무선 키보드", null, "digital"),
+    season("문서 파일함", 1021, "office"),
+  ],
+  10: [
+    season("보풀 제거기", 1014, "household"),
+    season("충전식 손난로", null, "digital"),
+    season("수면양말", 1014, "household"),
+    season("무릎담요", 1021, "office"),
+    season("보온병", 1013, "kitchenware"),
+    season("할로윈 소품", 1020, "toys-hobby"),
+    season("캠핑 핫팩", 1017, "camping-leisure"),
+    season("문풍지", 1015, "home-interior"),
+    season("미니 가습기", 1016, "home-appliances"),
+    season("핸드크림", 1010, "beauty"),
+    season("정전기 방지 팔찌", 1014, "household"),
+    season("강아지 옷", 1029, "pet"),
+    season("아기 내복", 1011, "baby"),
+    season("차량 성에 커버", 1018, "car"),
+    season("보습 립밤", 1010, "beauty"),
+  ],
+  11: [
+    season("단열 뽁뽁이", 1015, "home-interior"),
+    season("문풍지", 1015, "home-interior"),
+    season("방풍 비닐", 1015, "home-interior"),
+    season("핫팩", 1017, "camping-leisure"),
+    season("발 워머", 1014, "household"),
+    season("수면양말", 1014, "household"),
+    season("김장 매트", 1013, "kitchenware"),
+    season("김장 비닐", 1013, "kitchenware"),
+    season("보온 도시락", 1013, "kitchenware"),
+    season("차량 성에 제거 스크래퍼", 1018, "car"),
+    season("바디로션", 1010, "beauty"),
+    season("수험생 독서대", 1021, "office"),
+    season("강아지 방석", 1029, "pet"),
+    season("아기 보습크림", 1011, "baby"),
+    season("충전식 손난로", null, "digital"),
+  ],
+  12: [
+    season("문풍지", 1015, "home-interior"),
+    season("단열 뽁뽁이", 1015, "home-interior"),
+    season("충전식 손난로", null, "digital"),
+    season("핫팩", 1017, "camping-leisure"),
+    season("수면양말", 1014, "household"),
+    season("정전기 방지 스프레이", 1014, "household"),
+    season("크리스마스 트리 장식", 1020, "toys-hobby"),
+    season("크리스마스 무드등", 1015, "home-interior"),
+    season("보온 텀블러", 1013, "kitchenware"),
+    season("차량 성에 커버", 1018, "car"),
+    season("핸드크림", 1010, "beauty"),
+    season("립밤", 1010, "beauty"),
+    season("다이어리", 1021, "office"),
+    season("강아지 크리스마스 옷", 1029, "pet"),
+    season("아기 손싸개", 1011, "baby"),
+  ],
 };
 
+function season(keyword: string, coupang: number | null, category: string) {
+  return { keyword, coupang, category };
+}
+
 const EVERGREEN_SCORE = 0.6;
+const SEASON_SCORE_STEP = 0.02;
 
 /** The list starting at position `offset` (mod length), wrapping around. */
 function rotate<T>(list: readonly T[], offset: number): T[] {
@@ -64,12 +263,16 @@ export async function runTopicSuggest(deps: JobDeps, { max = 5 }: { max?: number
     (coupang !== null ? byCoupang.get(String(coupang)) : undefined) ?? bySlug.get(slug) ?? null;
   // Rotate by KST day so the best-seller calls and evergreen picks do not always start at the same category.
   const day = Math.floor(Date.parse(`${kstDate(now)}T00:00:00Z`) / DAY_MS);
-  const candidates: Candidate[] = (SEASON_KEYWORDS[month] ?? []).map((s, i) => ({
-    keyword: s.keyword,
-    categoryId: categoryOf(s.coupang, s.category),
-    source: "season",
-    score: Math.max(0, 0.8 - i * 0.05),
-  }));
+  // Scored by today's order among the unused ones (not list position), so a long month list keeps
+  // its later keywords above the auto-approval minimum.
+  const candidates: Candidate[] = (SEASON_KEYWORDS[month] ?? [])
+    .filter((s) => !taken.has(norm(s.keyword)))
+    .map((s, i) => ({
+      keyword: s.keyword,
+      categoryId: categoryOf(s.coupang, s.category),
+      source: "season",
+      score: Math.max(0, 0.8 - i * SEASON_SCORE_STEP),
+    }));
 
   const out: Candidate[] = [];
   const pick = (c: Candidate) => {
@@ -94,7 +297,9 @@ export async function runTopicSuggest(deps: JobDeps, { max = 5 }: { max?: number
       console.warn(`[topic-suggest] best sellers of category ${c.id} failed: ${sanitizeError(e)}`);
       continue;
     }
+    // 2026-12-21: only cheap products become topics; the rank still counts from the full list.
     best.forEach((p, i) => {
+      if (p.productPrice > TOPIC_PRICE_MAX) return;
       // Full product names make poor topics: keep a short keyword, skip what is left too short.
       const keyword = shortenProductKeyword(p.productName);
       if (keyword.length < 2) return;

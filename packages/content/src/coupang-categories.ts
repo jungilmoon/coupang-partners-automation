@@ -57,3 +57,9 @@ export function shortenProductKeyword(name: string): string {
   }
   return out;
 }
+
+/**
+ * 2026-12-21 (operator): topics favour cheap everyday idea products. Best sellers above this price
+ * do not become topics, and product collection links only products at or below it (KRW).
+ */
+export const TOPIC_PRICE_MAX = 30_000;

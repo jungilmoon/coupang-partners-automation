@@ -1,12 +1,14 @@
 // 08:30 KST — for approved topics without a post: search products, make deeplinks, and create a
 // post in "products_collected" (the 09:00 job writes the draft). Per topic: 1 search + 1 deeplink.
-import { defaultDraftSlug, isValidSlug } from "@repo/content";
+import { TOPIC_PRICE_MAX, defaultDraftSlug, isValidSlug } from "@repo/content";
 import { schema } from "@repo/db";
 import { and, asc, desc, eq, isNull } from "drizzle-orm";
 import { createLinks, kstDate, upsertApiProduct } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
 const PRODUCTS_PER_POST = 5;
+/** Fewer cheap products than this and the topic is held instead of becoming a thin post. */
+export const MIN_PRODUCTS_PER_POST = 3;
 
 export async function runCollectProducts(
   deps: JobDeps,
@@ -38,19 +40,30 @@ export async function runCollectProducts(
 
   let products = 0;
   let posts = 0;
+  let held = 0;
   for (const topic of topics) {
     const result = await coupang.search(topic.keyword, { limit: 10 });
     // A search often lists one product twice (its options); a post links each product once.
+    // 2026-12-21: cheap everyday products only (at most TOPIC_PRICE_MAX).
     const seen = new Set<string>();
     const picks = result.productData
       .filter((p) => {
+        if (p.productPrice > TOPIC_PRICE_MAX) return false;
         const id = String(p.productId);
         if (seen.has(id)) return false;
         seen.add(id);
         return true;
       })
       .slice(0, PRODUCTS_PER_POST);
-    if (picks.length === 0) continue;
+    if (picks.length < MIN_PRODUCTS_PER_POST) {
+      // Held, not left approved: the oldest-first queue would otherwise retry it every day.
+      await db
+        .update(schema.topics)
+        .set({ status: "held", scoreReason: `상품 수집 보류: ${TOPIC_PRICE_MAX.toLocaleString("ko-KR")}원 이하 상품이 ${picks.length}개뿐입니다(${MIN_PRODUCTS_PER_POST}개 필요).` })
+        .where(eq(schema.topics.id, topic.id));
+      held++;
+      continue;
+    }
 
     const productIds: number[] = [];
     for (const p of picks) productIds.push(await upsertApiProduct(db, p, { categoryId: topic.categoryId, now }));
@@ -93,5 +106,5 @@ export async function runCollectProducts(
     products += productIds.length;
     posts++;
   }
-  return { topics: topics.length, products, posts };
+  return { topics: topics.length, products, posts, held };
 }

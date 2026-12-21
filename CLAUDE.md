@@ -72,6 +72,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 우리 카테고리는 `categories.coupang_category_id`로 쿠팡 베스트 카테고리 하나에 연결합니다(unique). 번호표는 `@repo/content`의 `COUPANG_BEST_CATEGORIES` 한 곳에서 관리하고, 연결은 `setCategoryCoupangId`로만 합니다.
 - 08:00 주제 추천은 연결된 카테고리마다 베스트를 한 번 조회합니다. 시즌 키워드는 쿠팡 번호로 카테고리를 찾고, 없으면 slug로 찾습니다. 베스트 주제 키워드는 `shortenProductKeyword`로 줄입니다.
 - 주제 추천은 하루 0건이 되면 안 됩니다. 시즌 → 베스트 → 상시 키워드(`apps/worker/src/jobs/evergreen-topics.ts`, 출처 `evergreen`) 순서로 채우고, 베스트 조회가 실패하거나 한도에 걸려도 상시 키워드로 채웁니다. 쿠팡 캐시 이름에는 요청 경로가 들어갑니다(베스트는 카테고리 번호가 경로에 있음).
+- 주제는 그 계절의 저렴한 생활 아이디어 상품 위주입니다(2026-12-21 운영자 결정). 시즌 키워드는 달마다 15개(여러 카테고리), 상시 키워드도 저렴한 생활용품이고, 가격 상한은 `@repo/content`의 `TOPIC_PRICE_MAX`(30,000원) 하나입니다. 베스트는 상한보다 비싼 상품을 주제로 만들지 않고, 상품 수집은 상한 이하만 넣으며 3개(`MIN_PRODUCTS_PER_POST`)보다 적으면 주제를 보류로 바꾸고 이유를 `score_reason`에 남깁니다. 시즌 점수는 그날 고른 순서로 0.8부터 0.02씩 내려갑니다.
 - 상품 수집(하루 3개 주제, 2026-12-21 하루 3개 발행)은 오래된 주제부터 고르고 점수는 같은 시각 주제끼리만 봅니다(2026-12-20, 점수 순이면 사람이 승인한 주제가 굶음). 주제 자동 승인 개수는 수집 개수를 넘기지 않습니다(운영 설정 3). 검색 결과의 중복 상품을 빼고, 글과 `post_products`를 한 트랜잭션으로 저장합니다. 초안 생성은 상품이 연결된 글만 고릅니다.
 
 ## 레퍼런스 분석 (10단계, `@repo/video/src/references`, `/admin/references`)

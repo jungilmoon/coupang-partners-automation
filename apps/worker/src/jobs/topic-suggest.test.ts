@@ -130,6 +130,30 @@ describe("runTopicSuggest", () => {
   });
 });
 
+// 2026-12-21: cheap everyday idea products for the season, enough of them for three a day.
+describe("runTopicSuggest: season idea products", () => {
+  it("lists 15 distinct keywords for every month", () => {
+    for (let m = 1; m <= 12; m++) {
+      const list = SEASON_KEYWORDS[m] ?? [];
+      expect(list.length, `month ${m}`).toBeGreaterThanOrEqual(15);
+      expect(new Set(list.map((k) => norm(k.keyword))).size, `month ${m}`).toBe(list.length);
+    }
+  });
+
+  it("scores season topics by today's order, so later keywords stay above the auto-approval minimum", async () => {
+    const db = await seededDb();
+    await runTopicSuggest(makeDeps(db));
+    const first = (await newTopics(db)).filter((t) => t.source === "season");
+    expect(first.map((t) => t.baseScore)).toEqual([0.8, 0.78, 0.76, 0.74, 0.72].map((x) => expect.closeTo(x, 5)));
+    // The next day the unused keywords start again from 0.8.
+    const before = seedCount(db) + first.length;
+    await runTopicSuggest(makeDeps(db));
+    const second = (await newTopics(db, before)).filter((t) => t.source === "season");
+    expect(second[0]!.baseScore).toBeCloseTo(0.8, 5);
+    expect(second.every((t) => !first.some((f) => f.keyword === t.keyword))).toBe(true);
+  });
+});
+
 describe("runTopicSuggest: categories by Coupang category id (step 9-4)", () => {
   let db: TestDb;
 
@@ -156,33 +180,30 @@ describe("runTopicSuggest: categories by Coupang category id (step 9-4)", () => 
     const livingId = await categoryIdBySlug(db, "living");
     await db.update(schema.categories).set({ slug: "home-living" }).where(eq(schema.categories.id, livingId));
 
-    await runTopicSuggest(makeDeps(db));
+    await runTopicSuggest(makeDeps(db), { max: 20 });
 
-    expect((await seasonTopic("온수매트")).categoryId).toBe(livingId);
+    expect((await seasonTopic("발 워머")).categoryId).toBe(livingId);
   });
 
-  it("maps every November season keyword through its Coupang category id", async () => {
+  it("maps November season keywords through their Coupang category id", async () => {
     // Rename every slug so only the Coupang id can match.
     for (const c of await db.select().from(schema.categories)) {
       await db.update(schema.categories).set({ slug: `ops-${c.slug}` }).where(eq(schema.categories.id, c.id));
     }
-    await runTopicSuggest(makeDeps(db));
+    await runTopicSuggest(makeDeps(db), { max: 20 });
 
-    expect((await seasonTopic("전기요")).categoryId).toBe(await categoryIdByCoupangId("1016"));
-    expect((await seasonTopic("가습기")).categoryId).toBe(await categoryIdByCoupangId("1016"));
-    expect((await seasonTopic("동계 침낭")).categoryId).toBe(await categoryIdByCoupangId("1017"));
-    expect((await seasonTopic("온수매트")).categoryId).toBe(await categoryIdByCoupangId("1014"));
+    expect((await seasonTopic("발 워머")).categoryId).toBe(await categoryIdByCoupangId("1014"));
+    expect((await seasonTopic("핫팩")).categoryId).toBe(await categoryIdByCoupangId("1017"));
+    expect((await seasonTopic("김장 매트")).categoryId).toBe(await categoryIdByCoupangId("1013"));
+    expect((await seasonTopic("아기 보습크림")).categoryId).toBe(await categoryIdByCoupangId("1011"));
   });
 
   it("falls back to the slug when no category has the keyword's Coupang id", async () => {
     await db.update(schema.categories).set({ coupangCategoryId: null });
-    await runTopicSuggest(makeDeps(db));
+    await runTopicSuggest(makeDeps(db), { max: 20 });
 
-    const season = (await newTopics(db)).filter((t) => t.source === "season");
-    expect(season.length).toBeGreaterThan(0);
-    for (const t of season) expect(t.categoryId, `category of ${t.keyword}`).not.toBeNull();
-    expect((await seasonTopic("온수매트")).categoryId).toBe(await categoryIdBySlug(db, "living"));
-    expect((await seasonTopic("동계 침낭")).categoryId).toBe(await categoryIdBySlug(db, "camping"));
+    // 충전식 손난로 has no Coupang id, only the slug "digital" (a seed category too).
+    expect((await seasonTopic("충전식 손난로")).categoryId).toBe(await categoryIdBySlug(db, "digital"));
   });
 
   it("leaves the category empty when neither the Coupang id nor the slug matches", async () => {
@@ -191,8 +212,8 @@ describe("runTopicSuggest: categories by Coupang category id (step 9-4)", () => 
       .update(schema.categories)
       .set({ slug: "home-living", coupangCategoryId: null })
       .where(eq(schema.categories.id, livingId));
-    await runTopicSuggest(makeDeps(db));
-    expect((await seasonTopic("온수매트")).categoryId).toBeNull();
+    await runTopicSuggest(makeDeps(db), { max: 20 });
+    expect((await seasonTopic("발 워머")).categoryId).toBeNull();
   });
 });
 
@@ -206,11 +227,12 @@ describe("runTopicSuggest: best-seller keywords are shortened (step 9-4)", () =>
   const bestTopics = async (target: TestDb) => (await newTopics(target)).filter((t) => t.source === "best");
 
   it("uses the shortened product name as keyword and '<keyword> 고르는 법' as title", async () => {
-    // Fixture names: 에어프라이어 5L, 전기포트 1.7L, 무선 핸드블렌더, 스테인리스 냄비 3종, 원두 그라인더.
-    // 에어프라이어 is already a seed topic (last 30 days), so it is skipped.
-    await runTopicSuggest(makeDeps(db), { max: 20 });
+    // Fixture: 에어프라이어 5L 79,000원, 전기포트 1.7L 29,900원, 무선 핸드블렌더 45,900원, 스테인리스
+    // 냄비 3종 64,000원, 원두 그라인더 99,000원. Only products at or under 30,000원 become topics
+    // (2026-12-21, cheap everyday products).
+    await runTopicSuggest(makeDeps(db), { max: 40 });
     const best = await bestTopics(db);
-    expect(best.map((t) => t.keyword).sort()).toEqual(["무선 핸드블렌더", "스테인리스 냄비", "원두 그라인더", "전기포트"].sort());
+    expect(best.map((t) => t.keyword)).toEqual(["전기포트"]);
     for (const t of best) {
       expect(t.title).toBe(`${t.keyword} 고르는 법`);
       expect(t.keyword).not.toMatch(/\d/);

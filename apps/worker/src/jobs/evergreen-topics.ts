@@ -6,23 +6,27 @@
 type Entry = { keyword: string; coupang: number | null; category: string };
 
 // Every group has the same length, so the round-robin below alternates categories evenly.
+// 2026-12-21 (operator): cheap everyday idea products (mostly under TOPIC_PRICE_MAX), not appliances.
 const GROUPS: readonly (readonly Entry[])[] = [
-  group(1016, "home-appliances", ["무선청소기", "로봇청소기", "헤어드라이어", "전기면도기"]),
-  group(1013, "kitchenware", ["프라이팬", "칼 세트", "밀폐용기", "도마"]),
-  group(1014, "household", ["세탁세제", "섬유유연제", "두루마리 화장지", "물티슈"]),
-  group(null, "kitchen-appliances", ["전기밥솥", "커피머신", "블렌더", "전자레인지"]),
-  group(1010, "beauty", ["선크림", "클렌징폼", "수분크림", "샴푸"]),
-  group(1024, "health-supplements", ["유산균", "종합비타민", "오메가3", "단백질 보충제"]),
-  group(1012, "food", ["닭가슴살", "견과류", "캡슐커피", "생수"]),
-  group(1011, "baby", ["기저귀", "아기 물티슈", "젖병", "유아 카시트"]),
-  group(1029, "pet", ["고양이 모래", "강아지 사료", "배변패드", "캣타워"]),
-  group(1017, "camping-leisure", ["캠핑 의자", "요가매트", "폼롤러", "등산 배낭"]),
-  group(1018, "car", ["차량용 청소기", "블랙박스", "차량용 방향제", "차량용 휴대폰 거치대"]),
-  group(1015, "home-interior", ["수납장", "행거", "암막커튼", "러그"]),
-  group(1021, "office", ["모니터 받침대", "사무용 의자", "책상 정리함", "북스탠드"]),
-  group(1020, "toys-hobby", ["보드게임", "직소퍼즐", "블록 장난감", "색연필 세트"]),
-  group(null, "digital", ["무선 마우스", "블루투스 스피커", "USB 허브", "노트북 거치대"]),
+  group(1016, "home-appliances", ["멀티탭", "LED 센서등", "전동 거품기", "고속 충전 케이블"]),
+  group(1013, "kitchenware", ["실리콘 뚜껑", "주방 집게", "채칼", "밀폐용기"]),
+  group(1014, "household", ["세탁망", "논슬립 옷걸이", "수세미", "배수구 거름망"]),
+  group(null, "kitchen-appliances", ["계란 쿠커", "미니 와플 메이커", "전동 후추 그라인더", "무선 우유 거품기"]),
+  group(1010, "beauty", ["손톱깎이 세트", "헤어 롤", "클렌징 브러시", "속눈썹 고데기"]),
+  group(1024, "health-supplements", ["마사지 볼", "손목 보호대", "지압 슬리퍼", "알약 케이스"]),
+  group(1012, "food", ["드립백 커피", "곤약 젤리", "누룽지", "견과류"]),
+  group(1011, "baby", ["유아 식판", "콘센트 안전 커버", "모서리 보호대", "아기 빨대컵"]),
+  group(1029, "pet", ["고양이 낚싯대", "배변봉투", "반려동물 빗", "자동 급수기"]),
+  group(1017, "camping-leisure", ["요가매트", "폼롤러", "줄넘기", "아령"]),
+  group(1018, "car", ["차량용 휴대폰 거치대", "차량용 쓰레기통", "차량 틈새 수납함", "차량용 방향제"]),
+  group(1015, "home-interior", ["압축봉", "무타공 선반", "도어 훅", "수납 바구니"]),
+  group(1021, "office", ["모니터 받침대", "케이블 정리함", "노트북 거치대", "북스탠드"]),
+  group(1020, "toys-hobby", ["보드게임", "직소퍼즐", "색연필 세트", "팝잇"]),
+  group(null, "digital", ["무선 마우스", "USB 허브", "케이블 정리 클립", "스마트폰 거치대"]),
   group(null, "cleaning", ["물걸레 청소포", "욕실 세정제", "정전기 먼지떨이", "곰팡이 제거제"]),
+  group(null, "bathroom", ["샤워기 헤드", "욕실 선반", "규조토 발매트", "칫솔 거치대"]),
+  group(null, "idea-products", ["자동 비누 디스펜서", "실리콘 냄비 받침", "접이식 바구니", "전동 양념통"]),
+  group(null, "single-living", ["미니 빨래 건조대", "소형 쓰레기통", "1인용 전기냄비", "원룸 수납 선반"]),
 ];
 
 function group(coupang: number | null, category: string, keywords: string[]): Entry[] {

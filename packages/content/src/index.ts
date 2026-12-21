@@ -94,7 +94,7 @@ export {
   recheckManualPrice,
   setCategoryCoupangId,
 } from "./manual-products";
-export { COUPANG_BEST_CATEGORIES, isCoupangBestCategoryId, shortenProductKeyword } from "./coupang-categories";
+export { COUPANG_BEST_CATEGORIES, TOPIC_PRICE_MAX, isCoupangBestCategoryId, shortenProductKeyword } from "./coupang-categories";
 export {
   REFERENCE_DAILY_ANALYSIS_LIMIT,
   REFERENCE_DAILY_SEARCH_LIMIT,
