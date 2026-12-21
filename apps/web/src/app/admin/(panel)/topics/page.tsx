@@ -47,7 +47,12 @@ export default async function TopicsPage({ searchParams }: PageProps<"/admin/top
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-xl font-semibold">주제 후보</h1>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-xl font-semibold">주제 후보</h1>
+        <Link href="/admin/topics/keywords" className="text-sm underline">
+          추천 키워드 관리
+        </Link>
+      </div>
       <nav className="flex gap-3 text-sm">
         <Link href={href(undefined, showAll ? "all" : picked)} className={!filter ? "font-semibold" : ""}>
           전체

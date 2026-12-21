@@ -6,7 +6,8 @@ import { CoupangApiError, RateLimitDeferredError } from "@repo/coupang";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NOW, apiUsageCount, categoryIdBySlug, createSeededDb, makeDeps, type TestDb } from "../test-helpers";
 import { runTopicSuggest } from "./index";
-import { EVERGREEN_TOPICS, SEASON_KEYWORDS } from "./topic-suggest";
+import { addTopicKeyword, listTopicKeywords, setTopicKeywordEnabled } from "@repo/content";
+import { EVERGREEN_TOPICS, SEASON_KEYWORDS, ensureDefaultTopicKeywords } from "./topic-suggest";
 
 const DAY = 24 * 3_600_000;
 
@@ -654,3 +655,45 @@ async function maxTopicId(db: TestDb, _at: Date): Promise<number> {
   const [row] = await db.select({ m: max(schema.topics.id) }).from(schema.topics);
   return row?.m ?? 0;
 }
+
+// 2026-12-21: the lists live in `topic_keywords`, edited in /admin/topics/keywords.
+describe("runTopicSuggest: keywords from the DB", () => {
+  let db: TestDb;
+
+  beforeEach(async () => {
+    db = await seededDb();
+  });
+
+  it("installs the default lists on the first run, and only once", async () => {
+    expect(await ensureDefaultTopicKeywords(db)).toBe(
+      Object.values(SEASON_KEYWORDS).reduce((n, l) => n + l.length, 0) + EVERGREEN_TOPICS.length,
+    );
+    expect(await ensureDefaultTopicKeywords(db)).toBe(0);
+    await db.delete(schema.topicKeywords);
+    await runTopicSuggest(makeDeps(db));
+    expect((await listTopicKeywords(db)).length).toBe(0);
+  });
+
+  it("suggests what the operator added and skips what they turned off", async () => {
+    await ensureDefaultTopicKeywords(db);
+    const kitchen = await categoryIdBySlug(db, "kitchen");
+    const november = (await listTopicKeywords(db)).filter((k) => k.kind === "season" && k.month === 11);
+    await setTopicKeywordEnabled(db, november[0]!.id, false);
+    await addTopicKeyword(db, { kind: "season", month: 11, keyword: "실리콘 김장 장갑", categoryId: kitchen });
+    const deps = makeDeps(db);
+    vi.spyOn(deps.coupang, "bestCategories").mockResolvedValue([]);
+
+    await runTopicSuggest(deps, { max: 30 });
+    const season = (await newTopics(db)).filter((t) => t.source === "season");
+    expect(season.map((t) => t.keyword)).not.toContain(november[0]!.keyword);
+    expect(season.find((t) => t.keyword === "실리콘 김장 장갑")?.categoryId).toBe(kitchen);
+  });
+
+  it("falls back to best sellers and stops at nothing when every list is empty", async () => {
+    await ensureDefaultTopicKeywords(db);
+    await db.delete(schema.topicKeywords);
+    const detail = await runTopicSuggest(makeDeps(db));
+    expect((await newTopics(db)).every((t) => t.source === "best")).toBe(true);
+    expect(detail.created).toBe((await newTopics(db)).length);
+  });
+});
