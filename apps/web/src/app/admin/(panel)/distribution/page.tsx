@@ -35,6 +35,9 @@ function Cell({ cell }: { cell: DistributionCell }) {
   );
 }
 
+/** Naver Clip has no upload API: the operator uploads in its creator dashboard (operator request, 2026-12-21). */
+const NAVER_CLIP_DASHBOARD = "https://clipcreators.naver.com/web/dashboard";
+
 const CHECKLIST = [
   "글 첫 줄이 대가성 문구인지 확인(복사한 글 그대로 붙여 넣기)",
   "AI 생성 표시 켜기(틱톡: 'AI 생성 콘텐츠', 네이버 클립: AI 표시)",
@@ -58,7 +61,12 @@ export default async function DistributionPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold">배포</h1>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-xl font-semibold">배포</h1>
+        <a href={NAVER_CLIP_DASHBOARD} target="_blank" rel="noopener noreferrer" className="btn">
+          네이버 클립 크리에이터 바로가기 ↗
+        </a>
+      </div>
       <p className="text-sm text-neutral-500">
         렌더링이 끝난 영상이 플랫폼마다 어디까지 올라갔는지 봅니다. 유튜브·스레드·인스타그램은 영상 상세에서 올리고(자동 업로드 버튼 포함), API가 없는
         틱톡·네이버 클립은 아래 &ldquo;업로드 키트&rdquo;로 직접 올린 뒤 &ldquo;올렸어요&rdquo;로 기록합니다.
