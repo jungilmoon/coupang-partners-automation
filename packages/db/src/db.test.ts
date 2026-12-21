@@ -43,6 +43,7 @@ const EXPECTED_TABLES = [
   "social_accounts",
   "social_post_stats",
   "social_posts",
+  "topic_keywords",
   "topics",
   "video_references",
   // Step 14: /v visit counts (numbers only, no visitor data).

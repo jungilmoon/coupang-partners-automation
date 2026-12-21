@@ -283,3 +283,16 @@ export {
   type DecisionKind,
   type Verdict,
 } from "./automation";
+export {
+  TOPIC_KEYWORD_MAX,
+  TopicKeywordInputError,
+  activeTopicKeywords,
+  addTopicKeyword,
+  deleteTopicKeyword,
+  installTopicKeywords,
+  listTopicKeywords,
+  setTopicKeywordEnabled,
+  topicKeywordKey,
+  type TopicKeywordInput,
+  type TopicKeywordRow,
+} from "./topic-keywords";

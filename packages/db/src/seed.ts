@@ -42,7 +42,7 @@ export async function seed<T extends PgQueryResultHKT>(
   await (db as unknown as AnyDb).transaction(async (tx) => {
     await tx.execute(sql`
       truncate table clicks, deals, report_orders, post_products, posts, links, product_prices, products, api_cache,
-        topics, categories, prompts, report_daily, api_usage, jobs, settings, video_references, videos, automation_decisions
+        topics, topic_keywords, categories, prompts, report_daily, api_usage, jobs, settings, video_references, videos, automation_decisions
       restart identity cascade
     `);
     // admins is not truncated: re-seeding must not lock the operator out of /admin.

@@ -14,6 +14,7 @@ import {
   real,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -25,6 +26,7 @@ import {
   PRODUCT_SOURCES,
   REFERENCE_SOURCES,
   REFERENCE_STATUSES,
+  TOPIC_KEYWORD_KINDS,
   TOPIC_SOURCES,
   TOPIC_STATUSES,
   SOCIAL_PLATFORMS,
@@ -39,6 +41,7 @@ export const postStatus = pgEnum("post_status", POST_STATUSES);
 export const postType = pgEnum("post_type", POST_TYPES);
 export const topicStatus = pgEnum("topic_status", TOPIC_STATUSES);
 export const topicSource = pgEnum("topic_source", TOPIC_SOURCES);
+export const topicKeywordKind = pgEnum("topic_keyword_kind", TOPIC_KEYWORD_KINDS);
 export const adminRole = pgEnum("admin_role", ADMIN_ROLES);
 export const jobStatus = pgEnum("job_status", JOB_STATUSES);
 export const productSource = pgEnum("product_source", PRODUCT_SOURCES);
@@ -80,6 +83,33 @@ export const topics = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("topics_status_score_idx").on(t.status, t.score)],
+);
+
+// Keywords the 08:00 topic job suggests from (2026-12-21, operator-editable in
+// /admin/topics/keywords): season ones per KST month, evergreen ones all year. The worker installs
+// the code defaults once (settings.topic_keywords_installed_at).
+export const topicKeywords = pgTable(
+  "topic_keywords",
+  {
+    id: id(),
+    kind: topicKeywordKind("kind").notNull(),
+    // 1-12 for season keywords, null for evergreen ones.
+    month: integer("month"),
+    keyword: text("keyword").notNull(),
+    categoryId: integer("category_id").references(() => categories.id, { onDelete: "set null" }),
+    enabled: boolean("enabled").notNull().default(true),
+    // Order within a kind and month: lower first. New keywords go to the end.
+    position: integer("position").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("topic_keywords_kind_month_keyword_key").on(t.kind, t.month, t.keyword).nullsNotDistinct(),
+    check(
+      "topic_keywords_month_matches_kind",
+      sql`(${t.kind} = 'season' and ${t.month} between 1 and 12) or (${t.kind} = 'evergreen' and ${t.month} is null)`,
+    ),
+    check("topic_keywords_keyword_length", sql`char_length(${t.keyword}) between 1 and 50`),
+  ],
 );
 
 export const products = pgTable("products", {
@@ -322,6 +352,8 @@ export const settings = pgTable(
     threadsAutoUpload: boolean("threads_auto_upload").notNull().default(false),
     /** Step 13-3: post QA-passed videos to Instagram Reels by themselves (off by default). */
     instagramAutoUpload: boolean("instagram_auto_upload").notNull().default(false),
+    /** When the worker installed the default topic keywords (once; never again after an operator edits them). */
+    topicKeywordsInstalledAt: timestamp("topic_keywords_installed_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow()

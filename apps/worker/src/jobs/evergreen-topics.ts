@@ -1,4 +1,5 @@
-// Evergreen guide keywords for the 08:00 topic suggestions: generic product types people search
+// Default evergreen guide keywords for the 08:00 topic suggestions (installed into `topic_keywords`
+// once, then edited in /admin/topics/keywords): generic product types people search
 // all year. Used after the season calendar and the Coupang best sellers, so the job never ends a
 // day with zero topics. No Coupang call: these are plain keywords. A keyword goes to our category
 // linked to `coupang` (best-category id), else to the category with `category` as slug.

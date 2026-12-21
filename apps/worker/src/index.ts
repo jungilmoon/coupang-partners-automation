@@ -32,6 +32,7 @@ import { loadRootEnv } from "./env";
 import type { JobDeps } from "./jobs";
 import { createWorkerLlm } from "./llm";
 import { ensureDefaultPrompts } from "./prompts";
+import { ensureDefaultTopicKeywords } from "./jobs/topic-suggest";
 import { videoScriptMode } from "./jobs/video-script";
 import { JobDeferredError, describeVideoJobError, runJob, runReferenceJob, runVideoJob } from "./runner";
 import { sanitizeError } from "./sanitize";
@@ -47,6 +48,8 @@ const mock = process.env.COUPANG_MOCK !== "false";
 const { db, close: closeDb } = createDb(databaseUrl);
 const llm = createWorkerLlm(process.env);
 if ((await ensureDefaultPrompts(db)).installed) console.log("[worker] installed guide prompt v1 (DB had none)");
+const installedKeywords = await ensureDefaultTopicKeywords(db);
+if (installedKeywords > 0) console.log(`[worker] installed ${installedKeywords} default topic keywords`);
 const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
 const alerter = createAlerter({ env: process.env, fetch });
 

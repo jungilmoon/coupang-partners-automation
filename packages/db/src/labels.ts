@@ -55,6 +55,15 @@ export const TOPIC_SOURCE_LABELS: Record<TopicSource, string> = {
   evergreen: "상시",
 };
 
+/** Step 9-4 keyword lists the 08:00 topic job reads (2026-12-21: kept in the DB, edited in /admin/topics/keywords). */
+export const TOPIC_KEYWORD_KINDS = ["season", "evergreen"] as const;
+export type TopicKeywordKind = (typeof TOPIC_KEYWORD_KINDS)[number];
+
+export const TOPIC_KEYWORD_KIND_LABELS: Record<TopicKeywordKind, string> = {
+  season: "시즌",
+  evergreen: "상시",
+};
+
 /** Where a product row came from: the Coupang API, or typed in by an admin (step 9-2). */
 export const PRODUCT_SOURCES = ["api", "manual"] as const;
 export type ProductSource = (typeof PRODUCT_SOURCES)[number];

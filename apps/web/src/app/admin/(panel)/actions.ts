@@ -51,6 +51,10 @@ import {
   createPromptVersion,
   createTopic,
   setTopicStatus,
+  TopicKeywordInputError,
+  addTopicKeyword,
+  deleteTopicKeyword,
+  setTopicKeywordEnabled,
   setTriedByMe,
   updateDraft,
   type CheckResult,
@@ -90,6 +94,39 @@ export async function createTopicAction(_prev: ActionResult, formData: FormData)
   await createTopic(getDb(), { title, keyword, categoryId });
   refresh();
   return { ok: true, message: "주제를 추가했습니다." };
+}
+
+// --- Topic keywords (2026-12-21: the lists the 08:00 topic job suggests from) ---
+
+export async function addTopicKeywordAction(_prev: ActionResult, formData: FormData): Promise<ActionResult> {
+  await requireAdmin("operator");
+  const list = String(formData.get("list") ?? "");
+  const evergreen = list === "evergreen";
+  const month = evergreen ? null : toInt(list);
+  const categoryId = toInt(formData.get("categoryId"));
+  if (!Number.isInteger(categoryId)) return { error: "카테고리를 고르세요." };
+  try {
+    await addTopicKeyword(getDb(), { kind: evergreen ? "evergreen" : "season", month, keyword: String(formData.get("keyword") ?? ""), categoryId });
+  } catch (e) {
+    if (e instanceof TopicKeywordInputError) return { error: e.message };
+    throw e;
+  }
+  refresh();
+  return { ok: true, message: "키워드를 추가했습니다. 다음 08:00 주제 추천부터 씁니다." };
+}
+
+export async function setTopicKeywordEnabledAction(id: number, enabled: boolean): Promise<ActionResult> {
+  await requireAdmin("operator");
+  await setTopicKeywordEnabled(getDb(), id, enabled);
+  refresh();
+  return { ok: true };
+}
+
+export async function deleteTopicKeywordAction(id: number): Promise<ActionResult> {
+  await requireAdmin("operator");
+  await deleteTopicKeyword(getDb(), id);
+  refresh();
+  return { ok: true };
 }
 
 // --- Products ---
