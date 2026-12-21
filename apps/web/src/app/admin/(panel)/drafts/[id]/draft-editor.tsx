@@ -299,7 +299,7 @@ export function DraftEditor(props: {
         )}
       </form>
 
-      <aside className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
+      <aside className="flex flex-col gap-3 lg:sticky lg:top-16 lg:self-start">
         <h2 className="text-sm font-semibold">자동 점검</h2>
         <Checklist checks={checks} />
         {props.priceProducts.length > 0 && (
