@@ -6,7 +6,7 @@ import { allChecksPassed, runChecks, type CheckResult } from "./checks";
 import { kstDate, loadExistingPostTexts, type ContentDb } from "./db";
 import type { GuideDraft } from "./draft-schema";
 import { DraftValidationError, validateDraft } from "./generate-draft";
-import { getSettings, isSampleTurn, nextSampleSeq } from "@repo/db";
+import { getSettings } from "@repo/db";
 import { recordDecision } from "./decisions";
 import { isValidSlug } from "./slug";
 import type { DraftInput } from "./types";
@@ -248,7 +248,7 @@ export async function approveDraft(
     const scheduledAt = await nextPublishSlot(tx as unknown as ContentDb, { now, limit: dailyPublishLimit });
     const updated = await tx
       .update(schema.posts)
-      .set({ status: "scheduled", scheduledAt, reviewedBy: reviewer, reviewedAt: now, sampleReviewAt: null })
+      .set({ status: "scheduled", scheduledAt, reviewedBy: reviewer, reviewedAt: now })
       .where(and(eq(schema.posts.id, postId), inArray(schema.posts.status, [...APPROVABLE])))
       .returning({ id: schema.posts.id });
     if (updated.length === 0) throw new ReviewError("다른 사람이 먼저 상태를 바꿨습니다. 새로 고침 후 다시 시도하세요.");
@@ -290,7 +290,7 @@ export async function autoApproveDrafts(
   { now = new Date(), max = 10 }: { now?: Date; max?: number } = {},
 ): Promise<{ approved: { postId: number; title: string; scheduledAt: Date }[]; skipped: { postId: number; reason: string }[] }> {
   const queue = await db
-    .select({ id: schema.posts.id, title: schema.posts.title, reviewedAt: schema.posts.reviewedAt, sampleReviewAt: schema.posts.sampleReviewAt })
+    .select({ id: schema.posts.id, title: schema.posts.title, reviewedAt: schema.posts.reviewedAt })
     .from(schema.posts)
     .where(inArray(schema.posts.status, [...APPROVABLE]))
     .orderBy(asc(schema.posts.createdAt), asc(schema.posts.id))
@@ -300,18 +300,6 @@ export async function autoApproveDrafts(
   for (const p of queue) {
     if (p.reviewedAt) {
       skipped.push({ postId: p.id, reason: "전에 승인된 적이 있는 글이라 사람이 다시 봅니다." });
-      continue;
-    }
-    if (p.sampleReviewAt) {
-      skipped.push({ postId: p.id, reason: "샘플 검수 대기: 사람이 직접 보고 승인합니다." });
-      continue;
-    }
-    // Step 15: only drafts that would be approved count toward the 1-in-5 sample.
-    const view = await loadDraftForReview(db, p.id, { now });
-    const blocked = view ? approvalBlock(view) : new ReviewError("글을 찾을 수 없습니다.");
-    if (!blocked && isSampleTurn(await nextSampleSeq(db, "draft"))) {
-      await db.update(schema.posts).set({ sampleReviewAt: now }).where(eq(schema.posts.id, p.id));
-      skipped.push({ postId: p.id, reason: "샘플 검수(5개 중 1개): 사람이 직접 보고 승인합니다." });
       continue;
     }
     try {

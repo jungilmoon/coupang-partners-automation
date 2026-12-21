@@ -34,16 +34,13 @@ async function recordDraftDecisionInner(db: ContentDb, { postId, human, now }: {
   const view = await loadDraftForReview(db, postId, { now });
   if (!view) return false;
   await recordDecision(db, { kind: "draft", targetId: postId, autoVerdict: view.canApprove ? "pass" : "fail", humanVerdict: human, now });
-  // A sample hold ends only when a person approves; sent back (regenerate/unpublish), it stays held
-  // so the old or new draft is never auto-approved in between.
-  if (human === "pass") await db.update(schema.posts).set({ sampleReviewAt: null }).where(eq(schema.posts.id, postId));
   return true;
 }
 
 /**
  * A person decided on a video: uploaded it by hand (pass) or re-rendered / rewrote the script after
  * QA (fail). The machine's verdict is the stored QA verdict ("incomplete" counts as fail); without a
- * QA report there is nothing to compare. Clears a sample hold either way.
+ * QA report there is nothing to compare.
  */
 export async function recordVideoDecision(db: ContentDb, args: { videoId: number; human: Verdict; now: Date }): Promise<boolean> {
   return bestEffort("video", () => recordVideoDecisionInner(db, args));
@@ -56,8 +53,6 @@ async function recordVideoDecisionInner(db: ContentDb, { videoId, human, now }: 
     .from(v)
     .where(eq(v.id, videoId));
   if (!row) return false;
-  // Likewise a held video stays held after a re-render or a new script, until a person uploads it.
-  if (human === "pass") await db.update(v).set({ sampleReviewAt: null }).where(eq(v.id, videoId));
   if (!row.verdict) return false;
   await recordDecision(db, { kind: "video", targetId: videoId, autoVerdict: row.verdict === "pass" ? "pass" : "fail", humanVerdict: human, now });
   return true;

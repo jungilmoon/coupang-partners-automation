@@ -1,5 +1,5 @@
 // Operator-editable limits stored in the single `settings` row (step 5).
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "./schema";
 
@@ -140,20 +140,4 @@ export function uploadAutomationState(a: Automation): "all" | "some" | "off" {
 /** Turns all the platform auto-upload switches on or off at once (no setting of its own). */
 export async function setAllAutoUpload<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>, on: boolean): Promise<Automation> {
   return setAutomation(db, Object.fromEntries(UPLOAD_AUTOMATION_KEYS.map((k) => [k, on])) as Partial<Automation>);
-}
-
-/** Step 15: every SAMPLE_EVERY-th automatic candidate goes to a person instead. */
-export const SAMPLE_EVERY = 5;
-export const isSampleTurn = (seq: number) => seq > 0 && seq % SAMPLE_EVERY === 0;
-
-/** Step 15: the next number in the draft or video sample sequence (atomic, survives restarts). */
-export async function nextSampleSeq<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>, kind: "draft" | "video"): Promise<number> {
-  const col = kind === "draft" ? schema.settings.draftSampleSeq : schema.settings.videoSampleSeq;
-  const key = kind === "draft" ? "draftSampleSeq" : "videoSampleSeq";
-  const [row] = await (db as unknown as AnyDb)
-    .insert(schema.settings)
-    .values({ id: 1, [key]: 1 })
-    .onConflictDoUpdate({ target: schema.settings.id, set: { [key]: sql`${col} + 1` } })
-    .returning({ seq: col });
-  return Number(row!.seq);
 }

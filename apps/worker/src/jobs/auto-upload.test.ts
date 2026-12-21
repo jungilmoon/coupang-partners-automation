@@ -128,29 +128,6 @@ describe("autoUploadAfterQa", () => {
     expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).instagram).toBe("already-uploaded");
   });
 
-  it("holds every 5th QA-passed video for a person (sample review) and tells them once (step 15)", async () => {
-    await setAutomation(db, { youtubeAutoUpload: true });
-    await db.insert(schema.settings).values({ id: 1, videoSampleSeq: 4 }).onConflictDoUpdate({ target: schema.settings.id, set: { videoSampleSeq: 4 } });
-    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("sample-review");
-    expect(enqueueVideo).not.toHaveBeenCalled();
-    expect(await posts()).toEqual([]);
-    expect(notify).toHaveBeenCalledTimes(1);
-    expect((notify.mock.calls[0] as unknown[])[0]).toMatch(/샘플 검수/);
-    expect((notify.mock.calls[0] as unknown[])[1]).toContain(`/admin/videos/${videoId}`);
-    const [v] = await db.select().from(schema.videos).where(eq(schema.videos.id, videoId));
-    expect(v!.sampleReviewAt).toEqual(NOW);
-    // A second QA of the held video does not upload it or count again.
-    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("sample-review");
-    expect((await db.select().from(schema.settings))[0]!.videoSampleSeq).toBe(5);
-  });
-
-  it("does not count a video that has nothing to upload toward the sample", async () => {
-    await setAutomation(db, { youtubeAutoUpload: true });
-    await autoUploadAfterQa(deps(), { videoId, verdict: "fail", retried: false });
-    const rows = await db.select().from(schema.settings);
-    expect(rows[0]?.videoSampleSeq ?? 0).toBe(0);
-  });
-
   it("skips while today's usage is near a cap (budget guard)", async () => {
     await setAutomation(db, { youtubeAutoUpload: true });
     await db.insert(schema.apiUsage).values(Array.from({ length: 8 }, () => ({ provider: "youtube-upload", endpoint: "videos.insert", calledAt: NOW, status: "sent" })));

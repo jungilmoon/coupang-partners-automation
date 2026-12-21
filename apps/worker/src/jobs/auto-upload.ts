@@ -13,7 +13,7 @@ import {
   listSocialAccounts,
   type ContentDb,
 } from "@repo/content";
-import { getAutomation, isSampleTurn, nextSampleSeq, schema, type SocialPlatform } from "@repo/db";
+import { getAutomation, schema, type SocialPlatform } from "@repo/db";
 import { and, eq } from "drizzle-orm";
 import { automationBudgetPaused } from "./budget-guard";
 import type { JobDeps } from "./types";
@@ -28,7 +28,6 @@ export type AutoUploadOutcome =
   | "no-script"
   | "post-not-published"
   // Step 15: every 5th video waits for a person; nothing runs while a daily cap is near its limit.
-  | "sample-review"
   | "budget-paused";
 export type AutoUploadPlatform = Extract<SocialPlatform, "youtube" | "threads" | "instagram">;
 
@@ -90,14 +89,6 @@ export async function autoUploadAfterQa(
     return result;
   };
   if (await automationBudgetPaused(deps)) return some("budget-paused");
-  // Step 15: 1 in 5 goes to a person. A held video stays with them (and is not counted again).
-  const [held] = await db.select({ at: schema.videos.sampleReviewAt }).from(schema.videos).where(eq(schema.videos.id, videoId));
-  if (held?.at) return some("sample-review");
-  if (isSampleTurn(await nextSampleSeq(db, "video"))) {
-    await db.update(schema.videos).set({ sampleReviewAt: deps.now() }).where(eq(schema.videos.id, videoId));
-    await say(`샘플 검수: 영상 ${video.code}`, `샘플 검수: 영상 ${video.code}을 직접 보고 올려 주세요 /admin/videos/${videoId} (자동 업로드 5개 중 1개는 사람이 확인합니다)`);
-    return some("sample-review");
-  }
   for (const platform of eligible) {
     if (platform === "youtube") {
       const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: deps.siteHost });

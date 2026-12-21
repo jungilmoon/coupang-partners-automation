@@ -35,7 +35,7 @@ export default async function DraftsPage() {
         note={
           <>
             <AgreementNote rate={agreement.rate} n={agreement.n} what="자동 점검과 사람 판정" />
-            <p className="text-xs text-neutral-500">켜져 있어도 5개 중 1개는 승인하지 않고 &ldquo;샘플 검수&rdquo;로 남깁니다(목록 맨 위). 하루 한도 80%가 넘으면 그날은 자동 승인을 멈춥니다.</p>
+            <p className="text-xs text-neutral-500">켜져 있으면 점검을 통과한 초안을 모두 승인합니다. 하루 한도 80%가 넘으면 그날은 자동 승인을 멈춥니다.</p>
           </>
         }
       />
@@ -69,7 +69,6 @@ export default async function DraftsPage() {
           {queue.map((d) => (
             <tr key={d.id}>
               <td>
-                {d.sampleReviewAt && <span className="badge mr-2 bg-amber-100 text-amber-800">샘플 검수</span>}
                 <Link href={`/admin/drafts/${d.id}`} className="underline">
                   {d.title}
                 </Link>
