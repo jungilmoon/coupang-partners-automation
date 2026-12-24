@@ -18,8 +18,8 @@ describe("@repo/content/browser", () => {
   it("only imports dependency-free modules (types are erased)", () => {
     const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
     const valueImports = (src: string) => [...src.matchAll(/^(?:import|export) (?!type)[^;]*from "([^"]+)"/gm)].map((m) => m[1]);
-    expect(valueImports(read("./browser.ts"))).toEqual(["./disclosure", "./render-constants", "./video-icons"]);
+    expect(valueImports(read("./browser.ts"))).toEqual(["./disclosure", "./draft-search", "./forbidden-fix", "./render-constants", "./video-icons"]);
     for (const f of ["./disclosure.ts", "./render-constants.ts"]) expect(read(f)).not.toMatch(/^import /m);
-    expect(read("./video-icons.ts")).not.toMatch(/^import (?!type)/m);
+    for (const f of ["./video-icons.ts", "./draft-search.ts", "./forbidden-fix.ts"]) expect(read(f)).not.toMatch(/^import (?!type)/m);
   });
 });

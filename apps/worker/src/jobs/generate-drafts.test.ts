@@ -104,6 +104,15 @@ describe("runGenerateDrafts", () => {
     });
   });
 
+  it("replaces a forbidden word that has a safe substitute before saving", async () => {
+    const id = await insertCollectedPost(db, { slug: "dehumidifier-guide", title: "제습기 고르는 법", topicId: DEHUMIDIFIER_TOPIC, categorySlug: "living" });
+    const base = fakeLlm();
+    const complete: typeof base.complete = async (args) => ({ ...((await base.complete(args)) as object), summary: "크면 무조건 좋은 것은 아닙니다." });
+    await runGenerateDrafts(makeDeps(db, { llm: { ...base, complete } }));
+    expect(GuideDraftSchema.parse((await postById(db, id)).bodyJson).summary).toBe("크면 항상 좋은 것은 아닙니다.");
+    expect((await loadDraftForReview(db, id, { now: NOW }))?.checks.find((c) => c.id === "forbidden_words")?.passed).toBe(true);
+  });
+
   describe("slug suggestion", () => {
     it("replaces an automatic draft- slug with the LLM's English suggestion", async () => {
       const id = await insertCollectedPost(db, { slug: "draft-20261127000000000-t4", title: "제습기 고르는 법", topicId: DEHUMIDIFIER_TOPIC, categorySlug: "living" });

@@ -1,6 +1,8 @@
 // Browser-safe entry ("@repo/content/browser") for the Remotion template bundle: only constants
 // and types, nothing that pulls in the DB client or Node modules.
 export { DISCLOSURE_TEXT } from "./disclosure";
+export { searchDraft, type DraftMatch } from "./draft-search";
+export { fixForbiddenWords, type WordReplacement } from "./forbidden-fix";
 export {
   COVER_MS,
   DISCLOSURE_MIN_MS,

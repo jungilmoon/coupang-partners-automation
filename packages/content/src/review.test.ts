@@ -10,6 +10,7 @@ import { loadDraftInput, saveDraft } from "./db";
 import type { GuideDraft } from "./draft-schema";
 import { DraftValidationError } from "./generate-draft";
 import * as contentIndex from "./index";
+import { GuideDraftSchema } from "./draft-schema";
 import {
   ALLOWED_TRANSITIONS,
   ApprovalBlockedError,
@@ -527,6 +528,21 @@ describe("review", () => {
       expect(result.skipped.map((s) => s.postId)).toContain(blocked.id);
       expect(await postById(db, ok.id)).toMatchObject({ status: "scheduled", reviewedBy: AUTO_REVIEWER, reviewedAt: NOW });
       expect((await postById(db, blocked.id)).status).toBe("in_review");
+    });
+
+    it("replaces a forbidden word that has a safe substitute, then approves; a false claim stays in the queue", async () => {
+      const post = await postBySlug(db, DRAFT_SLUG);
+      const body = GuideDraftSchema.parse(post.bodyJson);
+      const withQuestion = (q: string) => ({ ...body, faq: [{ q, a: "상세 페이지를 확인하세요." }] });
+      await db.update(schema.posts).set({ bodyJson: withQuestion("최저가 보장 상품인가요?") }).where(eq(schema.posts.id, post.id));
+      expect((await autoApproveDrafts(db, { now: NOW })).approved).toEqual([]);
+
+      await db.update(schema.posts).set({ bodyJson: withQuestion("비싸면 무조건 좋은가요?") }).where(eq(schema.posts.id, post.id));
+      const { approved } = await autoApproveDrafts(db, { now: NOW });
+      expect(approved).toEqual([expect.objectContaining({ postId: post.id, replaced: [{ from: "무조건", to: "항상", sentence: "비싸면 항상 좋은가요?" }] })]);
+      const saved = await postById(db, post.id);
+      expect(saved.status).toBe("scheduled");
+      expect(GuideDraftSchema.parse(saved.bodyJson).faq[0]!.q).toBe("비싸면 항상 좋은가요?");
     });
 
     it("never auto-approves a post a person approved before (e.g. back from needs_update) or one without an English slug", async () => {

@@ -57,6 +57,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 가격 기준일은 고른 상품들의 `last_checked_at` 중 가장 오래된 날(KST)입니다. 한 번도 가격을 점검하지 않은 상품은 초안에 넣지 않습니다.
 - 본문에 내부 상품 번호("5번 상품", "상품 ID", productId)를 쓰지 않습니다. 고정 규칙에 있고, 금지어 점검이 잡습니다.
 - 자동 점검은 `runChecks()`(대가성 문구, 금지어, 숫자와 DB 값 일치, 유사도 0.5) 하나로 실행하고, 하나라도 실패하면 승인을 잠급니다. 숫자 점검은 금액이 DB 가격과 같은지, 다른 숫자가 입력(상품명, 주제, 메모)에 있는지 봅니다.
+- 금지어 자동 교체(2026-12-24, `forbidden-fix.ts`): "무조건"은 주장이 아닌 문장(질문, "…것은 아닙니다", "…기보다", "…확인하세요")에서만 항상·무작정·되도록으로 바꿉니다(LLM 호출 없음, 허용 목록 방식). "무조건 좋습니다" 같은 단정은 순화하지 않고 막아 둡니다. 초안 생성 직후, 자동 승인 직전(사람이 승인한 적 없는 글만), 검토 화면의 버튼에서 씁니다. 가격·효과·건강 주장("최저가 보장", "치료 효과" 등)은 비슷한 말로 바꾸면 거짓 주장이 점검을 통과하게 되므로 바꾸지 않고 사람이 고칩니다.
+- 초안 검토 화면의 문구 찾기는 `searchDraft`(`draft-search.ts`)가 합니다. 편집 칸을 추가하면 `draftFields`와 입력칸의 `data-field`도 함께 추가합니다. 두 모듈은 브라우저에서도 쓰므로 `@repo/content/browser`로 가져옵니다.
 - 테스트는 가짜 `LlmClient`를 씁니다. 실제 호출 확인은 `pnpm --filter @repo/content draft:demo`(로컬 DB 전용, 1회 호출)로 합니다.
 - 프롬프트 원문은 `src/prompts/*.md`이고, 시드가 이를 `prompts` 테이블 v1로 넣습니다. 새 버전은 `createPromptVersion()`으로 추가합니다.
 - `apps/web`은 `createAnthropicLlm`, `generateDraft`를 import할 수 없습니다(eslint). LLM 호출은 워커만 합니다.

@@ -4,7 +4,8 @@ import { schema, type PostStatus, type ProductSource } from "@repo/db";
 import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { allChecksPassed, runChecks, type CheckResult } from "./checks";
 import { kstDate, loadExistingPostTexts, type ContentDb } from "./db";
-import type { GuideDraft } from "./draft-schema";
+import { GuideDraftSchema, type GuideDraft } from "./draft-schema";
+import { fixForbiddenWords, type WordReplacement } from "./forbidden-fix";
 import { DraftValidationError, validateDraft } from "./generate-draft";
 import { getSettings } from "@repo/db";
 import { recordDecision } from "./decisions";
@@ -280,6 +281,36 @@ function approvalBlock(view: ReviewView): ReviewError | null {
 /** reviewed_by of posts approved by the review-queue switch (step 12d). */
 export const AUTO_REVIEWER = "자동 승인";
 
+export interface AutoApproved {
+  postId: number;
+  title: string;
+  scheduledAt: Date;
+  /** Forbidden words replaced just before the approval. */
+  replaced?: WordReplacement[];
+}
+
+/** Replaces the forbidden words that have a safe substitute in a stored draft; null when none. */
+async function fixQueuedDraft(db: ContentDb, postId: number): Promise<{ title: string; replaced: WordReplacement[] } | null> {
+  const post = await loadPost(db, postId);
+  const parsed = GuideDraftSchema.safeParse(post?.bodyJson);
+  if (!post || !parsed.success) return null;
+  const { draft, replaced } = fixForbiddenWords(parsed.data);
+  if (replaced.length === 0) return null;
+  // Skipped when a person saved the draft (or approved it) in the meantime.
+  const updated = await db
+    .update(schema.posts)
+    .set({ bodyJson: draft, title: draft.title })
+    .where(
+      and(
+        eq(schema.posts.id, postId),
+        inArray(schema.posts.status, [...APPROVABLE]),
+        sql`${schema.posts.bodyJson} = ${JSON.stringify(post.bodyJson)}::jsonb`,
+      ),
+    )
+    .returning({ id: schema.posts.id });
+  return updated.length > 0 ? { title: draft.title, replaced } : null;
+}
+
 /**
  * Step 12d: the "초안 자동 승인" switch. Approves review-queue drafts through approveDraft (same
  * checks, same daily publish limit and 10:00 KST slots) when a person never approved the post
@@ -288,14 +319,14 @@ export const AUTO_REVIEWER = "자동 승인";
 export async function autoApproveDrafts(
   db: ContentDb,
   { now = new Date(), max = 10 }: { now?: Date; max?: number } = {},
-): Promise<{ approved: { postId: number; title: string; scheduledAt: Date }[]; skipped: { postId: number; reason: string }[] }> {
+): Promise<{ approved: AutoApproved[]; skipped: { postId: number; reason: string }[] }> {
   const queue = await db
     .select({ id: schema.posts.id, title: schema.posts.title, reviewedAt: schema.posts.reviewedAt })
     .from(schema.posts)
     .where(inArray(schema.posts.status, [...APPROVABLE]))
     .orderBy(asc(schema.posts.createdAt), asc(schema.posts.id))
     .limit(max);
-  const approved: { postId: number; title: string; scheduledAt: Date }[] = [];
+  const approved: AutoApproved[] = [];
   const skipped: { postId: number; reason: string }[] = [];
   for (const p of queue) {
     if (p.reviewedAt) {
@@ -303,8 +334,9 @@ export async function autoApproveDrafts(
       continue;
     }
     try {
+      const fixed = await fixQueuedDraft(db, p.id);
       const { scheduledAt } = await approveDraft(db, p.id, { reviewer: AUTO_REVIEWER, now });
-      approved.push({ postId: p.id, title: p.title, scheduledAt });
+      approved.push({ postId: p.id, title: fixed?.title ?? p.title, scheduledAt, ...(fixed ? { replaced: fixed.replaced } : {}) });
     } catch (e) {
       const reason =
         e instanceof ApprovalBlockedError
