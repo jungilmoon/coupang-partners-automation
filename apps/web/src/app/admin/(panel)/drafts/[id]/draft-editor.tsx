@@ -1,10 +1,12 @@
 "use client";
 
 import type { CheckResult, GuideDraft, PriceProduct } from "@repo/content";
+import { fixForbiddenWords, searchDraft, type WordReplacement } from "@repo/content/browser";
 import { useActionState, useState, useTransition } from "react";
 import { ActionButton } from "../../action-button";
 import { approveDraftAction, regenerateDraftAction, saveDraftAction, type ActionResult } from "../../actions";
 import { RecheckPriceForm } from "../../products/manual-forms";
+import { DraftSearch } from "./draft-search";
 
 type ProductInfo = { productId: number; name: string; priceLabel: string; isAvailable: boolean };
 
@@ -19,7 +21,10 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function Checklist({ checks }: { checks: CheckResult[] }) {
+/** The word quoted in a forbidden-word issue: 금지어 "무조건"가 … */
+const quotedWord = (issue: string) => /"([^"]+)"/.exec(issue)?.[1];
+
+function Checklist({ checks, onFind }: { checks: CheckResult[]; onFind: (word: string) => void }) {
   return (
     <ul className="flex flex-col gap-2 text-sm">
       {checks.map((c) => (
@@ -27,11 +32,19 @@ function Checklist({ checks }: { checks: CheckResult[] }) {
           <p className="font-medium">
             {c.passed ? "✔" : "✘"} {c.label}
           </p>
-          {c.issues.map((i) => (
-            <p key={i} className="text-xs text-red-700 dark:text-red-300">
-              {i}
-            </p>
-          ))}
+          {c.issues.map((i) => {
+            const word = c.id === "forbidden_words" ? quotedWord(i) : undefined;
+            return (
+              <p key={i} className="text-xs text-red-700 dark:text-red-300">
+                {i}
+                {word && (
+                  <button type="button" className="ml-1 underline" onClick={() => onFind(word)}>
+                    찾기
+                  </button>
+                )}
+              </p>
+            );
+          })}
         </li>
       ))}
     </ul>
@@ -97,6 +110,8 @@ export function DraftEditor(props: {
   );
   const [approveState, setApproveState] = useState<ActionResult>({});
   const [approving, startApprove] = useTransition();
+  const [query, setQuery] = useState("");
+  const [replaced, setReplaced] = useState<WordReplacement[]>([]);
   const onPriceSaved = () => {
     setChecksOverride(undefined);
     setApproveState({});
@@ -120,188 +135,221 @@ export function DraftEditor(props: {
     setDraft(next);
     setDirty(true);
   };
+  const fix = fixForbiddenWords(draft);
   const byId = new Map(products.map((p) => [p.productId, p]));
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
-      <form action={saveAction} className="flex flex-col gap-5">
-        <input type="hidden" name="draft" value={JSON.stringify(draft)} />
-        <fieldset disabled={!editable} className="flex flex-col gap-5">
-          <Field label="제목">
-            <input className="input" value={draft.title} onChange={(e) => update({ ...draft, title: e.target.value })} />
-          </Field>
+      <div className="flex min-w-0 flex-col gap-5">
+        <DraftSearch query={query} onQuery={setQuery} matches={searchDraft(draft, notes, query)} />
+        <form action={saveAction} className="flex flex-col gap-5">
+          <input type="hidden" name="draft" value={JSON.stringify(draft)} />
+          <fieldset disabled={!editable} className="flex flex-col gap-5">
+            <Field label="제목">
+              <input data-field="title" className="input" value={draft.title} onChange={(e) => update({ ...draft, title: e.target.value })} />
+            </Field>
 
-          <Field label="주소(slug): 영문 소문자, 숫자, 하이픈만. 승인 전에 정합니다">
-            <input
-              name="slug"
-              className="input font-mono"
-              value={slug}
-              pattern="[a-z0-9]+(-[a-z0-9]+)*"
-              onChange={(e) => {
-                setSlug(e.target.value);
-                setDirty(true);
-              }}
-            />
-          </Field>
+            <Field label="주소(slug): 영문 소문자, 숫자, 하이픈만. 승인 전에 정합니다">
+              <input
+                name="slug"
+                className="input font-mono"
+                value={slug}
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                onChange={(e) => {
+                  setSlug(e.target.value);
+                  setDirty(true);
+                }}
+              />
+            </Field>
 
-          {/* Fixed by the template. Not an input: it cannot be edited or removed. */}
-          <div className="rounded border border-neutral-300 bg-neutral-50 p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900">
-            <p className="mb-1 text-xs text-neutral-500">대가성 문구 (제목 바로 아래 고정, 편집 불가)</p>
-            <p>{disclosure}</p>
-          </div>
+            {/* Fixed by the template. Not an input: it cannot be edited or removed. */}
+            <div className="rounded border border-neutral-300 bg-neutral-50 p-3 text-sm dark:border-neutral-700 dark:bg-neutral-900">
+              <p className="mb-1 text-xs text-neutral-500">대가성 문구 (제목 바로 아래 고정, 편집 불가)</p>
+              <p>{disclosure}</p>
+            </div>
 
-          <Field label="요약">
-            <textarea className="input min-h-20" value={draft.summary} onChange={(e) => update({ ...draft, summary: e.target.value })} />
-          </Field>
+            <Field label="요약">
+              <textarea data-field="summary" className="input min-h-20" value={draft.summary} onChange={(e) => update({ ...draft, summary: e.target.value })} />
+            </Field>
 
-          <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">고르는 기준</h2>
-            {draft.criteria.map((c, i) => (
-              <div key={i} className="flex flex-col gap-1 rounded border border-neutral-200 p-2 dark:border-neutral-800">
-                <input
-                  className="input"
-                  value={c.name}
-                  onChange={(e) => update({ ...draft, criteria: draft.criteria.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
-                />
-                <textarea
-                  className="input"
-                  value={c.description}
-                  onChange={(e) =>
-                    update({ ...draft, criteria: draft.criteria.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)) })
-                  }
-                />
-              </div>
-            ))}
-          </section>
-
-          <section className="flex flex-col gap-3">
-            <h2 className="text-sm font-medium">상품</h2>
-            {draft.products.map((p, i) => {
-              const info = byId.get(p.productId);
-              const set = (patch: Partial<typeof p>) =>
-                update({ ...draft, products: draft.products.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
-              return (
-                <div key={p.productId} className="flex flex-col gap-2 rounded border border-neutral-200 p-3 dark:border-neutral-800">
-                  <p className="text-sm font-medium">
-                    {i + 1}. {info?.name ?? `상품 #${p.productId}`}
-                    {info && !info.isAvailable && <span className="badge ml-2 bg-red-100 text-red-800">품절</span>}
-                  </p>
-                  <p className="text-xs text-neutral-500">가격(DB 값, 편집 불가): {info?.priceLabel ?? "-"}</p>
-                  <Field label="추천 대상">
-                    <input className="input" value={p.bestFor} onChange={(e) => set({ bestFor: e.target.value })} />
-                  </Field>
-                  <Field label="장점 (한 줄에 하나)">
-                    <textarea className="input min-h-16" value={p.pros.join("\n")} onChange={(e) => set({ pros: lines(e.target.value) })} />
-                  </Field>
-                  <Field label="단점 (한 줄에 하나)">
-                    <textarea className="input min-h-16" value={p.cons.join("\n")} onChange={(e) => set({ cons: lines(e.target.value) })} />
-                  </Field>
+            <section className="flex flex-col gap-2">
+              <h2 className="text-sm font-medium">고르는 기준</h2>
+              {draft.criteria.map((c, i) => (
+                <div key={i} className="flex flex-col gap-1 rounded border border-neutral-200 p-2 dark:border-neutral-800">
+                  <input
+                    className="input"
+                    data-field={`criteria.${i}.name`}
+                    value={c.name}
+                    onChange={(e) => update({ ...draft, criteria: draft.criteria.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
+                  />
+                  <textarea
+                    className="input"
+                    data-field={`criteria.${i}.description`}
+                    value={c.description}
+                    onChange={(e) =>
+                      update({ ...draft, criteria: draft.criteria.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)) })
+                    }
+                  />
                 </div>
-              );
-            })}
-          </section>
+              ))}
+            </section>
 
-          <section className="flex flex-col gap-2 rounded border-2 border-amber-300 p-3">
-            <h2 className="text-sm font-medium">비교표</h2>
-            <p className="text-xs text-amber-700">
-              숫자 없는 스펙 주장(예: 저소음, 스테인리스)은 자동 점검으로 잡지 못합니다. 칸마다 상세 페이지와 맞는지 확인하세요.
-            </p>
-            <div className="overflow-x-auto">
-              <table className="table-admin">
-                <thead>
-                  <tr>
-                    <th>상품</th>
-                    {draft.comparison.columns.map((col, ci) => (
-                      <th key={ci}>
-                        <input
-                          className="input w-28"
-                          value={col}
-                          onChange={(e) =>
-                            update({
-                              ...draft,
-                              comparison: { ...draft.comparison, columns: draft.comparison.columns.map((x, j) => (j === ci ? e.target.value : x)) },
-                            })
-                          }
-                        />
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {draft.comparison.rows.map((row, ri) => (
-                    <tr key={ri}>
-                      <td>{byId.get(row.productId)?.name ?? row.productId}</td>
-                      {row.cells.map((cell, ci) => (
-                        <td key={ci}>
+            <section className="flex flex-col gap-3">
+              <h2 className="text-sm font-medium">상품</h2>
+              {draft.products.map((p, i) => {
+                const info = byId.get(p.productId);
+                const set = (patch: Partial<typeof p>) =>
+                  update({ ...draft, products: draft.products.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                return (
+                  <div key={p.productId} className="flex flex-col gap-2 rounded border border-neutral-200 p-3 dark:border-neutral-800">
+                    <p className="text-sm font-medium">
+                      {i + 1}. {info?.name ?? `상품 #${p.productId}`}
+                      {info && !info.isAvailable && <span className="badge ml-2 bg-red-100 text-red-800">품절</span>}
+                    </p>
+                    <p className="text-xs text-neutral-500">가격(DB 값, 편집 불가): {info?.priceLabel ?? "-"}</p>
+                    <Field label="추천 대상">
+                      <input data-field={`products.${i}.bestFor`} className="input" value={p.bestFor} onChange={(e) => set({ bestFor: e.target.value })} />
+                    </Field>
+                    <Field label="장점 (한 줄에 하나)">
+                      <textarea data-field={`products.${i}.pros`} className="input min-h-16" value={p.pros.join("\n")} onChange={(e) => set({ pros: lines(e.target.value) })} />
+                    </Field>
+                    <Field label="단점 (한 줄에 하나)">
+                      <textarea data-field={`products.${i}.cons`} className="input min-h-16" value={p.cons.join("\n")} onChange={(e) => set({ cons: lines(e.target.value) })} />
+                    </Field>
+                  </div>
+                );
+              })}
+            </section>
+
+            <section className="flex flex-col gap-2 rounded border-2 border-amber-300 p-3">
+              <h2 className="text-sm font-medium">비교표</h2>
+              <p className="text-xs text-amber-700">
+                숫자 없는 스펙 주장(예: 저소음, 스테인리스)은 자동 점검으로 잡지 못합니다. 칸마다 상세 페이지와 맞는지 확인하세요.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="table-admin">
+                  <thead>
+                    <tr>
+                      <th>상품</th>
+                      {draft.comparison.columns.map((col, ci) => (
+                        <th key={ci}>
                           <input
                             className="input w-28"
-                            value={cell}
+                            data-field={`columns.${ci}`}
+                            value={col}
                             onChange={(e) =>
                               update({
                                 ...draft,
-                                comparison: {
-                                  ...draft.comparison,
-                                  rows: draft.comparison.rows.map((r, j) =>
-                                    j === ri ? { ...r, cells: r.cells.map((x, k) => (k === ci ? e.target.value : x)) } : r,
-                                  ),
-                                },
+                                comparison: { ...draft.comparison, columns: draft.comparison.columns.map((x, j) => (j === ci ? e.target.value : x)) },
                               })
                             }
                           />
-                        </td>
+                        </th>
                       ))}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="flex flex-col gap-2">
-            <h2 className="text-sm font-medium">자주 묻는 질문</h2>
-            {draft.faq.map((f, i) => (
-              <div key={i} className="flex flex-col gap-1 rounded border border-neutral-200 p-2 dark:border-neutral-800">
-                <input
-                  className="input"
-                  value={f.q}
-                  onChange={(e) => update({ ...draft, faq: draft.faq.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)) })}
-                />
-                <textarea
-                  className="input"
-                  value={f.a}
-                  onChange={(e) => update({ ...draft, faq: draft.faq.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)) })}
-                />
+                  </thead>
+                  <tbody>
+                    {draft.comparison.rows.map((row, ri) => (
+                      <tr key={ri}>
+                        <td>{byId.get(row.productId)?.name ?? row.productId}</td>
+                        {row.cells.map((cell, ci) => (
+                          <td key={ci}>
+                            <input
+                              className="input w-28"
+                              data-field={`rows.${ri}.${ci}`}
+                              value={cell}
+                              onChange={(e) =>
+                                update({
+                                  ...draft,
+                                  comparison: {
+                                    ...draft.comparison,
+                                    rows: draft.comparison.rows.map((r, j) =>
+                                      j === ri ? { ...r, cells: r.cells.map((x, k) => (k === ci ? e.target.value : x)) } : r,
+                                    ),
+                                  },
+                                })
+                              }
+                            />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-            ))}
-          </section>
+            </section>
 
-          <Field label="내 경험 메모 (직접 써 본 경험, 측정값. 여기에 적은 숫자는 본문에 써도 됩니다)">
-            <textarea
-              name="editorNotes"
-              className="input min-h-20"
-              value={notes}
-              onChange={(e) => {
-                setNotes(e.target.value);
-                setDirty(true);
-              }}
-            />
-          </Field>
-        </fieldset>
+            <section className="flex flex-col gap-2">
+              <h2 className="text-sm font-medium">자주 묻는 질문</h2>
+              {draft.faq.map((f, i) => (
+                <div key={i} className="flex flex-col gap-1 rounded border border-neutral-200 p-2 dark:border-neutral-800">
+                  <input
+                    className="input"
+                    data-field={`faq.${i}.q`}
+                    value={f.q}
+                    onChange={(e) => update({ ...draft, faq: draft.faq.map((x, j) => (j === i ? { ...x, q: e.target.value } : x)) })}
+                  />
+                  <textarea
+                    className="input"
+                    data-field={`faq.${i}.a`}
+                    value={f.a}
+                    onChange={(e) => update({ ...draft, faq: draft.faq.map((x, j) => (j === i ? { ...x, a: e.target.value } : x)) })}
+                  />
+                </div>
+              ))}
+            </section>
 
-        {editable && (
-          <div className="flex items-center gap-3">
-            <button type="submit" disabled={saving || !dirty} className="btn-primary">
-              {saving ? "저장 중…" : "저장하고 다시 점검"}
-            </button>
-            {saveState.error && <p className="text-sm text-red-600">{saveState.error}</p>}
-            {saveState.message && !dirty && <p className="text-sm text-green-700">{saveState.message}</p>}
-          </div>
-        )}
-      </form>
+            <Field label="내 경험 메모 (직접 써 본 경험, 측정값. 여기에 적은 숫자는 본문에 써도 됩니다)">
+              <textarea
+                name="editorNotes"
+                data-field="notes"
+                className="input min-h-20"
+                value={notes}
+                onChange={(e) => {
+                  setNotes(e.target.value);
+                  setDirty(true);
+                }}
+              />
+            </Field>
+          </fieldset>
+
+          {editable && (
+            <div className="flex items-center gap-3">
+              <button type="submit" disabled={saving || !dirty} className="btn-primary">
+                {saving ? "저장 중…" : "저장하고 다시 점검"}
+              </button>
+              {saveState.error && <p className="text-sm text-red-600">{saveState.error}</p>}
+              {saveState.message && !dirty && <p className="text-sm text-green-700">{saveState.message}</p>}
+            </div>
+          )}
+        </form>
+      </div>
 
       <aside className="flex flex-col gap-3 lg:sticky lg:top-16 lg:self-start">
         <h2 className="text-sm font-semibold">자동 점검</h2>
-        <Checklist checks={checks} />
+        <Checklist checks={checks} onFind={setQuery} />
+        {editable && fix.replaced.length > 0 && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              update(fix.draft);
+              setReplaced(fix.replaced);
+            }}
+          >
+            금지어 자동으로 바꾸기 ({fix.replaced.length}곳)
+          </button>
+        )}
+        {replaced.length > 0 && (
+          <div className="rounded border border-green-300 p-2 text-xs">
+            <p className="font-medium">{dirty ? "바꿨습니다. 확인한 뒤 저장하세요." : "바꾼 문장"}</p>
+            {replaced.map((r, i) => (
+              <p key={i}>
+                {r.from} → {r.to}: {r.sentence}
+              </p>
+            ))}
+          </div>
+        )}
         {props.priceProducts.length > 0 && (
           <PricePanel products={props.priceProducts} editable={editable} onSaved={onPriceSaved} />
         )}

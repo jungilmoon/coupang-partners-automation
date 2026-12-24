@@ -14,7 +14,10 @@ export async function runAutoApprove(deps: Pick<JobDeps, "db" | "now" | "notify"
   if (await automationBudgetPaused(deps)) return null;
   const { approved, skipped } = await autoApproveDrafts(deps.db, { now: deps.now() });
   if (approved.length > 0 && deps.notify) {
-    const lines = approved.map((a) => `- ${a.title} → ${kst(a.scheduledAt)} 발행 예약`);
+    const lines = approved.flatMap((a) => [
+      `- ${a.title} → ${kst(a.scheduledAt)} 발행 예약`,
+      ...(a.replaced ?? []).map((r) => `  · 금지어 "${r.from}" → "${r.to}": ${r.sentence}`),
+    ]);
     await deps.notify(`초안 ${approved.length}개를 자동 승인했습니다`, lines.join("\n")).catch(() => undefined);
   }
   // Step 15: a draft newly held by the 1-in-5 sample waits in the review queue for a person.

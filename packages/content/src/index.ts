@@ -7,6 +7,8 @@ export { DraftValidationError, FIXED_PROMPT_RULES, LlmDraftSchema, buildUserMess
 export { priceLabel, renderDraftText } from "./render";
 export { collectText, formatWon, similarity } from "./text";
 export * from "./checks";
+export { draftFields, searchDraft, type DraftField, type DraftMatch } from "./draft-search";
+export { fixForbiddenWords, replaceForbiddenWords, type WordReplacement } from "./forbidden-fix";
 export {
   createPromptVersion,
   getActivePrompt,

@@ -1,6 +1,6 @@
 // 09:00 KST — write LLM drafts for collected posts, run the checks, and put them in the review
 // queue (in_review). The LLM only writes prose: prices and specs stay DB values.
-import { generateDraft, getActivePrompt, loadDraftForReview, type GuideDraft } from "@repo/content";
+import { fixForbiddenWords, generateDraft, getActivePrompt, loadDraftForReview, type GuideDraft } from "@repo/content";
 import { schema, type PostStatus } from "@repo/db";
 import { and, asc, eq, exists, inArray, sql } from "drizzle-orm";
 import { sanitizeError } from "../sanitize";
@@ -54,6 +54,10 @@ export async function runGenerateDrafts(
         // Every LLM call is logged (also failed ones) for the monthly budget.
         await db.insert(schema.apiUsage).values({ provider: "anthropic", endpoint: "messages", calledAt: now, status: "sent" });
       }
+
+      const fixed = fixForbiddenWords(draft);
+      draft = fixed.draft;
+      for (const r of fixed.replaced) console.log(`[generate-drafts] post ${target.id}: "${r.from}" → "${r.to}": ${r.sentence}`);
 
       await db.transaction(async (tx) => {
         await tx
