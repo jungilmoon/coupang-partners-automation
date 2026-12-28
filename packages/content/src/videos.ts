@@ -8,7 +8,9 @@ import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
 import type { ContentDb } from "./db";
 import { ReferenceAnalysisSchema, kstDayStart } from "./references";
 import { isCoupangImageUrl } from "./coupang-image";
+import { AdPlanSchema } from "./video-ad";
 import { QaStateSchema } from "./video-qa";
+import { isAdStyle, isVideoStyle, type VideoStyle } from "./video-style";
 
 /** No 0/O, 1/I/L: the code is read aloud and typed from a phone. */
 export const VIDEO_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -54,6 +56,8 @@ export const VideoSceneSchema = z
 export const VideoScriptSchema = z.strictObject({
   hook: text(40),
   scenes: z.array(VideoSceneSchema).min(5).max(7),
+  /** Ad-style videos only: who acts, where, and what happens in each scene (never shown as text). */
+  ad: AdPlanSchema.optional(),
 });
 export type VideoScript = z.infer<typeof VideoScriptSchema>;
 export type VideoScene = z.infer<typeof VideoSceneSchema>;
@@ -141,6 +145,21 @@ export function validateVideoScript(raw: unknown, input: VideoScriptInput): Vide
 
 const REFERENCE_LIMIT = 3;
 
+/**
+ * Switches one video between plan A and plan B (or back to the classic look). The script and voice
+ * stay; the next render uses the new style. An ad style needs an ad script (with a shot list).
+ */
+export async function setVideoStyle(db: ContentDb, { videoId, style, now }: { videoId: number; style: VideoStyle; now: Date }): Promise<void> {
+  if (!isVideoStyle(style)) throw new VideoStateError("알 수 없는 영상 방식입니다.");
+  const [row] = await db.select().from(schema.videos).where(eq(schema.videos.id, videoId));
+  if (!row) throw new VideoStateError("영상을 찾을 수 없습니다.");
+  if (row.status === "rendering" || row.status === "distributed") throw new VideoStateError("렌더링 중이거나 배포된 영상은 방식을 바꿀 수 없습니다.");
+  if (isAdStyle(style) && !VideoScriptSchema.safeParse(row.scriptJson).data?.ad) {
+    throw new VideoStateError("이 영상의 대본에는 광고형 장면 지시가 없습니다. 영상 화면에서 A안이나 B안으로 대본을 다시 만드세요.");
+  }
+  await db.update(schema.videos).set({ style, updatedAt: now }).where(eq(schema.videos.id, videoId));
+}
+
 /** Facts for the script: a published post, its products (no prices) and recent reference formats. */
 export async function loadVideoScriptInput(db: ContentDb, postId: number): Promise<VideoScriptInput | null> {
   const [post] = await db
@@ -212,8 +231,9 @@ export async function saveVideoScript(
     script,
     model,
     now,
+    style = "classic",
     random = Math.random,
-  }: { postId: number; script: VideoScript; model: string; now: Date; random?: () => number },
+  }: { postId: number; script: VideoScript; model: string; now: Date; style?: VideoStyle; random?: () => number },
 ): Promise<{ videoId: number; code: string; created: boolean }> {
   const [existing] = await db.select().from(v).where(eq(v.postId, postId));
   if (existing) {
@@ -224,7 +244,7 @@ export async function saveVideoScript(
       .update(v)
       // A new script makes the old narration wrong: drop it (the R2 object is overwritten later).
       // The old MP4 stays until a new render replaces it; its QA report no longer applies.
-      .set({ scriptJson: script, llmModel: model, hookType: hookTypeOf(model), error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null, qaJson: null })
+      .set({ scriptJson: script, llmModel: model, hookType: hookTypeOf(model), error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null, qaJson: null, style, adAssets: null })
       .where(eq(v.id, existing.id));
     return { videoId: existing.id, code: existing.code, created: false };
   }
@@ -232,7 +252,7 @@ export async function saveVideoScript(
     const code = generateVideoCode(random);
     const [row] = await db
       .insert(v)
-      .values({ postId, code, scriptJson: script, llmModel: model, hookType: hookTypeOf(model), status: "script", createdAt: now, updatedAt: now })
+      .values({ postId, code, scriptJson: script, llmModel: model, hookType: hookTypeOf(model), status: "script", createdAt: now, updatedAt: now, style })
       .onConflictDoNothing({ target: v.code })
       .returning({ id: v.id });
     if (row) return { videoId: row.id, code, created: true };
@@ -343,6 +363,7 @@ export async function getAdminVideo(db: ContentDb, id: number) {
     status: row.video.status,
     error: row.video.error,
     llmModel: row.video.llmModel,
+    style: isVideoStyle(row.video.style) ? row.video.style : ("classic" as const),
     postId: row.video.postId,
     postTitle: row.postTitle,
     postSlug: row.postSlug,

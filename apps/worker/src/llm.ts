@@ -26,6 +26,31 @@ function mockVideoScript(products: { productId: number; isRocket?: boolean }[]) 
   return { hook: "고르기 전에 이것부터 확인하세요", scenes };
 }
 
+/** The same for an ad script: a staged scene per script scene, no digits, names said as given. */
+function mockAdScript(products: { productId: number; sayName?: string }[]) {
+  const base = mockVideoScript(products);
+  const scenes = base.scenes.map((s, i) => {
+    if (i === 0) return { ...s, narration: "이거 고르다 지친 적 있죠?" };
+    const p = products.find((x) => x.productId === s.productId);
+    return p ? { ...s, narration: `이럴 땐 ${p.sayName ?? "이 상품"}, 눈여겨보세요.` } : s;
+  });
+  return {
+    hook: "고르기 전에 이것부터",
+    scenes,
+    ad: {
+      person: "woman_30s",
+      place: "kitchen",
+      cover: "She looks at the camera with wide surprised eyes and raises one hand",
+      shots: scenes.map((_, i) => ({
+        start: "She looks down at the counter with both hands resting on it",
+        end: "She lifts her hands from the counter and smiles gently",
+        motion: i % 2 ? "loop" : "once",
+      })),
+      heroScene: 1,
+    },
+  };
+}
+
 export function createMockLlm(): LlmClient {
   return {
     model: "mock-llm",
@@ -37,6 +62,7 @@ export function createMockLlm(): LlmClient {
         topic: { title: string; keyword: string };
         products: { productId: number; triedByMe?: boolean; isRocket?: boolean }[];
       };
+      if (facts.kind === "ad-script") return mockAdScript(facts.products);
       if (facts.kind === "video-script") return mockVideoScript(facts.products);
       const keyword = facts.topic.keyword.trim() || facts.topic.title.replace(/[0-9]/g, "").trim() || "생활용품";
       return {

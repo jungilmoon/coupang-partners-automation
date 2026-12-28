@@ -1,7 +1,7 @@
 // Step 15: automatic steps pause when today's usage nears a cap, with one Telegram note a day.
-import { AUTOMATION_CAPS } from "@repo/content";
+import { AD_MAX_FRAMES, AUTOMATION_CAPS } from "@repo/content";
 import { schema } from "@repo/db";
-import { BACKDROP_DAILY_LIMIT, QA_DAILY_LIMITS, RENDER_DAILY_LIMIT } from "@repo/video";
+import { AD_IMAGE_DAILY_LIMIT, BACKDROP_DAILY_LIMIT, QA_DAILY_LIMITS, RENDER_DAILY_LIMIT } from "@repo/video";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NOW, createSeededDb, type TestDb } from "../test-helpers";
 import { automationBudgetPaused } from "./budget-guard";
@@ -20,6 +20,9 @@ describe("automation budget guard", () => {
   it("the shared cap table matches the caps the API clients enforce", () => {
     const limit = (key: string) => AUTOMATION_CAPS.find((c) => c.key === key)!.limit;
     expect(limit("render")).toBe(RENDER_DAILY_LIMIT);
+    expect(limit("ad-images")).toBe(AD_IMAGE_DAILY_LIMIT);
+    // Three ad videos a day must not trip the 80% pause (it would also stop their uploads).
+    expect((3 * AD_MAX_FRAMES) / AD_IMAGE_DAILY_LIMIT).toBeLessThan(0.8);
     expect(limit("backdrops")).toBe(BACKDROP_DAILY_LIMIT);
     expect(limit("whisper")).toBe(QA_DAILY_LIMITS.whisper);
     expect(limit("vision")).toBe(QA_DAILY_LIMITS["llama-vision"]);

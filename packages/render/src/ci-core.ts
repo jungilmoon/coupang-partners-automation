@@ -63,6 +63,7 @@ export async function runCiRender({
   env,
   workDir,
   render,
+  prepareAd,
   measure,
   fetch = globalThis.fetch,
 }: {
@@ -71,6 +72,8 @@ export async function runCiRender({
   env: Env;
   workDir: string;
   render: RenderFn;
+  /** Ad-style videos: cut-outs and in-between frames (motion.py). Optional: stills are used without it. */
+  prepareAd?: (a: { imagesDir: string; propsPath: string }) => Promise<void>;
   /** Step 12: QA measurements of the MP4 (spec, silences, black/frozen frames); optional. */
   measure?: (videoPath: string, wavPath: string) => Promise<QaMeasurements>;
   fetch?: Fetch;
@@ -98,6 +101,17 @@ export async function runCiRender({
       const img = await fetchProductImage(scene.productImage, fetch);
       if (img) writeFileSync(join(imagesDir, `product-${i}.jpg`), img);
       else console.warn(`scene ${i + 1}: product image unavailable, using the icon`);
+    }
+    if (manifest.ad) {
+      for (const id of manifest.ad.frames) writeFileSync(join(imagesDir, `ad-${id}.jpg`), await r2Get(creds, keys.adFrame(id), fetch));
+      if (manifest.ad.clip) writeFileSync(join(imagesDir, "ad-clip.mp4"), await r2Get(creds, keys.adClip, fetch));
+      if (prepareAd) {
+        try {
+          await prepareAd({ imagesDir, propsPath });
+        } catch (e) {
+          console.warn(`ad motion failed, using still pictures: ${redact(e instanceof Error ? e.message : String(e), env)}`);
+        }
+      }
     }
     const r = await render({ propsPath, audioPath, outPath, imagesDir, thumbsDir });
     // Everything is rendered before the first upload; the MP4 (the largest, most likely to fail)

@@ -107,7 +107,7 @@ function nameTokens(name: string): string[] {
     .split(",")[0]!
     .replace(/\[[^\]]*\]|\([^)]*\)|【[^】]*】/g, " ")
     .split(/\s+/)
-    .map((t) => t.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, ""))
+    .map((t) => t.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "").replace(/^주식회사(?=.)/, ""))
     .filter((t) => t && !PROMO.has(t) && !UNITS.test(t) && !/\d/.test(t) && /\p{L}{1,}/u.test(t));
 }
 

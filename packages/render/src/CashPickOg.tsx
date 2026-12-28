@@ -1,8 +1,8 @@
 // The 1200×630 share image (og:image of /v/[code], step 11-3b), rendered as a still by GitHub
 // Actions next to the MP4: the hook, the code to type, the presenter and the scene-1 mood
 // background. The disclosure stays on the image too (the share card is an ad for the guide).
-import { DISCLOSURE_TEXT } from "@repo/content/browser";
-import { AbsoluteFill } from "remotion";
+import { AD_SCENE_LABEL, DISCLOSURE_TEXT } from "@repo/content/browser";
+import { AbsoluteFill, Img, staticFile } from "remotion";
 import { IconBadge, fontFamily, type ShortProps } from "./CashPickShort";
 import { Backdrop, Vignette } from "./Cinematic";
 import { PRESENTER, PresenterSilent } from "./Presenter";
@@ -16,6 +16,7 @@ const PRESENTER_AT = { x: 870, y: 236 };
 
 export function CashPickOg(props: ShortProps) {
   const first = props.scenes[0]!;
+  const ad = props.ad ? props.adFiles : undefined;
   return (
     <AbsoluteFill style={{ fontFamily, background: `linear-gradient(150deg, ${COLORS.bgTop} 0%, ${COLORS.bgBottom} 100%)` }}>
       {props.backdrops?.[0] ? <Backdrop src={props.backdrops[0]} index={0} durationInFrames={1} /> : null}
@@ -54,13 +55,24 @@ export function CashPickOg(props: ShortProps) {
         </div>
       </div>
 
-      <div style={{ position: "absolute", left: 930, top: 40 }}>
-        <IconBadge icon={first.icon} size={150} instant />
-      </div>
-      <div style={{ position: "absolute", left: PRESENTER_AT.x - PRESENTER.left, top: PRESENTER_AT.y - PRESENTER.top }}>
-        <PresenterSilent pose="nod" poseFrame={0} bubble={null} speaking={false} />
-      </div>
+      {ad ? (
+        <Img src={staticFile(ad.cover)} style={{ position: "absolute", right: 0, top: 0, width: 324, height: 630, objectFit: "cover", objectPosition: "50% 30%" }} />
+      ) : (
+        <>
+          <div style={{ position: "absolute", left: 930, top: 40 }}>
+            <IconBadge icon={first.icon} size={150} instant />
+          </div>
+          <div style={{ position: "absolute", left: PRESENTER_AT.x - PRESENTER.left, top: PRESENTER_AT.y - PRESENTER.top }}>
+            <PresenterSilent pose="nod" poseFrame={0} bubble={null} speaking={false} />
+          </div>
+        </>
+      )}
       <Vignette />
+      {ad ? (
+        <div style={{ position: "absolute", right: 14, top: 14, padding: "3px 10px", borderRadius: 8, background: COLORS.band, color: COLORS.text, fontSize: 21, fontWeight: 700 }}>
+          {AD_SCENE_LABEL}
+        </div>
+      ) : null}
       {/* Above the vignette and on a solid band so it stays readable in a small chat preview. */}
       <div
         style={{

@@ -73,6 +73,7 @@ export const AUTOMATION_CAPS = Object.freeze([
   { key: "tts-month", label: "Google TTS(이번 달)", provider: TTS_PROVIDER, endpoint: null, limit: TTS_MONTHLY_CALL_LIMIT, period: "month" },
   { key: "render", label: "GitHub 렌더링", provider: "github-actions", endpoint: "render", limit: 10, period: "day" },
   { key: "backdrops", label: "AI 배경(Cloudflare)", provider: "cf-ai", endpoint: "flux-1-schnell", limit: 60, period: "day" },
+  { key: "ad-images", label: "AI 인물 이미지(Cloudflare)", provider: "cf-ai", endpoint: "flux-2-klein-4b", limit: 45, period: "day" },
   { key: "whisper", label: "QA 받아쓰기(Cloudflare)", provider: "cf-ai", endpoint: "whisper", limit: 30, period: "day" },
   { key: "vision", label: "QA 사진 판정(Cloudflare)", provider: "cf-ai", endpoint: "llama-vision", limit: 100, period: "day" },
   { key: "youtube-upload", label: "유튜브 업로드", provider: "youtube-upload", endpoint: "videos.insert", limit: 10, period: "day" },

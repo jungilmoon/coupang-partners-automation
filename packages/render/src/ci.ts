@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { redact, runCiRender } from "./ci-core";
+import { prepareAd } from "./ad-prepare";
 import { measureVideo } from "./measure";
 import { renderShort } from "./render";
 
@@ -20,6 +21,7 @@ try {
     env: process.env,
     workDir: mkdtempSync(join(tmpdir(), "cashpick-ci-")),
     render: renderShort,
+    prepareAd,
     measure: (video, wav) => measureVideo(video, wav),
   });
   console.log(`rendered ${values.code}: ${r.durationSec}s${r.measured ? " (QA measured)" : " (QA measurement failed)"}`);

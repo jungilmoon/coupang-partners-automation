@@ -355,6 +355,8 @@ export const settings = pgTable(
     threadsAutoUpload: boolean("threads_auto_upload").notNull().default(false),
     /** Step 13-3: post QA-passed videos to Instagram Reels by themselves (off by default). */
     instagramAutoUpload: boolean("instagram_auto_upload").notNull().default(false),
+    /** How new videos look: ad_a (cut-out product + AI person), ad_b (plus one paid AI clip), classic. */
+    videoStyle: text("video_style").notNull().default("ad_a"),
     /** When the worker installed the default topic keywords (once; never again after an operator edits them). */
     topicKeywordsInstalledAt: timestamp("topic_keywords_installed_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -368,6 +370,7 @@ export const settings = pgTable(
     check("settings_coupang_hourly_limit_range", sql`${t.coupangHourlyLimit} between 1 and 30`),
     check("settings_llm_budget_nonnegative", sql`${t.llmMonthlyBudgetKrw} >= 0`),
     check("settings_topic_auto_approve_daily_range", sql`${t.topicAutoApproveDaily} between 0 and 3`),
+    check("settings_video_style_known", sql`${t.videoStyle} in ('ad_a', 'ad_b', 'classic')`),
     check("settings_topic_auto_approve_min_score_range", sql`${t.topicAutoApproveMinScorePct} between 50 and 100`),
   ],
 );
@@ -430,8 +433,14 @@ export const videos = pgTable(
     qaJson: jsonb("qa_json"),
     // Step 14: how the hook was made ("assembled" from the guide, "llm"), to compare hook types later.
     hookType: text("hook_type"),
+    // Ad-style videos: the look this video is made with, and which AI pictures are already in R2.
+    style: text("style").notNull().default("classic"),
+    adAssets: jsonb("ad_assets"),
   },
-  (t) => [index("videos_created_idx").on(t.createdAt)],
+  (t) => [
+    index("videos_created_idx").on(t.createdAt),
+    check("videos_style_known", sql`${t.style} in ('ad_a', 'ad_b', 'classic')`),
+  ],
 );
 
 // Step 13: connected social accounts, one per platform. Tokens are AES-256-GCM encrypted with

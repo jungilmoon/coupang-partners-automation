@@ -3,11 +3,12 @@ import {
   VideoScriptError,
   VideoScriptSchema,
   loadVideoScriptInput,
+  setVideoStyle,
   validateVideoScript,
   type LlmClient,
   type VideoScriptInput,
 } from "@repo/content";
-import { schema } from "@repo/db";
+import { schema, setVideoStyleSetting } from "@repo/db";
 import { buildVideoScriptUserMessage } from "@repo/video";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,7 +76,7 @@ describe("runGenerateVideoScript", () => {
 
   it("assembles the script from the guide by default, without calling the LLM (free)", async () => {
     const llm = fakeVideoLlm();
-    const detail = await runGenerateVideoScript({ db, llm, now: () => NOW }, { postId: fryerId });
+    const detail = await runGenerateVideoScript({ db, llm, now: () => NOW }, { postId: fryerId, style: "classic" });
     expect(llm.calls).toHaveLength(0);
     const video = await videoOf(fryerId);
     expect(video).toMatchObject({ status: "script", llmModel: "guide-assembly", error: null });
@@ -86,22 +87,22 @@ describe("runGenerateVideoScript", () => {
 
   it("refreshes the public site cache after saving a script, so /links lists the new video", async () => {
     const revalidate = vi.fn(async () => {});
-    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm", revalidate }, { postId: fryerId });
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm", revalidate }, { postId: fryerId, style: "classic" });
     expect(revalidate).toHaveBeenCalledTimes(1);
   });
 
   it("refreshes the public site cache when an existing video is marked failed (it leaves /v and /links)", async () => {
-    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId });
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId, style: "classic" });
     const revalidate = vi.fn(async () => {});
     await expect(
-      runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => LATER, scriptMode: "llm", revalidate }, { postId: fryerId }),
+      runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => LATER, scriptMode: "llm", revalidate }, { postId: fryerId, style: "classic" }),
     ).rejects.toThrow(VideoScriptError);
     expect(revalidate).toHaveBeenCalledTimes(1);
   });
 
   it("creates a video with a code and status script for a published post", async () => {
     const llm = fakeVideoLlm();
-    const detail = await runGenerateVideoScript({ db, llm, now: () => NOW, scriptMode: "llm" }, { postId: fryerId });
+    const detail = await runGenerateVideoScript({ db, llm, now: () => NOW, scriptMode: "llm" }, { postId: fryerId, style: "classic" });
 
     const video = await videoOf(fryerId);
     expect(video).toBeDefined();
@@ -117,9 +118,9 @@ describe("runGenerateVideoScript", () => {
   });
 
   it("re-running keeps the same video and code", async () => {
-    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId });
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId, style: "classic" });
     const first = await videoOf(fryerId);
-    const detail = await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => LATER, scriptMode: "llm" }, { postId: fryerId });
+    const detail = await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => LATER, scriptMode: "llm" }, { postId: fryerId, style: "classic" });
     const second = await videoOf(fryerId);
     expect(detail.videoId).toBe(first!.id);
     expect(second!.code).toBe(first!.code);
@@ -130,17 +131,17 @@ describe("runGenerateVideoScript", () => {
   it("refuses a post that is not published, without calling the LLM", async () => {
     const llm = fakeVideoLlm();
     const inReview = (await postBySlug(db, "winter-camping-guide")).id;
-    await expect(runGenerateVideoScript({ db, llm, now: () => NOW, scriptMode: "llm" }, { postId: inReview })).rejects.toThrow(/발행/);
-    await expect(runGenerateVideoScript({ db, llm, now: () => NOW, scriptMode: "llm" }, { postId: 999_999 })).rejects.toThrow(/발행/);
+    await expect(runGenerateVideoScript({ db, llm, now: () => NOW, scriptMode: "llm" }, { postId: inReview, style: "classic" })).rejects.toThrow(/발행/);
+    await expect(runGenerateVideoScript({ db, llm, now: () => NOW, scriptMode: "llm" }, { postId: 999_999, style: "classic" })).rejects.toThrow(/발행/);
     expect(llm.calls).toHaveLength(0);
     expect(await db.select().from(schema.videos)).toEqual([]);
   });
 
   it("marks an existing video failed and rethrows when the LLM output fails validation", async () => {
-    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId });
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId, style: "classic" });
     const before = await videoOf(fryerId);
 
-    const err = await runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => LATER, scriptMode: "llm" }, { postId: fryerId }).catch(
+    const err = await runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => LATER, scriptMode: "llm" }, { postId: fryerId, style: "classic" }).catch(
       (e: unknown) => e,
     );
     expect(err).toBeInstanceOf(VideoScriptError);
@@ -152,23 +153,23 @@ describe("runGenerateVideoScript", () => {
   });
 
   it("marks an existing video failed when the LLM call itself fails", async () => {
-    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId });
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId, style: "classic" });
     const broken: LlmClient = { model: "broken", complete: vi.fn(async () => Promise.reject(new Error("LLM down"))) };
-    await expect(runGenerateVideoScript({ db, llm: broken, now: () => LATER, scriptMode: "llm" }, { postId: fryerId })).rejects.toThrow("LLM down");
+    await expect(runGenerateVideoScript({ db, llm: broken, now: () => LATER, scriptMode: "llm" }, { postId: fryerId, style: "classic" })).rejects.toThrow("LLM down");
     expect(await videoOf(fryerId)).toMatchObject({ status: "failed", error: expect.stringContaining("LLM down") });
   });
 
   it("creates no video when the first generation fails", async () => {
     await expect(
-      runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => NOW, scriptMode: "llm" }, { postId: fryerId }),
+      runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => NOW, scriptMode: "llm" }, { postId: fryerId, style: "classic" }),
     ).rejects.toBeInstanceOf(VideoScriptError);
     expect(await db.select().from(schema.videos)).toEqual([]);
   });
 
   it("can regenerate a failed video", async () => {
-    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId });
-    await runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => NOW, scriptMode: "llm" }, { postId: fryerId }).catch(() => {});
-    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => LATER, scriptMode: "llm" }, { postId: fryerId });
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => NOW, scriptMode: "llm" }, { postId: fryerId, style: "classic" });
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(missingProduct), now: () => NOW, scriptMode: "llm" }, { postId: fryerId, style: "classic" }).catch(() => {});
+    await runGenerateVideoScript({ db, llm: fakeVideoLlm(), now: () => LATER, scriptMode: "llm" }, { postId: fryerId, style: "classic" });
     expect(await videoOf(fryerId)).toMatchObject({ status: "script", error: null });
   });
 });
@@ -209,10 +210,54 @@ describe("createMockLlm for video scripts (LLM_MOCK)", () => {
 
   it("drives the whole job end to end", async () => {
     const postId = (await postBySlug(db, "air-fryer-guide")).id;
-    const detail = await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, scriptMode: "llm" }, { postId });
+    const detail = await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, scriptMode: "llm" }, { postId, style: "classic" });
     expect(detail.scenes).toBeGreaterThanOrEqual(5);
     const [video] = await db.select().from(schema.videos).where(eq(schema.videos.postId, postId));
     expect(video).toMatchObject({ status: "script", llmModel: "mock-llm" });
+  });
+});
+
+describe("ad-style scripts (2026-12-29)", () => {
+  let db: TestDb;
+  let postId: number;
+  beforeEach(async () => {
+    db = await createSeededDb();
+    postId = (await postBySlug(db, "air-fryer-guide")).id;
+  });
+  const video = async () => (await db.select().from(schema.videos).where(eq(schema.videos.postId, postId)))[0]!;
+
+  it("is the default: Claude writes a script with a shot list, and the look is stored", async () => {
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId });
+    const v = await video();
+    expect(v).toMatchObject({ style: "ad_a", llmModel: "mock-llm", hookType: "llm" });
+    const script = VideoScriptSchema.parse(v.scriptJson);
+    expect(script.ad?.shots).toHaveLength(script.scenes.length);
+  });
+
+  it("follows the saved setting, and a choice for one video wins over it", async () => {
+    await setVideoStyleSetting(db, "ad_b");
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId });
+    expect((await video()).style).toBe("ad_b");
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => LATER }, { postId, style: "ad_a" });
+    expect((await video()).style).toBe("ad_a");
+  });
+
+  it("falls back to the free classic script and tells the operator when the ad script fails", async () => {
+    const notify = vi.fn(async () => {});
+    const llm: LlmClient = { model: "broken", complete: vi.fn(async () => Promise.reject(new Error("LLM down"))) };
+    const detail = await runGenerateVideoScript({ db, llm, now: () => NOW, notify }, { postId });
+    expect(detail).toMatchObject({ adFallback: 1 });
+    expect(await video()).toMatchObject({ style: "classic", llmModel: "guide-assembly", status: "script" });
+    expect(notify).toHaveBeenCalledWith("광고형 대본 실패", expect.stringContaining("LLM down"));
+  });
+
+  it("switches a video between plan A and B, but not a classic script to an ad", async () => {
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId });
+    const { id } = await video();
+    await setVideoStyle(db, { videoId: id, style: "ad_b", now: LATER });
+    expect((await video()).style).toBe("ad_b");
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId, style: "classic" });
+    await expect(setVideoStyle(db, { videoId: id, style: "ad_a", now: LATER })).rejects.toThrow(/장면 지시/);
   });
 });
 

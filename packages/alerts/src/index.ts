@@ -24,6 +24,8 @@ const SECRET_ENV_KEYS = [
   "SOCIAL_TOKEN_KEY",
   "THREADS_APP_SECRET",
   "INSTAGRAM_APP_SECRET",
+  "HIGGSFIELD_API_KEY_ID",
+  "HIGGSFIELD_API_KEY_SECRET",
 ] as const;
 
 function envSecrets(env: Record<string, string | undefined>): string[] {

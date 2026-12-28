@@ -16,5 +16,8 @@ export {
   getSettings,
   updateSettings,
   type Settings,
+  getVideoStyleSetting,
+  setVideoStyleSetting,
+  type VideoStyleSetting,
 } from "./settings";
 export { findAdminByEmail, markAdminMfa, upsertAdmin } from "./admins";
