@@ -43,6 +43,7 @@ export default async function DraftPage({ params }: PageProps<"/admin/drafts/[id
         draftError={view.draftError}
         initialNotes={view.post.editorNotes ?? ""}
         initialSlug={view.post.slug}
+        slugLocked={view.post.publishedAt !== null}
         products={products}
         checks={view.checks}
         canApprove={view.canApprove}

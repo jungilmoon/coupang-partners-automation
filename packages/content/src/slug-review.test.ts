@@ -108,6 +108,20 @@ describe("slug rules on write paths", () => {
       expect((await postById(db, post.id)).slug).toBe("wireless-earbuds-2026");
     });
 
+    // 2026-12-28: links to a published address are already shared.
+    it("locks the slug of a post that was published before, but still saves the rest", async () => {
+      const post = await postBySlug(db, DRAFT_SLUG);
+      await db.update(schema.posts).set({ status: "in_review", publishedAt: new Date("2026-11-20T01:00:00Z") }).where(eq(schema.posts.id, post.id));
+      const draft = { ...(post.bodyJson as GuideDraft), summary: "바뀐 요약입니다." };
+      const err = await updateDraftWithSlug(db, post.id, { draft, slug: "wireless-earbuds-2026" }, { now: NOW }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ReviewError);
+      expect(await postById(db, post.id)).toMatchObject({ slug: DRAFT_SLUG, bodyJson: post.bodyJson });
+
+      const view = await updateDraft(db, post.id, { draft, slug: DRAFT_SLUG }, { now: NOW });
+      expect(view.post.publishedAt).not.toBeNull();
+      expect((await postById(db, post.id)).bodyJson).toMatchObject({ summary: "바뀐 요약입니다." });
+    });
+
     it("keeps the slug when slug is omitted", async () => {
       const post = await postBySlug(db, DRAFT_SLUG);
       await updateDraftWithSlug(db, post.id, { draft: post.bodyJson }, { now: NOW });

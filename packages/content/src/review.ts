@@ -55,6 +55,8 @@ export interface ReviewView {
     priceBasisDate: string | null;
     editorNotes: string | null;
     scheduledAt: Date | null;
+    /** First publication; once set, the slug is locked. */
+    publishedAt: Date | null;
     reviewedBy: string | null;
     reviewedAt: Date | null;
     llmModel: string | null;
@@ -173,6 +175,7 @@ export async function loadDraftForReview(
       priceBasisDate: post.priceBasisDate,
       editorNotes: post.editorNotes,
       scheduledAt: post.scheduledAt,
+      publishedAt: post.publishedAt,
       reviewedBy: post.reviewedBy,
       reviewedAt: post.reviewedAt,
       llmModel: post.llmModel,
@@ -198,6 +201,8 @@ export async function updateDraft(
   if (!post) throw new ReviewError(`글 #${postId}을 찾을 수 없습니다.`);
   if (!EDITABLE.includes(post.status)) throw new ReviewError("예약되었거나 발행된 글은 편집할 수 없습니다. 먼저 검수로 되돌리세요.");
   if (slug !== undefined && slug !== post.slug) {
+    // Search engines, shared links and video landings already point at the published address.
+    if (post.publishedAt) throw new ReviewError("발행된 적이 있는 글은 주소(slug)를 바꿀 수 없습니다. 이미 공유된 링크가 열리지 않게 됩니다.");
     if (!isValidSlug(slug)) throw new ReviewError("주소(slug)는 영문 소문자, 숫자, 하이픈만 쓸 수 있습니다(3~80자).");
     const [taken] = await db
       .select({ id: schema.posts.id })
