@@ -7,6 +7,7 @@ import { isCoupangImageUrl } from "./coupang-image";
 import { DISCLOSURE_TEXT } from "./disclosure";
 import { backdropPrompt, isKnownBackdrop } from "./video-backdrops";
 import { SCENE_ICONS, pickSceneIcon } from "./video-icons";
+import { isAdStyle, type VideoStyle } from "./video-style";
 import { VIDEO_SCENE_KINDS, VideoStateError, type VideoScript, type VideoVoice } from "./videos";
 
 import {
@@ -55,6 +56,13 @@ export const RenderPropsSchema = z.strictObject({
       }),
     )
     .min(1),
+  /** Ad-style videos: how each scene's pictures move and which scene is a video clip (plan B). */
+  ad: z
+    .strictObject({
+      motions: z.array(z.enum(["loop", "once"])).min(1),
+      clipScene: z.number().int().min(0).nullable(),
+    })
+    .optional(),
 })
   // Second net behind validateVideoScript: a hand-made render file must not put a price on screen.
   .superRefine((p, ctx) => {
@@ -104,6 +112,8 @@ export function buildRenderProps({
   siteHost = "cashpick.kr",
   topic = script.hook,
   productImages = {},
+  style = "classic",
+  clipScene = null,
 }: {
   code: string;
   script: VideoScript;
@@ -114,6 +124,9 @@ export function buildRenderProps({
   topic?: string;
   /** productId → Coupang image URL, already filtered (opted-out products are left out). */
   productImages?: Record<number, string>;
+  /** An ad style needs a script with a shot list; otherwise the classic look is used. */
+  style?: VideoStyle;
+  clipScene?: number | null;
 }): RenderProps {
   if (voice.scenes.length !== script.scenes.length) {
     throw new VideoStateError("음성 장면 수가 대본과 맞지 않습니다. 음성을 다시 만드세요.");
@@ -154,5 +167,6 @@ export function buildRenderProps({
     endCardMs: END_CARD_MS,
     durationInFrames: Math.ceil((totalMs / 1000) * RENDER_FPS),
     scenes,
+    ...(isAdStyle(style) && script.ad ? { ad: { motions: script.ad.shots.map((s) => s.motion), clipScene } } : {}),
   });
 }

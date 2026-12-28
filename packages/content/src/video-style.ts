@@ -1,0 +1,15 @@
+// How a short-form video looks. Browser-safe (the template and the admin forms use it).
+export const VIDEO_STYLES = ["ad_a", "ad_b", "classic"] as const;
+export type VideoStyle = (typeof VIDEO_STYLES)[number];
+
+export const VIDEO_STYLE_LABELS: Readonly<Record<VideoStyle, string>> = Object.freeze({
+  ad_a: "A안 · 누끼 상품 + 움직이는 AI 인물",
+  ad_b: "B안 · A안 + 핵심 장면 AI 영상(유료)",
+  classic: "기존 방식 · 모션 그래픽",
+});
+
+export const isVideoStyle = (v: unknown): v is VideoStyle => (VIDEO_STYLES as readonly unknown[]).includes(v);
+export const isAdStyle = (v: VideoStyle | null | undefined): boolean => v === "ad_a" || v === "ad_b";
+
+/** Shown on every staged scene: the person and the situation are not real. */
+export const AD_SCENE_LABEL = "연출된 장면 · AI 생성";

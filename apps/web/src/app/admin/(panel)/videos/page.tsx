@@ -1,10 +1,11 @@
-import { agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
-import { VIDEO_STATUS_LABELS, getAutomation, uploadAutomationState } from "@repo/db";
+import { VIDEO_STYLES, VIDEO_STYLE_LABELS, agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
+import { VIDEO_STATUS_LABELS, getAutomation, getVideoStyleSetting, uploadAutomationState } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { setAllAutoUploadAction, setInstagramAutoUploadAction, setThreadsAutoUploadAction, setVideoAutoCreateAction, setYoutubeAutoUploadAction } from "../actions";
+import { setAllAutoUploadAction, setDefaultVideoStyleAction, setInstagramAutoUploadAction, setThreadsAutoUploadAction, setVideoAutoCreateAction, setYoutubeAutoUploadAction } from "../actions";
+import { ActionButton } from "../action-button";
 import { AgreementNote } from "../agreement-note";
 import { AutomationSwitch } from "../automation-switch";
 import { BudgetPanel } from "../budget-panel";
@@ -35,12 +36,13 @@ export default async function VideosPage() {
   await requireAdmin("operator");
   await connection();
   const db = getDb();
-  const [videos, candidates, automation, agreement, budget] = await Promise.all([
+  const [videos, candidates, automation, agreement, budget, style] = await Promise.all([
     listAdminVideos(db),
     listVideoCandidatePosts(db),
     getAutomation(db),
     agreementRate(db, { kind: "video" }),
     budgetStatus(db, { now: new Date() }),
+    getVideoStyleSetting(db),
   ]);
   const options = candidates.map((p) => ({
     id: p.id,
@@ -49,14 +51,31 @@ export default async function VideosPage() {
     disabled: p.videoStatus !== null && !isScriptRewritable(p.videoStatus),
   }));
 
+  const clipReady = Boolean(process.env.HIGGSFIELD_API_KEY_ID?.trim() && process.env.HIGGSFIELD_API_KEY_SECRET?.trim());
+
   return (
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">숏폼 영상</h1>
       <p className="text-sm text-neutral-500">
-        발행 글의 요약, 고르는 기준, 상품별 추천 대상과 장점을 이어 붙여 장면 5~7개짜리 대본을 만듭니다(LLM을 부르지 않아 무료). 대본에는
-        가격과 입력에 없는 숫자를 넣지 않고, 상품은 6개까지 다룹니다. 대가성 문구(첫 3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상
+        발행 글의 요약, 고르는 기준, 상품별 추천 대상과 장점으로 장면 5~7개짜리 대본을 만듭니다. A안·B안 대본은 Claude가 쓰고(소액), 기존
+        방식은 글을 이어 붙입니다(무료). 대본에는 가격과 입력에 없는 숫자를 넣지 않습니다. 대가성 문구(첫 3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상
         템플릿이 넣습니다. 음성은 Google TTS, 렌더링은 GitHub Actions, 검사는 QA(무료 한도)로 합니다.
       </p>
+      <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
+        <p className="font-semibold">
+          영상 방식: <span className="text-green-700 dark:text-green-400">{VIDEO_STYLE_LABELS[style]}</span>
+        </p>
+        <p className="text-xs text-neutral-500">
+          골라 두면 자동 생성도 계속 이 방식으로 만듭니다. A안은 배경을 지운 상품 사진과 움직이는 AI 인물로 만들고(이미지는 Cloudflare 무료 한도), B안은 핵심 사용
+          장면 하나를 유료 AI 영상으로 바꿉니다. B안을 만들 수 없으면 A안으로, AI 이미지를 만들 수 없으면 기존 방식으로 만들고 텔레그램으로 알립니다.
+        </p>
+        {!clipReady && <p className="text-xs text-amber-700 dark:text-amber-400">Higgsfield API 키가 아직 없어서 B안을 골라도 A안으로 만들어집니다.</p>}
+        <div className="flex flex-wrap gap-2">
+          {VIDEO_STYLES.map((s) => (
+            <ActionButton key={s} action={setDefaultVideoStyleAction.bind(null, s)} label={s === style ? `✓ ${VIDEO_STYLE_LABELS[s]}` : VIDEO_STYLE_LABELS[s]} disabled={s === style} />
+          ))}
+        </div>
+      </section>
       <AutomationSwitch
         title="영상 자동 생성"
         on={automation.videoAutoCreate}
@@ -106,7 +125,7 @@ export default async function VideosPage() {
         <p className="text-sm text-neutral-500">
           글 하나에 영상 하나입니다. 대본 단계, 실패, 완성(검수 대기) 영상은 다시 만들면 대본을 덮어씁니다(코드는 그대로, 음성과 QA는 지워지고 예전 영상은 새로 렌더링할 때까지 남음). 렌더링 중이거나 배포된 영상은 다시 만들 수 없습니다.
         </p>
-        <GenerateScriptForm posts={options} />
+        <GenerateScriptForm posts={options} defaultStyle={style} />
       </section>
 
       <table className="table-admin">

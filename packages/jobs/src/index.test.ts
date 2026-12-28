@@ -297,6 +297,10 @@ describe("video jobs", () => {
   it("render-video takes exactly a videoId (step 11-3b)", () => {
     expect(isVideoJobName("render-video")).toBe(true);
     expect(parseVideoJobPayload("render-video", { videoId: 9 })).toEqual({ videoId: 9, trigger: "manual" });
+    expect(parseVideoJobPayload("render-video", { videoId: 9, freshImages: true })).toMatchObject({ freshImages: true });
+    expect(parseVideoJobPayload("generate-video-script", { postId: 1, style: "ad_b" })).toMatchObject({ style: "ad_b" });
+    expect(() => parseVideoJobPayload("generate-video-script", { postId: 1, style: "x" })).toThrow();
+    expect(() => parseVideoJobPayload("render-video", { videoId: 9, style: "ad_a" })).toThrow();
     expect(() => parseVideoJobPayload("render-video", { postId: 9 })).toThrow();
     expect(parseVideoJobPayload("qa-video", { videoId: 9 })).toEqual({ videoId: 9, trigger: "manual" });
     expect(parseVideoJobPayload("upload-youtube", { socialPostId: 3 })).toEqual({ socialPostId: 3, trigger: "manual" });

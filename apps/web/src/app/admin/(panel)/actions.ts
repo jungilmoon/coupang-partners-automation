@@ -11,6 +11,11 @@ import {
   addManualProduct,
   listVideoCandidatePosts,
   isScriptRewritable,
+  isVideoStyle,
+  setVideoStyle,
+  VideoStateError,
+  VIDEO_STYLE_LABELS,
+  type VideoStyle,
   getVideoForVoice,
   getVideoForRender,
   renderBlockReason,
@@ -62,7 +67,7 @@ import {
   recordVideoDecision,
   recordVideoDecisionForPost,
 } from "@repo/content";
-import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, setAllAutoUpload, setAutomation, updateSettings, type PostStatus } from "@repo/db";
+import { POST_STATUSES, POST_TYPES, SettingsValidationError, TOPIC_STATUSES, setAllAutoUpload, setAutomation, setVideoStyleSetting, updateSettings, type PostStatus } from "@repo/db";
 import { refresh, updateTag } from "next/cache";
 import { JOB_NAMES, type JobName } from "@repo/jobs";
 import { requireAdmin } from "@/lib/auth";
@@ -451,13 +456,15 @@ export async function generateVideoScriptAction(_prev: ActionResult, formData: F
   await requireAdmin("operator");
   const postId = toInt(formData.get("postId"));
   if (!Number.isInteger(postId)) return { error: "발행 글을 고르세요." };
+  const style = formData.get("style");
+  if (!isVideoStyle(style)) return { error: "영상 방식을 고르세요." };
   const post = (await listVideoCandidatePosts(getDb())).find((p) => p.id === postId);
   if (!post) return { error: "발행된 글만 영상 대본을 만들 수 있습니다." };
   if (post.videoStatus !== null && !isScriptRewritable(post.videoStatus)) {
     return { error: "렌더링 중이거나 배포된 영상은 대본을 다시 만들 수 없습니다." };
   }
   try {
-    await enqueueVideo("generate-video-script", { postId });
+    await enqueueVideo("generate-video-script", { postId, style });
   } catch {
     return { error: QUEUE_ERROR };
   }
@@ -487,14 +494,14 @@ export async function generateVideoVoiceAction(videoId: number): Promise<ActionR
 }
 
 /** Step 11-3b: render on GitHub Actions. The worker uploads the inputs to R2 and starts the run. */
-export async function renderVideoAction(videoId: number): Promise<ActionResult> {
+export async function renderVideoAction(videoId: number, freshImages = false): Promise<ActionResult> {
   await requireAdmin("operator");
   const video = await getVideoForRender(getDb(), videoId);
   if (!video) return { error: "영상을 찾을 수 없습니다." };
   const reason = renderBlockReason(video, new Date());
   if (reason) return { error: reason };
   try {
-    await enqueueVideo("render-video", { videoId });
+    await enqueueVideo("render-video", { videoId, freshImages: freshImages === true });
   } catch {
     return { error: QUEUE_ERROR };
   }
@@ -553,6 +560,28 @@ export async function setVideoAutoCreateAction(on: boolean): Promise<ActionResul
       ? "영상 자동 생성을 켰습니다. 글이 발행되면 대본, 음성, 렌더링, QA가 이어서 실행됩니다."
       : "영상 자동 생성을 껐습니다. 이제 단계마다 직접 누릅니다.",
   };
+}
+
+/** Ad-style videos: the look every new video is made with (kept until it is changed again). */
+export async function setDefaultVideoStyleAction(style: VideoStyle): Promise<ActionResult> {
+  await requireAdmin("operator");
+  if (!isVideoStyle(style)) return { error: "알 수 없는 영상 방식입니다." };
+  await setVideoStyleSetting(getDb(), style);
+  refresh();
+  return { ok: true, message: `앞으로 만드는 영상은 "${VIDEO_STYLE_LABELS[style]}"입니다.` };
+}
+
+/** The same for one video; the next render uses it. */
+export async function setVideoStyleAction(videoId: number, style: VideoStyle): Promise<ActionResult> {
+  await requireAdmin("operator");
+  try {
+    await setVideoStyle(getDb(), { videoId, style, now: new Date() });
+  } catch (e) {
+    if (e instanceof VideoStateError) return { error: e.message };
+    throw e;
+  }
+  refresh();
+  return { ok: true, message: "바꿨습니다. 다시 렌더링하면 이 방식으로 만듭니다." };
 }
 
 /** Step 13: disconnect a social channel (its encrypted token is deleted). */

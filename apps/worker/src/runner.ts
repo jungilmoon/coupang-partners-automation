@@ -154,9 +154,9 @@ export async function runVideoJob(
       detail = await runQaVideo({ db, now: deps.now, ...deps.qa() }, { videoId: payload.videoId! });
     } else if (name === "render-video") {
       if (!deps.render) throw new Error("render clients are not configured");
-      detail = await runRenderVideo({ db, now: deps.now, ...deps.render() }, { videoId: payload.videoId! });
+      detail = await runRenderVideo({ db, now: deps.now, notify: deps.notify, ...deps.render() }, { videoId: payload.videoId!, freshImages: payload.freshImages });
     } else {
-      detail = await runGenerateVideoScript(deps, { postId: payload.postId! });
+      detail = await runGenerateVideoScript(deps, { postId: payload.postId!, style: payload.style });
     }
     await finish({ status: "succeeded", detail });
     // Step 13-1d / 13-2: a QA-passed video goes to YouTube / Threads (public) when those switches are on.

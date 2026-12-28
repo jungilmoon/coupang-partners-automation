@@ -7,6 +7,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { ContentDb } from "./db";
 import { RenderPropsSchema, isCoupangImageUrl } from "./video-render";
+import { AdAssetsSchema, type AdAssets } from "./video-ad";
+import { isVideoStyle } from "./video-style";
 import { QA_MAX_AUTO_RETRIES, QaMeasurementsSchema, QaReportSchema, QaStateSchema, type QaReport } from "./video-qa";
 
 export { QA_MAX_AUTO_RETRIES, QaStateSchema };
@@ -25,6 +27,8 @@ export function videoRenderKeys(code: string) {
     cover: `${dir}/cover.jpg`,
     og: `${dir}/og.jpg`,
     backdrop: (i: number) => `${dir}/backdrop-${i}.jpg`,
+    adFrame: (id: string) => `${dir}/ad-${id}.jpg`,
+    adClip: `${dir}/ad-clip.mp4`,
   };
 }
 
@@ -36,6 +40,8 @@ export const RenderManifestSchema = z.strictObject({
   voiceKey: z.string().min(1),
   /** One entry per scene plus the end card; null where no background was made. */
   backdropKeys: z.array(z.string().min(1).nullable()),
+  /** Ad-style videos: the AI pictures that exist (ids like "0-a", "cover") and whether there is a clip. */
+  ad: z.strictObject({ frames: AdAssetsSchema.shape.frames.min(1), clip: z.boolean() }).optional(),
 });
 export type RenderManifest = z.infer<typeof RenderManifestSchema>;
 
@@ -74,7 +80,7 @@ export async function getVideoForRender(db: ContentDb, videoId: number) {
   const x = row.video;
   // Coupang API images of the post's products, except products a seller asked us to blind.
   const products = await db
-    .select({ id: schema.products.id, imageUrl: schema.products.imageUrl, optOut: schema.products.videoImageOptOut })
+    .select({ id: schema.products.id, name: schema.products.name, imageUrl: schema.products.imageUrl, optOut: schema.products.videoImageOptOut })
     .from(schema.postProducts)
     .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
     .where(eq(schema.postProducts.postId, x.postId))
@@ -83,6 +89,7 @@ export async function getVideoForRender(db: ContentDb, videoId: number) {
   for (const p of products) if (p.imageUrl && !p.optOut && isCoupangImageUrl(p.imageUrl)) productImages[p.id] = p.imageUrl;
   return {
     productImages,
+    productNames: products.map((p) => p.name),
     id: x.id,
     code: x.code,
     postId: x.postId,
@@ -92,9 +99,16 @@ export async function getVideoForRender(db: ContentDb, videoId: number) {
     voice: VideoVoiceSchema.safeParse(x.voiceJson).data ?? null,
     voiceKey: x.voiceUrl,
     videoKey: x.videoUrl,
+    style: isVideoStyle(x.style) ? x.style : ("classic" as const),
+    adAssets: AdAssetsSchema.safeParse(x.adAssets).data ?? null,
     updatedAt: x.updatedAt,
   };
 }
+/** Remembers which AI pictures are in R2, so a re-render does not draw (or pay for) them again. */
+export async function saveAdAssets(db: ContentDb, { videoId, renderId, assets }: { videoId: number; renderId: string; assets: AdAssets }): Promise<void> {
+  await db.update(v).set({ adAssets: AdAssetsSchema.parse(assets) }).where(and(eq(v.id, videoId), eq(v.renderId, renderId)));
+}
+
 type RenderableVideo = NonNullable<Awaited<ReturnType<typeof getVideoForRender>>>;
 
 /** Why a render cannot start now (Korean, shown in the admin), or null. */

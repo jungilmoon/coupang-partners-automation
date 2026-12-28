@@ -677,6 +677,7 @@ describe("videos DB helpers", () => {
         videoKey: null,
         renderedAt: null,
         qa: null,
+        style: "classic",
         products: [
           { productId: fryerProducts[0], name: "에어프라이어 5L", hasImage: false, videoImageOptOut: false },
           { productId: fryerProducts[1], name: "전기포트 1.7L", hasImage: false, videoImageOptOut: false },

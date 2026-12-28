@@ -1,4 +1,6 @@
 import {
+  VIDEO_STYLES,
+  VIDEO_STYLE_LABELS,
   ASSEMBLED_SCRIPT_MODEL,
   DISCLOSURE_TEXT,
   TTS_DAILY_CALL_LIMIT,
@@ -27,6 +29,7 @@ import {
   renderVideoAction,
   runVideoQaAction,
   setProductVideoImageAction,
+  setVideoStyleAction,
   deleteThreadsAction,
   markInstagramDeletedAction,
   updateYoutubeAction,
@@ -185,7 +188,30 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
         {renderBlocked ? (
           video.status !== "rendering" && <p className="text-xs text-neutral-500">{renderBlocked}</p>
         ) : (
-          <ActionButton action={renderVideoAction.bind(null, video.id)} label={video.videoKey ? "다시 렌더링" : "영상 만들기(렌더링)"} />
+          <>
+            <div className="flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-2 dark:border-neutral-800">
+              <span>
+                영상 방식: <b>{VIDEO_STYLE_LABELS[video.style]}</b>
+              </span>
+              {script?.ad ? (
+                VIDEO_STYLES.filter((s) => s !== video.style).map((s) => (
+                  <ActionButton key={s} action={setVideoStyleAction.bind(null, video.id, s)} label={`${VIDEO_STYLE_LABELS[s]}(으)로 바꾸기`} />
+                ))
+              ) : (
+                <span className="text-xs text-neutral-500">A안·B안으로 만들려면 영상 화면에서 방식을 골라 대본을 다시 만드세요.</span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <ActionButton action={renderVideoAction.bind(null, video.id, false)} label={video.videoKey ? "다시 렌더링" : "영상 만들기(렌더링)"} />
+              {script?.ad && video.videoKey && video.style !== "classic" && (
+                <ActionButton
+                  action={renderVideoAction.bind(null, video.id, true)}
+                  label="AI 장면 새로 그려서 렌더링"
+                  title="인물 그림이 어색할 때 씁니다. 하루 이미지 한도를 쓰고, B안은 AI 영상 비용이 다시 듭니다."
+                />
+              )}
+            </div>
+          </>
         )}
       </section>
 

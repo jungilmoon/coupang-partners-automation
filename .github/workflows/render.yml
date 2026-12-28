@@ -42,6 +42,13 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter "@repo/render..."
       - run: pnpm --filter @repo/render exec remotion browser ensure
+      # Ad-style videos: product cut-outs and in-between frames. Without it the pictures stay still.
+      - name: Install OpenCV
+        continue-on-error: true
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ad-venv"
+          "$RUNNER_TEMP/ad-venv/bin/pip" install --quiet --only-binary=:all: -r packages/render/python/requirements.txt
+          echo "AD_PYTHON=$RUNNER_TEMP/ad-venv/bin/python" >> "$GITHUB_ENV"
       - name: Render and upload
         run: pnpm --filter @repo/render ci-render --code "$CODE" --render-id "$RENDER_ID"
         env:

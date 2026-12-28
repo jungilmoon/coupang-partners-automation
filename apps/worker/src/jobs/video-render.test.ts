@@ -6,6 +6,8 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NOW, createSeededDb, postBySlug, type TestDb } from "../test-helpers";
 import { describeRenderError, runRenderVideo } from "./video-render";
+import { createMockLlm } from "../llm";
+import { runGenerateVideoScript } from "./video-script";
 import { runGenerateVideoVoice } from "./video-voice";
 
 const tts: Tts = { voice: "ko-KR-Chirp3-HD-Orus", sampleRate: 24_000, synthesize: async () => silence(2000, 24_000) };
@@ -105,6 +107,100 @@ describe("runRenderVideo", () => {
     await runRenderVideo({ db, now: () => NOW, storage, images: null, dispatcher: fakeDispatcher(), newId: () => "r" }, { videoId });
     const manifest = RenderManifestSchema.parse(JSON.parse(storage.objects.get(`videos/${code}/render.json`)!.body.toString("utf8")));
     expect(manifest.props.scenes.filter((s) => s.productImage === url)).toHaveLength(1);
+  });
+
+  describe("ad styles", () => {
+    const PNG = Buffer.from("frame");
+    const adImages = (failFirst = false) => {
+      const calls: string[] = [];
+      return { calls, generate: async (p: string) => { calls.push(p); if (failFirst) throw Object.assign(new Error("limit"), { name: "DailyLimitError" }); return PNG; } };
+    };
+    const manifestOf = (s: ReturnType<typeof createMemoryStorage>) => RenderManifestSchema.parse(JSON.parse(s.objects.get(`videos/${code}/render.json`)!.body.toString("utf8")));
+    const again = () => db.update(schema.videos).set({ status: "script", renderId: null }).where(eq(schema.videos.id, videoId));
+    let storage: ReturnType<typeof createMemoryStorage>;
+    const notes: string[] = [];
+    const base = () => ({ db, now: () => NOW, storage, images: fakeImages(), dispatcher: fakeDispatcher(), newId: () => "r", presign: (k: string) => `https://r2.test/${k}`, notify: async (t: string) => void notes.push(t) });
+
+    beforeEach(async () => {
+      storage = createMemoryStorage();
+      notes.length = 0;
+      const postId = (await row()).postId;
+      await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId, style: "ad_b" });
+      await runGenerateVideoVoice({ db, tts, storage: createMemoryStorage(), now: () => NOW }, { videoId });
+    });
+
+    it("plan B: draws the person, makes one clip, and pays only once across re-renders", async () => {
+      const images = adImages();
+      const clips = { n: 0, generate: async ({ imageUrl }: { imageUrl: string }) => { clips.n++; expect(imageUrl).toBe(`https://r2.test/videos/${code}/ad-1-a.jpg`); return Buffer.from("mp4"); } };
+      const deps = base();
+      expect(await runRenderVideo({ ...deps, adImages: images, clips }, { videoId })).toMatchObject({ adFrames: 11, adClip: 1, backdrops: 0 });
+      const m = manifestOf(storage);
+      expect(m.ad).toMatchObject({ clip: true });
+      expect(m.props.ad?.clipScene).toBe(1);
+      expect(deps.images.prompts).toEqual([]);
+      for (const id of m.ad!.frames) expect(storage.objects.has(`videos/${code}/ad-${id}.jpg`)).toBe(true);
+      await again();
+      await runRenderVideo({ ...deps, adImages: images, clips }, { videoId });
+      expect([images.calls.length, clips.n]).toEqual([11, 1]);
+      await again();
+      await runRenderVideo({ ...deps, adImages: images, clips }, { videoId, freshImages: true });
+      expect([images.calls.length, clips.n]).toEqual([22, 2]);
+      expect(notes).toEqual([]);
+    });
+
+    it("plan B without keys or without balance becomes plan A, and says so", async () => {
+      for (const clips of [null, { generate: async () => Promise.reject(Object.assign(new Error("x"), { name: "AdClipError", status: 402 })) }]) {
+        await again();
+        await runRenderVideo({ ...base(), adImages: adImages(), clips }, { videoId });
+        expect(manifestOf(storage)).toMatchObject({ ad: { clip: false }, props: { ad: { clipScene: null } } });
+      }
+      expect(notes).toEqual(["B안 대신 A안으로 제작", "B안 대신 A안으로 제작"]);
+    });
+
+    it("plan B: a paid request that did not finish is resumed, never sent twice", async () => {
+      const asked: (string | undefined)[] = [];
+      let fail = true;
+      const clips = {
+        generate: async ({ requestId, onSubmitted }: { requestId?: string; onSubmitted?: (id: string) => Promise<void> }) => {
+          asked.push(requestId);
+          if (!requestId) await onSubmitted?.("r-1");
+          if (fail) throw Object.assign(new Error("x"), { name: "AdClipError", status: 408 });
+          return Buffer.from("mp4");
+        },
+      };
+      await runRenderVideo({ ...base(), adImages: adImages(), clips }, { videoId });
+      expect(manifestOf(storage).ad?.clip).toBe(false);
+      fail = false;
+      await again();
+      await runRenderVideo({ ...base(), adImages: adImages(), clips }, { videoId });
+      expect(asked).toEqual([undefined, "r-1"]);
+      expect(manifestOf(storage).ad?.clip).toBe(true);
+    });
+
+    it("plan B: with an unknown answer it does not pay again by itself; a refused one may retry", async () => {
+      let n = 0;
+      const failing = (extra: object) => ({ generate: async () => { n++; throw Object.assign(new Error("x"), { name: "AdClipError", status: 502, ...extra }); } });
+      await runRenderVideo({ ...base(), adImages: adImages(), clips: failing({ status: 402, rejected: true }) }, { videoId });
+      await again();
+      await runRenderVideo({ ...base(), adImages: adImages(), clips: failing({}) }, { videoId });
+      expect(n).toBe(2);
+      await again();
+      await runRenderVideo({ ...base(), adImages: adImages(), clips: failing({}) }, { videoId });
+      expect(n).toBe(2);
+      expect(notes).toHaveLength(3);
+      await again();
+      await runRenderVideo({ ...base(), adImages: adImages(), clips: failing({}) }, { videoId, freshImages: true });
+      expect(n).toBe(3);
+    });
+
+    it("without pictures the video still renders in the classic look", async () => {
+      await runRenderVideo({ ...base(), adImages: adImages(true) }, { videoId });
+      const m = manifestOf(storage);
+      expect(m.ad).toBeUndefined();
+      expect(m.props.ad).toBeUndefined();
+      expect(m.backdropKeys.every(Boolean)).toBe(true);
+      expect(notes).toEqual(["AI 인물 이미지 실패"]);
+    });
   });
 
   it("explains GitHub errors in Korean", () => {

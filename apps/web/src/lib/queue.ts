@@ -11,6 +11,7 @@ import {
   type ReferenceJobName,
   type VideoJobName,
 } from "@repo/jobs";
+import type { VideoStyleSetting } from "@repo/db";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 
@@ -38,7 +39,7 @@ export async function enqueueReference(name: ReferenceJobName, payload: { keywor
 /** Step 11: video jobs (script now; TTS and rendering later) run in the worker. */
 export async function enqueueVideo(
   name: VideoJobName,
-  payload: { postId: number } | { videoId: number } | { socialPostId: number },
+  payload: { postId: number; style?: VideoStyleSetting } | { videoId: number; freshImages?: boolean } | { socialPostId: number },
 ): Promise<void> {
   await enqueueVideoJob(name, { ...payload, trigger: "manual" }, { connection: connection() });
 }

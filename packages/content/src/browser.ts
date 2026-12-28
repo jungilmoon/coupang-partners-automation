@@ -14,4 +14,5 @@ export {
   SUBTITLE_MAX_CHARS,
 } from "./render-constants";
 export { SCENE_ICONS, type SceneIcon } from "./video-icons";
+export { AD_SCENE_LABEL, VIDEO_STYLES, VIDEO_STYLE_LABELS, type VideoStyle } from "./video-style";
 export type { RenderProps, RenderSubtitle } from "./video-render";

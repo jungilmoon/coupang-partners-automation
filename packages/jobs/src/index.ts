@@ -182,6 +182,10 @@ export const VideoJobPayloadSchema = z.strictObject({
   videoId: z.number().int().positive().optional(),
   /** Step 13: the social_posts row an upload job fills in. */
   socialPostId: z.number().int().positive().optional(),
+  /** generate-video-script: the look for this video (the saved setting when missing). */
+  style: z.enum(["ad_a", "ad_b", "classic"]).optional(),
+  /** render-video: draw the AI pictures again instead of reusing them. */
+  freshImages: z.boolean().optional(),
   trigger: z.literal("manual").default("manual"),
 });
 export type VideoJobPayload = z.infer<typeof VideoJobPayloadSchema>;
@@ -211,6 +215,8 @@ export function parseVideoJobPayload(name: VideoJobName, raw: unknown): VideoJob
   for (const key of ["postId", "videoId", "socialPostId"] as const) {
     if ((payload[key] !== undefined) !== (key === want)) throw new Error(`${name} takes only a ${want}`);
   }
+  if (payload.style !== undefined && name !== "generate-video-script") throw new Error(`${name} takes no style`);
+  if (payload.freshImages !== undefined && name !== "render-video") throw new Error(`${name} takes no freshImages`);
   return payload;
 }
 

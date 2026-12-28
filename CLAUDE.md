@@ -99,8 +99,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 영상 맨 앞 1.2초(`COVER_MS`)는 썸네일 전용 표지(`Cover.tsx`)이고 `cover.jpg`도 이 화면입니다. 음성은 표지 동안에도 시작하고, 대가성 문구는 표지 위에 그대로 있습니다.
 - `videos`는 글 하나에 영상 하나입니다. 코드는 3자리(`VIDEO_CODE_ALPHABET`, 0·O·1·I·L 없음)이고, `/v/[code]`는 대소문자를 가리지 않습니다.
 - 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
-- **영상 제작은 무료로 합니다(운영자 결정).**
-  - 대본은 기본으로 가이드 글을 조립합니다(`assembleVideoScript`, LLM 호출 없음). Claude 대본은 `VIDEO_SCRIPT_MODE=llm`일 때만 씁니다.
+- **광고형 영상(2026-12-29 운영자 결정, `video-ad.ts`, `video-style.ts`, `@repo/video/src/ad`, `packages/render/src/AdScenes.tsx`, `packages/render/python/motion.py`)**
+  - 방식은 `ad_a`(A안, 기본), `ad_b`(B안), `classic`(기존 모션 그래픽) 셋입니다. 기본값은 `settings.video_style`(영상 화면에서 고르면 유지, 자동 생성도 따름), 영상별 값은 `videos.style`입니다.
+  - 대본은 Claude가 씁니다(`generateAdScript`, 최대 2번 호출). `script.ad`에 인물·장소(고정 목록)와 장면별 영어 동작이 들어가고 화면에는 나오지 않습니다. 첫 장면은 3초 안의 후킹이고, 써 본 척하는 표현은 거부합니다(`adScriptIssues`). 실패하면 `classic` 조립 대본으로 만들고 알립니다. 상품 5개까지입니다.
+  - AI 인물 그림은 Cloudflare FLUX.2 klein(`createAdImages`, 하루 45장, 영상당 최대 11장)입니다. 동작 문장은 `adActionIssue`(영어만, 숫자·상표·글자·어린이·상품 이름 금지)를 통과해야 합니다. 하루 3편이 자동 중지 기준(80%) 아래여야 하고 워커 테스트가 확인합니다.
+  - 그림과 유료 영상은 R2에 두고 `videos.ad_assets`(장면 지시의 해시)로 다시 렌더링할 때 재사용합니다. 새로 그리려면 "AI 장면 새로 그려서 렌더링"을 누릅니다.
+  - B안은 `heroScene` 하나를 Higgsfield API(Seedance 2.5, 5초, 소리 없음, 하루 3회)로 만듭니다. **구독 크레딧과 별도인 달러 선불이고** 키(`HIGGSFIELD_API_KEY_ID`, `HIGGSFIELD_API_KEY_SECRET`)가 없거나 실패하면 A안으로 만들고 알립니다. 접수 번호를 `ad_assets.clipRequest`에 먼저 저장하고 다음 렌더링은 그 접수를 이어서 확인합니다. 응답을 모르는 요청(`CLIP_UNCONFIRMED`)은 자동으로 다시 보내지 않습니다(중복 결제 방지). AI 그림을 못 만들면 `classic`으로 만듭니다.
+  - 누끼와 동작 프레임은 GitHub Actions에서 OpenCV(`motion.py`)로 렌더링할 때만 만들고 저장하지 않습니다. 흰 배경이 아니거나 윤곽이 불확실하면 원본 사진 카드를 씁니다. 상품 사진 편집(누끼) 사용은 2026-12-29에 운영자가 확인했습니다.
+  - 모든 연출 장면(표지, 코드 화면, 공유 이미지 포함)에 `AD_SCENE_LABEL`("연출된 장면 · AI 생성")을 표시합니다. 상품 자체는 AI로 그리지 않습니다.
+- **그 밖의 영상 제작은 무료로 합니다(운영자 결정).**
+  - 기존 방식(`classic`)의 대본은 가이드 글을 조립합니다(`assembleVideoScript`, LLM 호출 없음). Claude 대본은 `VIDEO_SCRIPT_MODE=llm`일 때만 씁니다.
   - 대본은 사람이 말하듯 씁니다(운영자 요청).
     - 해요체로 바꾸고(`toHaeyo`), 조사는 받침에 맞춥니다(`withJosa`).
     - 영문 약자 뒤에 한글 읽기가 붙은 이름("EZn이지엔")은 내레이션에서 한글만 읽습니다(`sayableName`). 자막은 원래 표기입니다. QA의 Whisper에는 상품 이름을 힌트로 줍니다.
@@ -132,7 +140,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 시네마틱 연출(`Cinematic.tsx`): 카메라 이동, 빛 번짐, 그레인, 비네팅. 효과음은 `sfx.ts`가 코드로 합성합니다.
   - AI 분위기 배경
     - Cloudflare Workers AI(FLUX.1 schnell)로 만듭니다. `createWorkersAiImages`가 호출 전에 `api_usage`(cf-ai)에 기록하고, 하루 상한은 60장입니다.
-    - 프롬프트는 `backdropPrompt`의 고정 영어 문장만 씁니다. **상품, 사람, 글자, 로고는 그리지 않습니다.** 업로드할 때 AI 표시를 켭니다.
+    - 프롬프트는 `backdropPrompt`의 고정 영어 문장만 씁니다. **상품, 사람, 글자, 로고는 그리지 않습니다**(기존 방식 배경. 사람은 광고형에서만). 업로드할 때 AI 표시를 켭니다.
 - QA(12단계, `@repo/content/src/video-qa.ts`, `apps/worker/src/jobs/video-qa.ts`)
   - 무료로 합니다. 영상은 대본·DB·템플릿으로 만들어지므로 대부분 계산으로 확인하고, AI는 두 곳(Whisper 받아쓰기, 상품 사진 비전 확인)에만 씁니다.
   - 측정: GitHub Actions가 렌더링 직후 Remotion에 든 ffmpeg으로 잽니다(`packages/render/src/measure.ts`). 대상은 규격, 무음, 평균 음량, 검은 화면, 멈춘 화면입니다. 줄인 빌드라 필터가 적어서, 작은 회색조 프레임과 16kHz PCM을 뽑아 `analyzeAudio`/`analyzeFrames`로 계산합니다. 결과는 완료 알림에 담겨 `videos.qa_json.measurements`에 저장됩니다.

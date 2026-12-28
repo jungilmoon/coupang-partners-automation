@@ -1,6 +1,6 @@
 // Step 11-3b: the GitHub Actions render flow with a fake R2, a fake site and a fake renderer.
 import { buildRenderProps, verifyRenderCallback, type VideoScript, type VideoVoice } from "@repo/content";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -39,6 +39,7 @@ function fakeWorld(manifest: unknown, { site = 200 }: { site?: number } = {}) {
     "videos/K7P/render.json": Buffer.from(JSON.stringify(manifest)),
     "videos/K7P/voice.wav": Buffer.from("RIFF"),
     "videos/K7P/backdrop-0.jpg": Buffer.from([0xff, 0xd8]),
+    "videos/K7P/ad-0-a.jpg": Buffer.from([0xff, 0xd8]),
   };
   const fetch = async (url: string, init?: RequestInit) => {
     if (url === env.RENDER_CALLBACK_URL) {
@@ -87,6 +88,18 @@ describe("runCiRender", () => {
     const [cb] = w.callbacks;
     expect(JSON.parse(cb!.body)).toEqual({ code: "K7P", renderId: "run-1", ok: true, durationSec: 20 });
     expect(verifyRenderCallback(env.RENDER_CALLBACK_SECRET, cb!.body, cb!.sig)).toBe(true);
+  });
+
+  it("downloads the ad pictures; a failed motion step still renders with stills", async () => {
+    const w = fakeWorld({ ...manifest, props: { ...props, ad: { motions: Array(5).fill("loop"), clipScene: null } }, ad: { frames: ["0-a"], clip: false } });
+    const dir = workDir();
+    let ran = false;
+    await runCiRender({ code: "K7P", renderId: "run-1", env, workDir: dir, render: fakeRender, fetch: w.fetch, prepareAd: async ({ imagesDir }) => {
+      ran = existsSync(join(imagesDir, "ad-0-a.jpg"));
+      throw new Error("no python");
+    } });
+    expect(ran).toBe(true);
+    expect(JSON.parse(w.callbacks[0]!.body)).toMatchObject({ ok: true });
   });
 
   it("sends the QA measurements with a successful render, and still reports success if measuring fails", async () => {

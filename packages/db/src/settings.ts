@@ -141,3 +141,22 @@ export function uploadAutomationState(a: Automation): "all" | "some" | "off" {
 export async function setAllAutoUpload<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>, on: boolean): Promise<Automation> {
   return setAutomation(db, Object.fromEntries(UPLOAD_AUTOMATION_KEYS.map((k) => [k, on])) as Partial<Automation>);
 }
+
+// --- Ad-style videos: the look new videos are made with ---
+
+const VIDEO_STYLE_VALUES = ["ad_a", "ad_b", "classic"] as const;
+export type VideoStyleSetting = (typeof VIDEO_STYLE_VALUES)[number];
+const DEFAULT_VIDEO_STYLE: VideoStyleSetting = "ad_a";
+
+export async function getVideoStyleSetting<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>): Promise<VideoStyleSetting> {
+  const [row] = await (db as unknown as AnyDb).select({ s: schema.settings.videoStyle }).from(schema.settings).where(eq(schema.settings.id, 1));
+  return VIDEO_STYLE_VALUES.find((x) => x === row?.s) ?? DEFAULT_VIDEO_STYLE;
+}
+
+export async function setVideoStyleSetting<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>, style: VideoStyleSetting): Promise<void> {
+  if (!VIDEO_STYLE_VALUES.includes(style)) throw new Error("unknown video style");
+  await (db as unknown as AnyDb)
+    .insert(schema.settings)
+    .values({ id: 1, videoStyle: style })
+    .onConflictDoUpdate({ target: schema.settings.id, set: { videoStyle: style } });
+}

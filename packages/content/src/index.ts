@@ -146,6 +146,7 @@ export {
   markVideoFailed,
   normalizeVideoCode,
   saveVideoScript,
+  setVideoStyle,
   validateVideoScript,
   type PublicVideo,
   type VideoReferenceFormat,
@@ -186,6 +187,27 @@ export {
   type RenderSubtitle,
 } from "./video-render";
 export { SCENE_ICONS, pickSceneIcon, type SceneIcon } from "./video-icons";
+export { AD_SCENE_LABEL, VIDEO_STYLES, VIDEO_STYLE_LABELS, isAdStyle, isVideoStyle, type VideoStyle } from "./video-style";
+export {
+  AD_HOOK_MAX,
+  AD_HOOK_NARRATION_MAX,
+  AD_IMAGE_RULES,
+  AD_MAX_FRAMES,
+  AD_PEOPLE,
+  AD_PLACES,
+  AdAssetsSchema,
+  CLIP_UNCONFIRMED,
+  AdPlanSchema,
+  adActionIssue,
+  adClipPrompt,
+  adFramePrompt,
+  adFrameSpecs,
+  adPlanHash,
+  adScriptIssues,
+  type AdAssets,
+  type AdFrameSpec,
+  type AdPlan,
+} from "./video-ad";
 export { BACKDROP_RULES, backdropPrompt, isKnownBackdrop } from "./video-backdrops";
 export {
   RENDER_STALE_MS,
@@ -197,6 +219,7 @@ export {
   getVideoForQa,
   getVideoForRender,
   recentVideoNarrations,
+  saveAdAssets,
   saveQaReport,
   type QaState,
   renderBlockReason,

@@ -469,6 +469,9 @@ describe("constraints", () => {
       "qa_json",
       // Step 14: the hook's origin, for comparing hook types.
       "hook_type",
+      // Ad-style videos (2026-12-29): how it looks, and which AI pictures in R2 can be reused.
+      "style",
+      "ad_assets",
     ]);
     expect(rows.rows.some((r) => r.data_type === "bytea")).toBe(false);
   });
