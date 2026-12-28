@@ -122,6 +122,9 @@ export const products = pgTable("products", {
   isRocket: boolean("is_rocket").notNull().default(false),
   categoryId: integer("category_id").references(() => categories.id),
   lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
+  // Last price-check search that did not find the product. Only orders the next checks: the price
+  // was not confirmed, so last_checked_at (and the basis date readers see) must not move.
+  priceCheckMissedAt: timestamp("price_check_missed_at", { withTimezone: true }),
   isAvailable: boolean("is_available").notNull().default(true),
   triedByMe: boolean("tried_by_me").notNull().default(false),
   // "manual": typed in by an admin from the Coupang page before API approval (step 9-2).

@@ -9,6 +9,7 @@ import {
   ManualInputError,
   addManualProduct,
   createCategory,
+  coupangPageUrl,
   createManualPost,
   isPartnersLink,
   listCategoryOptions,
@@ -520,6 +521,20 @@ describe("addManualProduct", () => {
   });
 });
 
+describe("coupangPageUrl", () => {
+  it("opens the exact option of an API link, without affiliate parameters", () => {
+    const link = "https://link.coupang.com/re/AFFSDP?lptag=AF1&subid=x&pageKey=123&itemId=45&vendorItemId=67&token=t";
+    expect(coupangPageUrl("123", link)).toBe("https://www.coupang.com/vp/products/123?itemId=45&vendorItemId=67");
+  });
+
+  it("falls back to the product page, and to null for a non-numeric id", () => {
+    expect(coupangPageUrl("123", PARTNERS_URL)).toBe("https://www.coupang.com/vp/products/123");
+    expect(coupangPageUrl("123", "https://link.coupang.com/re/AFFSDP?pageKey=999&itemId=45")).toBe("https://www.coupang.com/vp/products/123");
+    expect(coupangPageUrl("123", null)).toBe("https://www.coupang.com/vp/products/123");
+    expect(coupangPageUrl("mock-1", null)).toBeNull();
+  });
+});
+
 describe("recheckManualPrice", () => {
   it("updates price, lastCheckedAt and availability and appends history", async () => {
     const cat = await makeCategory();
@@ -536,14 +551,17 @@ describe("recheckManualPrice", () => {
     expect(prices[1]!.checkedAt.toISOString()).toBe(NOW.toISOString());
   });
 
-  it("rejects an api-sourced product", async () => {
+  // 2026-12-28: products the search never finds kept their posts locked on an old basis date.
+  it("also confirms an api product, which unlocks the basis date of its in-review post", async () => {
     const cat = await makeCategory();
     const [api] = await db
       .insert(schema.products)
       .values({ coupangProductId: "555", name: "API 상품", price: 10000, categoryId: cat.id, lastCheckedAt: EARLIER })
       .returning();
-    await expectFieldError(recheckManualPrice(db, { productId: api!.id, price: 9000, now: NOW }), "productId");
-    expect((await productRow(api!.id)).price).toBe(10000);
+    const post = await insertPostWith([api!.id], "in_review", { priceBasisDate: "2026-11-01" });
+    await recheckManualPrice(db, { productId: api!.id, price: 9900, now: NOW });
+    expect(await productRow(api!.id)).toMatchObject({ price: 9900, source: "api", lastCheckedAt: NOW });
+    expect(await postRow(post.id)).toMatchObject({ status: "in_review", priceBasisDate: "2026-11-27" });
   });
 
   it("rejects a missing product", async () => {

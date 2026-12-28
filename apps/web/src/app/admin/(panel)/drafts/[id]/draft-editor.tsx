@@ -56,7 +56,7 @@ function PricePanel({ products, editable, onSaved }: { products: PriceProduct[];
     <section className="flex flex-col gap-2 rounded border border-neutral-300 p-2 text-sm dark:border-neutral-700">
       <h3 className="font-medium">상품 가격 확인</h3>
       <p className="text-xs text-neutral-500">
-        쿠팡 상품 페이지에서 지금 가격을 보고 넣으세요. 글의 가격 기준일은 가장 오래전에 확인한 상품의 날짜를 따릅니다.
+        쿠팡 상품 페이지에서 지금 가격을 보고 넣으세요. 가격이 그대로면 버튼만 누르면 됩니다. 글의 가격 기준일은 가장 오래전에 확인한 상품의 날짜를 따릅니다.
       </p>
       <ul className="flex flex-col gap-3">
         {products.map((p) => (
@@ -64,13 +64,18 @@ function PricePanel({ products, editable, onSaved }: { products: PriceProduct[];
             <p className="text-xs">
               {p.name}
               <span className="ml-1 text-neutral-500">(마지막 확인 {p.lastCheckedDate ?? "없음"})</span>
+              {p.pageUrl && (
+                <a href={p.pageUrl} target="_blank" rel="noopener noreferrer" className="ml-1 underline">
+                  쿠팡에서 보기
+                </a>
+              )}
             </p>
-            {p.source === "manual" && editable ? (
+            {editable ? (
               <RecheckPriceForm productId={p.productId} price={p.price} onSaved={onSaved} />
-            ) : p.source === "manual" ? (
-              <p className="text-xs text-neutral-500">이 상태의 글에서는 상품 화면에서 확인하세요.</p>
             ) : (
-              <p className="text-xs text-neutral-500">API 상품이라 매일 03:00 가격 점검이 갱신합니다.</p>
+              <p className="text-xs text-neutral-500">
+                {p.source === "manual" ? "이 상태의 글에서는 상품 화면에서 확인하세요." : "매일 03:00 가격 점검이 차례로 갱신합니다."}
+              </p>
             )}
           </li>
         ))}

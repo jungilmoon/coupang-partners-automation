@@ -1,4 +1,5 @@
-// 03:00 KST — re-check prices of products shown in published/scheduled posts (search, cached 24h).
+// 03:00 KST — re-check prices of products shown in published, scheduled and in-review posts (search,
+// cached 24h).
 import { CoupangApiError, SEARCH_KEYWORD_MAX } from "@repo/coupang";
 import { schema } from "@repo/db";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -7,6 +8,10 @@ import { refreshBasisDates } from "./shared";
 import type { JobDeps, JobDetail } from "./types";
 
 const LIVE: ("published" | "scheduled")[] = ["published", "scheduled"];
+/** Waiting for a person: their basis date is kept fresh, but their status never changes here. */
+const IN_REVIEW: ("in_review" | "needs_update")[] = ["in_review", "needs_update"];
+/** One day before the 7-day basis-date limit; also how often a product not found is tried first again. */
+const REVIEW_STALE_MS = 6 * 24 * 60 * 60 * 1000;
 /** A change this large sends the post back to review (docs/plan.md 배치 작업 세부 규칙). */
 const BIG_CHANGE = 0.1;
 
@@ -23,19 +28,24 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
   const { db, coupang } = deps;
   const now = deps.now();
 
+  // Last time we looked, found or not: a product the search never finds goes to the back of the queue.
+  const lastTry = sql`greatest(${schema.products.lastCheckedAt}, ${schema.products.priceCheckMissedAt})`;
+  // Posts in review are locked once their basis date is over 7 days old, so their stale products go first.
+  const staleBefore = new Date(now.getTime() - REVIEW_STALE_MS).toISOString();
+  const urgent = sql`bool_or(${inArray(schema.posts.status, IN_REVIEW)}) and ${lastTry} < ${staleBefore}::timestamptz`;
   const candidates = await db
-    .selectDistinct({
+    .select({
       id: schema.products.id,
       name: schema.products.name,
       price: schema.products.price,
       coupangProductId: schema.products.coupangProductId,
-      lastCheckedAt: schema.products.lastCheckedAt,
     })
     .from(schema.products)
     .innerJoin(schema.postProducts, eq(schema.postProducts.productId, schema.products.id))
     .innerJoin(schema.posts, eq(schema.posts.id, schema.postProducts.postId))
-    .where(inArray(schema.posts.status, LIVE))
-    .orderBy(sql`${schema.products.lastCheckedAt} asc nulls first`, asc(schema.products.id))
+    .where(inArray(schema.posts.status, [...LIVE, ...IN_REVIEW]))
+    .groupBy(schema.products.id)
+    .orderBy(sql`case when ${urgent} then 0 else 1 end`, sql`${lastTry} asc nulls first`, asc(schema.products.id))
     .limit(maxProducts);
 
   let updated = 0;
@@ -43,6 +53,9 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
   let failed = 0;
   const checkedIds: number[] = [];
   const bigChangeIds: number[] = [];
+
+  const markMissed = (id: number) =>
+    db.update(schema.products).set({ priceCheckMissedAt: now }).where(eq(schema.products.id, id));
 
   for (const product of candidates) {
     let result;
@@ -53,6 +66,7 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
       // A rate-limit deferral still propagates so the job is rescheduled.
       if (!(e instanceof CoupangApiError)) throw e;
       failed++;
+      await markMissed(product.id);
       console.warn(`[price-check] product ${product.id}: ${sanitizeError(e)}`);
       continue;
     }
@@ -60,6 +74,7 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
     if (!hit) {
       // Not in the search results is not proof of "sold out": change nothing.
       notFound++;
+      await markMissed(product.id);
       continue;
     }
     await db
@@ -74,7 +89,7 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
     }
   }
 
-  // Posts to re-date: live posts showing a checked product, taken BEFORE flagging so a post sent
+  // Posts to re-date: live and in-review posts showing a checked product, taken BEFORE flagging so a post sent
   // to needs_update still gets the new basis date (else review stays locked on an old date).
   const redate =
     checkedIds.length > 0
@@ -82,7 +97,7 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
           .selectDistinct({ id: schema.posts.id })
           .from(schema.posts)
           .innerJoin(schema.postProducts, eq(schema.postProducts.postId, schema.posts.id))
-          .where(and(inArray(schema.posts.status, LIVE), inArray(schema.postProducts.productId, checkedIds)))
+          .where(and(inArray(schema.posts.status, [...LIVE, ...IN_REVIEW]), inArray(schema.postProducts.productId, checkedIds)))
       : [];
 
   let flagged = 0;

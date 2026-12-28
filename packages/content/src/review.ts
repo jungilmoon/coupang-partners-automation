@@ -9,6 +9,7 @@ import { fixForbiddenWords, type WordReplacement } from "./forbidden-fix";
 import { DraftValidationError, validateDraft } from "./generate-draft";
 import { getSettings } from "@repo/db";
 import { recordDecision } from "./decisions";
+import { coupangPageUrl } from "./manual-products";
 import { isValidSlug } from "./slug";
 import type { DraftInput } from "./types";
 
@@ -76,6 +77,8 @@ export interface PriceProduct {
   /** KST date of the last price check, or null if never checked. */
   lastCheckedDate: string | null;
   isAvailable: boolean;
+  /** Plain Coupang page (not an affiliate link) to read the current price from. */
+  pageUrl: string | null;
 }
 
 async function loadPriceProducts(db: ContentDb, postId: number): Promise<PriceProduct[]> {
@@ -87,12 +90,19 @@ async function loadPriceProducts(db: ContentDb, postId: number): Promise<PricePr
       source: schema.products.source,
       lastCheckedAt: schema.products.lastCheckedAt,
       isAvailable: schema.products.isAvailable,
+      coupangProductId: schema.products.coupangProductId,
+      deeplinkUrl: schema.links.deeplinkUrl,
     })
     .from(schema.postProducts)
     .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .leftJoin(schema.links, eq(schema.links.id, schema.postProducts.linkId))
     .where(eq(schema.postProducts.postId, postId))
     .orderBy(asc(schema.postProducts.rank));
-  return rows.map(({ lastCheckedAt, ...r }) => ({ ...r, lastCheckedDate: lastCheckedAt ? kstDate(lastCheckedAt) : null }));
+  return rows.map(({ lastCheckedAt, coupangProductId, deeplinkUrl, ...r }) => ({
+    ...r,
+    lastCheckedDate: lastCheckedAt ? kstDate(lastCheckedAt) : null,
+    pageUrl: coupangPageUrl(coupangProductId, deeplinkUrl),
+  }));
 }
 
 async function loadPost(db: ContentDb, postId: number) {

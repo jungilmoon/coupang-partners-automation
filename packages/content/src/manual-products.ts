@@ -205,6 +205,23 @@ export async function addManualProduct(
   });
 }
 
+/**
+ * The plain (non-affiliate) Coupang page of a product, for the admin to read the current price.
+ * API links carry the option (itemId, vendorItemId); without it Coupang may show another option's price.
+ */
+export function coupangPageUrl(coupangProductId: string, deeplinkUrl?: string | null): string | null {
+  if (!/^\d+$/.test(coupangProductId)) return null;
+  const url = new URL(`https://www.coupang.com/vp/products/${coupangProductId}`);
+  const link = deeplinkUrl && URL.canParse(deeplinkUrl) ? new URL(deeplinkUrl).searchParams : null;
+  if (link?.get("pageKey") === coupangProductId) {
+    for (const key of ["itemId", "vendorItemId"]) {
+      const v = link.get(key);
+      if (v && /^\d+$/.test(v)) url.searchParams.set(key, v);
+    }
+  }
+  return url.toString();
+}
+
 /** price_basis_date = KST date of the oldest last_checked_at among a post's products. */
 async function refreshBasisDates(db: ContentDb, postIds: number[]): Promise<void> {
   if (postIds.length === 0) return;
@@ -227,20 +244,21 @@ async function refreshBasisDates(db: ContentDb, postIds: number[]): Promise<void
   }
 }
 
+/**
+ * A person typed in the price they saw on the Coupang page. For manual products this is the only
+ * price update; for API products it covers what the 03:00 price check cannot find by search.
+ */
 export async function recheckManualPrice(
   db: ContentDb,
   { productId, price, isAvailable = true, now = new Date() }: { productId: number; price: number; isAvailable?: boolean; now?: Date },
 ): Promise<{ flaggedPosts: number }> {
   const [product] = Number.isInteger(productId)
     ? await db
-        .select({ id: schema.products.id, price: schema.products.price, source: schema.products.source })
+        .select({ id: schema.products.id, price: schema.products.price })
         .from(schema.products)
         .where(eq(schema.products.id, productId))
     : [];
   if (!product) throw new ManualInputError("productId", "상품을 찾을 수 없습니다.");
-  if (product.source !== "manual") {
-    throw new ManualInputError("productId", "API로 받은 상품은 가격 점검 작업이 갱신합니다. 직접 등록한 상품만 여기서 확인할 수 있습니다.");
-  }
   checkPrice(price);
 
   return db.transaction(async (tx) => {
