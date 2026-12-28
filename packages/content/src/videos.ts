@@ -242,10 +242,11 @@ export async function saveVideoScript(
 
 /**
  * Records a failed script run on an existing video (a first-time failure only shows in jobs).
+ * A rendering or distributed video is never touched: its old script is still the right one.
  * Returns true when a video was marked (it is then hidden from /v and /links).
  */
 export async function markVideoFailed(db: ContentDb, postId: number, error: string): Promise<boolean> {
-  const rows = await db.update(v).set({ status: "failed", error }).where(eq(v.postId, postId)).returning({ id: v.id });
+  const rows = await db.update(v).set({ status: "failed", error }).where(and(eq(v.postId, postId), inArray(v.status, [...REWRITABLE]))).returning({ id: v.id });
   return rows.length > 0;
 }
 

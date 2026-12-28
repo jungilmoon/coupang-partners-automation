@@ -501,6 +501,19 @@ describe("review", () => {
       expect(await nextPublishSlot(db, { now: NOW, limit: 1 })).toEqual(SLOT_1129);
     });
 
+    it("a post published before uses no slot when it is scheduled again, and is approved into a full day", async () => {
+      await setDailyLimit(db, 1);
+      const before = new Date("2026-11-10T01:00:00Z");
+      await insertSlotPost(db, { status: "scheduled", scheduledAt: SLOT_1127, publishedAt: before });
+      expect(await nextPublishSlot(db, { now: NOW, limit: 1 })).toEqual(SLOT_1127);
+
+      await insertSlotPost(db, { status: "scheduled", scheduledAt: SLOT_1127 });
+      expect(await nextPublishSlot(db, { now: NOW, limit: 1 })).toEqual(SLOT_1128);
+      const post = await postBySlug(db, DRAFT_SLUG);
+      await db.update(schema.posts).set({ publishedAt: before }).where(eq(schema.posts.id, post.id));
+      expect(await approveDraft(db, post.id, { reviewer: "editor@example.com", now: NOW })).toEqual({ scheduledAt: SLOT_1127 });
+    });
+
     it("groups by KST day: 2026-11-26T15:30Z counts for 2026-11-27", async () => {
       await insertSlotPost(db, { status: "scheduled", scheduledAt: new Date("2026-11-26T15:30:00Z") });
       expect(await nextPublishSlot(db, { now: NOW, limit: 1 })).toEqual(SLOT_1128);

@@ -196,6 +196,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 데이터 변경은 서버 액션(`(panel)/actions.ts`)으로 하고, 로직은 `@repo/content`의 `review.ts`, `admin-queries.ts`에 둡니다(PGlite로 테스트).
 - 승인 규칙
   - 승인은 `approveDraft()` 하나로만 합니다. 서버에서 점검 5종을 다시 하고, 통과하면 하루 발행 상한(`settings`) 안의 가장 빠른 10:00 KST에 예약합니다.
+  - 재발행(전에 발행된 글, `published_at`이 있음)은 하루 발행 상한에 넣지 않고 다음 10:00 KST에 예약합니다(2026-12-28 운영자 결정). `published_at`은 처음 발행일을 유지하고, 이미 영상이 있으면 영상 대본을 다시 넣지 않습니다. `markVideoFailed`는 렌더링 중이거나 배포된 영상을 건드리지 않습니다.
   - `published`로는 수동 전환할 수 없습니다(`ALLOWED_TRANSITIONS`). 여러 글을 한꺼번에 승인하는 버튼(일괄 승인)은 만들지 않습니다. 예외는 아래 "초안 자동 승인" 스위치로, 글마다 `approveDraft`를 따로 거칩니다.
   - 초안 자동 승인(12d, `settings.draft_auto_approve`, 기본 꺼짐, 검수 큐 화면의 버튼)이 켜져 있으면 워커가 같은 `approveDraft`로 승인합니다(`autoApproveDrafts`). 한 번도 승인된 적 없는 검수 대기 초안만, 점검 5종 통과와 영문 slug가 있을 때만 하고, 승인자는 `자동 승인`입니다. 하루 발행 상한은 그대로입니다.
   - "업데이트 필요" 글은 검수 큐 맨 위에 보이고, "검토 시작"으로 검수 대기로 옮긴 뒤 다시 승인합니다. 가격 점검은 검수 대기·업데이트 필요 글의 상품도 점검해 기준일을 갱신하고(상태는 바꾸지 않음), 6일 넘게 점검하지 못한 상품을 먼저 봅니다. 검색에서 못 찾은 상품은 `products.price_check_missed_at`만 남겨 뒤로 보내고 `last_checked_at`은 그대로 둡니다.

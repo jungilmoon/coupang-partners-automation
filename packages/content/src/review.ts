@@ -1,7 +1,7 @@
 // Review workflow for the admin (step 5): load a draft with its checks, edit it, approve it into a
 // publish slot, and move posts between statuses. Checks always run on the server from DB values.
 import { schema, type PostStatus, type ProductSource } from "@repo/db";
-import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { allChecksPassed, runChecks, type CheckResult } from "./checks";
 import { kstDate, loadExistingPostTexts, type ContentDb } from "./db";
 import { GuideDraftSchema, type GuideDraft } from "./draft-schema";
@@ -256,7 +256,10 @@ export async function approveDraft(
   const result = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('publish-slots'))`);
     const { dailyPublishLimit } = await getSettings(tx);
-    const scheduledAt = await nextPublishSlot(tx as unknown as ContentDb, { now, limit: dailyPublishLimit });
+    const [current] = await tx.select({ publishedAt: schema.posts.publishedAt }).from(schema.posts).where(eq(schema.posts.id, postId));
+    // The limit is for new posts; a republication takes the next 10:00 KST.
+    const limit = current?.publishedAt ? Number.POSITIVE_INFINITY : dailyPublishLimit;
+    const scheduledAt = await nextPublishSlot(tx as unknown as ContentDb, { now, limit });
     const updated = await tx
       .update(schema.posts)
       .set({ status: "scheduled", scheduledAt, reviewedBy: reviewer, reviewedAt: now })
@@ -409,7 +412,7 @@ export async function reschedulePost(
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('publish-slots'))`);
     const { dailyPublishLimit } = await getSettings(tx);
     const used = (await slotCounts(tx as unknown as ContentDb, postId)).get(day) ?? 0;
-    if (used >= dailyPublishLimit) {
+    if (!post.publishedAt && used >= dailyPublishLimit) {
       throw new ReviewError(`${day}에는 이미 하루 발행 상한(${dailyPublishLimit}건)만큼 예약·발행된 글이 있습니다.`);
     }
     await tx.update(schema.posts).set({ scheduledAt: at }).where(and(eq(schema.posts.id, postId), eq(schema.posts.status, "scheduled")));
@@ -418,7 +421,8 @@ export async function reschedulePost(
 
 /**
  * Posts that use a publish slot, per KST day: scheduled posts by scheduled_at, plus every post
- * published that day whatever its status now (unpublishing must not free a slot).
+ * first published that day whatever its status now (unpublishing must not free a slot). A post that
+ * was published before and comes back after a review uses no slot: published_at keeps its first date.
  */
 async function slotCounts(db: ContentDb, excludePostId?: number): Promise<Map<string, number>> {
   const dayOf = (col: typeof schema.posts.scheduledAt | typeof schema.posts.publishedAt) =>
@@ -427,7 +431,7 @@ async function slotCounts(db: ContentDb, excludePostId?: number): Promise<Map<st
   const scheduled = await db
     .select({ day: dayOf(schema.posts.scheduledAt), n: sql<number>`count(*)::int` })
     .from(schema.posts)
-    .where(and(eq(schema.posts.status, "scheduled"), isNotNull(schema.posts.scheduledAt), notSelf))
+    .where(and(eq(schema.posts.status, "scheduled"), isNotNull(schema.posts.scheduledAt), isNull(schema.posts.publishedAt), notSelf))
     .groupBy(dayOf(schema.posts.scheduledAt));
   const published = await db
     .select({ day: dayOf(schema.posts.publishedAt), n: sql<number>`count(*)::int` })

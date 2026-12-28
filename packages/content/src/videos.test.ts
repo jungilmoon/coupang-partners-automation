@@ -508,6 +508,14 @@ describe("videos DB helpers", () => {
       expect(await videoOf(fryerId)).toMatchObject({ status: "failed", error: "LLM 출력 점검 실패", code: "AAA" });
     });
 
+    // 2026-12-28: a republished guide must not hide the video that is already on the platforms.
+    it.each(["rendering", "distributed"] as const)("leaves a %s video alone", async (status) => {
+      await saveVideoScript(db, { postId: fryerId, script: makeScript(fryerProducts), model: "m", now: NOW, random: () => 0 });
+      await setVideo(fryerId, { status });
+      expect(await markVideoFailed(db, fryerId, "x")).toBe(false);
+      expect(await videoOf(fryerId)).toMatchObject({ status, error: null });
+    });
+
     it("does nothing when the post has no video", async () => {
       await markVideoFailed(db, fryerId, "x");
       expect(await db.select().from(schema.videos)).toEqual([]);
