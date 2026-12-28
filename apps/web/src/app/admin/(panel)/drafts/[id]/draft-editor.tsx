@@ -91,6 +91,8 @@ export function DraftEditor(props: {
   draftError: string | null;
   initialNotes: string;
   initialSlug: string;
+  /** Published before: the address must not change. */
+  slugLocked: boolean;
   products: ProductInfo[];
   checks: CheckResult[];
   canApprove: boolean;
@@ -154,10 +156,11 @@ export function DraftEditor(props: {
               <input data-field="title" className="input" value={draft.title} onChange={(e) => update({ ...draft, title: e.target.value })} />
             </Field>
 
-            <Field label="주소(slug): 영문 소문자, 숫자, 하이픈만. 승인 전에 정합니다">
+            <Field label={props.slugLocked ? "주소(slug): 발행된 적이 있는 글이라 바꿀 수 없습니다" : "주소(slug): 영문 소문자, 숫자, 하이픈만. 승인 전에 정합니다"}>
               <input
                 name="slug"
-                className="input font-mono"
+                className={`input font-mono ${props.slugLocked ? "opacity-60" : ""}`}
+                readOnly={props.slugLocked}
                 value={slug}
                 pattern="[a-z0-9]+(-[a-z0-9]+)*"
                 onChange={(e) => {

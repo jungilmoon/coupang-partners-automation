@@ -207,6 +207,7 @@ describe("review", () => {
         type: "guide",
         priceBasisDate: "2026-11-25",
         editorNotes: null,
+        publishedAt: null,
         scheduledAt: null,
         reviewedBy: null,
         reviewedAt: null,
