@@ -1,5 +1,5 @@
 // 03:00 KST price check (docs/plan.md "배치 작업" 세부 규칙).
-import { schema } from "@repo/db";
+import { schema, type PostStatus } from "@repo/db";
 import { eq, inArray } from "drizzle-orm";
 import { CoupangApiError, RateLimitDeferredError } from "@repo/coupang";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,7 +48,15 @@ describe("runPriceCheck", () => {
     postId = post.id;
     productIds = await productIdsOfPost(db, postId);
     expect(productIds).toHaveLength(5);
+    // The seed's in-review post would add its own products to every count below.
+    await setStatus("winter-camping-guide", "draft");
   });
+
+  async function setStatus(slug: string, status: PostStatus) {
+    const p = await postBySlug(db, slug);
+    await db.update(schema.posts).set({ status }).where(eq(schema.posts.id, p.id));
+    return p.id;
+  }
 
   /** Links the post's products to the search fixture with the given DB prices. */
   async function matchAll(prices: number[] = FIXTURE.map((f) => f.price)) {
@@ -80,7 +88,7 @@ describe("runPriceCheck", () => {
     expect(deps.revalidate).not.toHaveBeenCalled();
   });
 
-  it("does not check products that are only in draft or in-review posts", async () => {
+  it("does not check products that are only in draft posts", async () => {
     const deps = makeDeps(db);
     const detail = await runPriceCheck(deps);
     expect(detail.checked).toBe(5);
@@ -123,7 +131,7 @@ describe("runPriceCheck", () => {
     const earbuds = await postBySlug(db, "wireless-earbuds-guide");
     await schedulePost(db, earbuds.id, new Date("2026-11-28T01:00:00Z"));
     await db.insert(schema.postProducts).values({ postId: earbuds.id, productId: productIds[0]!, rank: 6 });
-    const camping = await postBySlug(db, "winter-camping-guide"); // in_review
+    const camping = await postBySlug(db, "winter-camping-guide"); // draft
     await db.insert(schema.postProducts).values({ postId: camping.id, productId: productIds[0]!, rank: 6 });
     const deps = makeDeps(db);
 
@@ -138,7 +146,7 @@ describe("runPriceCheck", () => {
     const scheduled = await postById(db, earbuds.id);
     expect(scheduled.status).toBe("needs_update");
     expect(scheduled.scheduledAt).toBeNull();
-    expect((await postById(db, camping.id)).status).toBe("in_review");
+    expect((await postById(db, camping.id)).status).toBe("draft");
     expect((await productById(db, productIds[0]!)).price).toBe(89000);
     expect(deps.revalidate).toHaveBeenCalledTimes(1);
   });
@@ -188,6 +196,39 @@ describe("runPriceCheck", () => {
     for (const i of [0, 1, 3]) {
       expect((await productById(db, productIds[i]!)).lastCheckedAt?.toISOString()).not.toBe(NOW.toISOString());
     }
+  });
+
+  // 2026-12-28: posts sent to review were left out, so their basis date could never recover.
+  it.each(["in_review", "needs_update"] as const)("keeps a post in %s fresh without changing its status", async (status) => {
+    await matchAll([15000, 54900, 129000, 74500, 239000]); // big change
+    await setStatus("air-fryer-guide", status);
+    const detail = await runPriceCheck(makeDeps(db));
+    expect(detail).toMatchObject({ checked: 5, notFound: 0, flagged: 0 });
+    expect(await postById(db, postId)).toMatchObject({ status, priceBasisDate: NOW_KST_DATE });
+  });
+
+  it("sends a product that was not found to the back of the queue, without moving its check date", async () => {
+    await runPriceCheck(makeDeps(db), { maxProducts: 2 });
+    const missed = productIds.slice(0, 2);
+    for (const id of missed) {
+      expect(await productById(db, id)).toMatchObject({ priceCheckMissedAt: NOW });
+      expect((await productById(db, id)).lastCheckedAt?.toISOString()).not.toBe(NOW.toISOString());
+    }
+    await runPriceCheck(makeDeps(db), { maxProducts: 3 });
+    for (const id of productIds) expect((await productById(db, id)).priceCheckMissedAt).not.toBeNull();
+  });
+
+  it("checks the stale products of a post in review first, but not again every day when they are not found", async () => {
+    const reviewIds = await productIdsOfPost(db, await setStatus("winter-camping-guide", "in_review"));
+    const stale = new Date("2026-11-19T00:00:00Z");
+    await setProduct(db, reviewIds[0]!, { lastCheckedAt: stale });
+    for (const id of productIds) await setProduct(db, id, { lastCheckedAt: new Date("2026-11-10T00:00:00Z") });
+
+    await runPriceCheck(makeDeps(db), { maxProducts: 1 });
+    expect((await productById(db, reviewIds[0]!)).priceCheckMissedAt).toEqual(NOW);
+
+    await runPriceCheck(makeDeps(db), { maxProducts: 1 });
+    expect((await productById(db, productIds[0]!)).priceCheckMissedAt).toEqual(NOW);
   });
 
   it("defaults to at most 10 products per run", async () => {

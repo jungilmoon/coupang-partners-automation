@@ -66,7 +66,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## 수동 상품 (`@repo/content/src/manual-products.ts`, 9-2단계)
 - 쿠팡 API 최종 승인 전에는 관리자가 쿠팡 상품 페이지를 보고 상품을 직접 등록합니다(`products.source = "manual"`). 쿠팡 페이지를 읽어 오는 코드는 만들지 않고, 수동 상품에는 이미지를 넣지 않습니다.
 - 링크는 파트너스 사이트에서 만든 `link.coupang.com/a/...`, `coupa.ng/...`만 받습니다(`isPartnersLink`). 일반 상품 페이지 주소는 수수료가 없어서 받지 않습니다.
-- 수동 상품의 가격은 "가격 확인"(`recheckManualPrice`)으로만 갱신합니다. API 가격 점검과 같은 규칙(10% 이상 변동이나 품절이면 발행 글을 업데이트 필요로)을 씁니다.
+- 수동 상품의 가격은 "가격 확인"(`recheckManualPrice`)으로만 갱신합니다. 초안 검토 화면에서는 API 상품도 같은 버튼으로 확인합니다(2026-12-28, 검색에서 못 찾는 상품 때문에 기준일이 잠기는 문제). "쿠팡에서 보기"는 제휴 링크가 아닌 일반 상품 주소(`coupangPageUrl`)입니다. API 가격 점검과 같은 규칙(10% 이상 변동이나 품절이면 발행 글을 업데이트 필요로)을 씁니다.
 - 수동 글은 `createManualPost`로 `products_collected` 상태로 만들고, 초안은 기존 `generate-drafts` 작업이 씁니다.
 - 운영 DB에는 시드를 하지 않으므로, 워커가 시작할 때 guide 프롬프트가 없으면 v1을 넣습니다(`apps/worker/src/prompts.ts`).
 
@@ -198,7 +198,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 승인은 `approveDraft()` 하나로만 합니다. 서버에서 점검 5종을 다시 하고, 통과하면 하루 발행 상한(`settings`) 안의 가장 빠른 10:00 KST에 예약합니다.
   - `published`로는 수동 전환할 수 없습니다(`ALLOWED_TRANSITIONS`). 여러 글을 한꺼번에 승인하는 버튼(일괄 승인)은 만들지 않습니다. 예외는 아래 "초안 자동 승인" 스위치로, 글마다 `approveDraft`를 따로 거칩니다.
   - 초안 자동 승인(12d, `settings.draft_auto_approve`, 기본 꺼짐, 검수 큐 화면의 버튼)이 켜져 있으면 워커가 같은 `approveDraft`로 승인합니다(`autoApproveDrafts`). 한 번도 승인된 적 없는 검수 대기 초안만, 점검 5종 통과와 영문 slug가 있을 때만 하고, 승인자는 `자동 승인`입니다. 하루 발행 상한은 그대로입니다.
-  - "업데이트 필요" 글은 검수 큐 맨 위에 보이고, "검토 시작"으로 검수 대기로 옮긴 뒤 다시 승인합니다. 가격 점검은 이런 글의 기준일도 갱신합니다.
+  - "업데이트 필요" 글은 검수 큐 맨 위에 보이고, "검토 시작"으로 검수 대기로 옮긴 뒤 다시 승인합니다. 가격 점검은 검수 대기·업데이트 필요 글의 상품도 점검해 기준일을 갱신하고(상태는 바꾸지 않음), 6일 넘게 점검하지 못한 상품을 먼저 봅니다. 검색에서 못 찾은 상품은 `products.price_check_missed_at`만 남겨 뒤로 보내고 `last_checked_at`은 그대로 둡니다.
 - `cacheComponents` 때문에 세션이나 DB를 읽는 부분은 `<Suspense>` 안에 둡니다. 패널 레이아웃이 children을 감쌉니다.
 - `src/lib/db.ts`(`getDb()`)는 서버 전용입니다. 클라이언트 컴포넌트에서는 `@repo/content`와 `@repo/db`를 `import type`으로만 씁니다.
 

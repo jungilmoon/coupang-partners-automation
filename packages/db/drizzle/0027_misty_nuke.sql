@@ -1,0 +1,1 @@
+ALTER TABLE "products" ADD COLUMN "price_check_missed_at" timestamp with time zone;
