@@ -28,6 +28,10 @@ export function extractMoney(text: string): number[] {
   return [...text.matchAll(MONEY_RE)].map((m) => parseMoney(m[1]!));
 }
 
+/** Any amount of money, in digits or in Korean numerals ("구천구백 원"). For texts that may not carry a price at all. */
+export const hasMoney = (text: string): boolean =>
+  extractMoney(text).length > 0 || /[만천]\s*원/.test(text) || /[일이삼사오육칠팔구]*[십백천만][일이삼사오육칠팔구십백천만]*\s*원(?![단형통목두료산])/.test(text);
+
 export function extractNumbers(text: string): number[] {
   return [...text.matchAll(NUMBER_RE)].map((m) => toNumber(m[0]));
 }

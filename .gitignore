@@ -46,3 +46,4 @@ Thumbs.db
 # Operator voice recordings for TTS cloning (personal data, never committed)
 /moon_voice.*
 /voice-samples/
+__pycache__/

@@ -13,7 +13,7 @@ import { buildVideoScriptUserMessage } from "@repo/video";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockLlm } from "../llm";
-import { NOW, createSeededDb, postBySlug, productIdsOfPost, type TestDb } from "../test-helpers";
+import { NOW, createSeededDb, postBySlug, productIdsOfPost, withProductPhotos, type TestDb } from "../test-helpers";
 import { runGenerateVideoScript, videoScriptMode } from "./video-script";
 
 const CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{3}$/;
@@ -220,43 +220,63 @@ describe("createMockLlm for video scripts (LLM_MOCK)", () => {
 describe("ad-style scripts (2026-12-29)", () => {
   let db: TestDb;
   let postId: number;
+  let photos: Awaited<ReturnType<typeof withProductPhotos>>;
   beforeEach(async () => {
     db = await createSeededDb();
     postId = (await postBySlug(db, "air-fryer-guide")).id;
+    photos = await withProductPhotos(db, postId);
   });
   const video = async () => (await db.select().from(schema.videos).where(eq(schema.videos.postId, postId)))[0]!;
 
   it("is the default: Claude writes a script with a shot list, and the look is stored", async () => {
-    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId });
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: photos }, { postId });
     const v = await video();
     expect(v).toMatchObject({ style: "ad_a", llmModel: "mock-llm", hookType: "llm" });
     const script = VideoScriptSchema.parse(v.scriptJson);
-    expect(script.ad?.shots).toHaveLength(script.scenes.length);
+    expect(script.scenes.map((s) => s.kind)).toEqual(["intro", "compare", "compare", "compare", "compare", "product", "summary"]);
+    expect(script.ad?.frames).toHaveLength(7);
   });
 
   it("follows the saved setting, and a choice for one video wins over it", async () => {
     await setVideoStyleSetting(db, "ad_b");
-    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId });
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: photos }, { postId });
     expect((await video()).style).toBe("ad_b");
-    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => LATER }, { postId, style: "ad_a" });
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => LATER, fetch: photos }, { postId, style: "ad_a" });
     expect((await video()).style).toBe("ad_a");
   });
 
   it("falls back to the free classic script and tells the operator when the ad script fails", async () => {
     const notify = vi.fn(async () => {});
     const llm: LlmClient = { model: "broken", complete: vi.fn(async () => Promise.reject(new Error("LLM down"))) };
-    const detail = await runGenerateVideoScript({ db, llm, now: () => NOW, notify }, { postId });
+    const detail = await runGenerateVideoScript({ db, llm, now: () => NOW, notify, fetch: photos }, { postId });
     expect(detail).toMatchObject({ adFallback: 1 });
     expect(await video()).toMatchObject({ style: "classic", llmModel: "guide-assembly", status: "script" });
     expect(notify).toHaveBeenCalledWith("광고형 대본 실패", expect.stringContaining("LLM down"));
   });
 
+  it("is about one product, never one whose photo was blinded", async () => {
+    const [first, second] = await productIdsOfPost(db, postId);
+    await db.update(schema.products).set({ videoImageOptOut: true }).where(eq(schema.products.id, first!));
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: photos }, { postId });
+    const used = VideoScriptSchema.parse((await video()).scriptJson).scenes.flatMap((s) => (s.kind === "product" ? [s.productId] : []));
+    expect(used).toEqual([second]);
+  });
+
+  it("without a usable photo it makes the classic video, before any LLM call", async () => {
+    const notify = vi.fn(async () => {});
+    const llm: LlmClient = { model: "unused", complete: vi.fn() };
+    await runGenerateVideoScript({ db, llm, now: () => NOW, notify, fetch: async () => new Response("", { status: 404 }) }, { postId });
+    expect(await video()).toMatchObject({ style: "classic", status: "script" });
+    expect(llm.complete).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith("광고형 대본 실패", expect.stringContaining("상품 사진"));
+  });
+
   it("switches a video between plan A and B, but not a classic script to an ad", async () => {
-    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId });
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: photos }, { postId });
     const { id } = await video();
     await setVideoStyle(db, { videoId: id, style: "ad_b", now: LATER });
     expect((await video()).style).toBe("ad_b");
-    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId, style: "classic" });
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: photos }, { postId, style: "classic" });
     await expect(setVideoStyle(db, { videoId: id, style: "ad_a", now: LATER })).rejects.toThrow(/장면 지시/);
   });
 });

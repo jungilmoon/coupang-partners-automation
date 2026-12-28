@@ -4,7 +4,7 @@
 import { schema, type VideoStatus } from "@repo/db";
 import { and, asc, count, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { checkForbiddenWords, extractMoney, extractNumbers } from "./checks";
+import { checkForbiddenWords, extractNumbers, hasMoney } from "./checks";
 import type { ContentDb } from "./db";
 import { ReferenceAnalysisSchema, kstDayStart } from "./references";
 import { isCoupangImageUrl } from "./coupang-image";
@@ -131,7 +131,7 @@ export function validateVideoScript(raw: unknown, input: VideoScriptInput): Vide
   if (sec > VIDEO_SCRIPT_MAX_SEC) issues.push(`내레이션이 너무 깁니다(약 ${sec}초, 최대 ${VIDEO_SCRIPT_MAX_SEC}초).`);
 
   const body = scriptText(script);
-  if (extractMoney(body).length > 0 || /[만천]\s*원/.test(body)) {
+  if (hasMoney(body)) {
     issues.push("영상에는 가격을 넣지 않습니다(가격은 바뀌지만 영상은 남습니다).");
   }
   const allowed = new Set(extractNumbers([input.post.title, ...input.products.map((p) => p.name)].join("\n")));
@@ -293,15 +293,18 @@ const publicColumns = {
 };
 const publicWhere = and(eq(schema.posts.status, "published"), eq(schema.posts.type, "guide"), ne(v.status, "failed"));
 
-export async function getPublicVideo(db: ContentDb, code: string): Promise<PublicVideo | null> {
+export async function getPublicVideo(db: ContentDb, code: string): Promise<(PublicVideo & { /** The products the video shows (an ad shows one). */ productIds: number[] }) | null> {
   const normalized = normalizeVideoCode(code);
   if (!normalized) return null;
   const [row] = await db
-    .select(publicColumns)
+    .select({ ...publicColumns, script: v.scriptJson })
     .from(v)
     .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
     .where(and(eq(v.code, normalized), publicWhere));
-  return row ?? null;
+  if (!row) return null;
+  const { script, ...video } = row;
+  const scenes = VideoScriptSchema.safeParse(script).data?.scenes ?? [];
+  return { ...video, productIds: scenes.flatMap((s) => (s.productId === undefined ? [] : [s.productId])) };
 }
 
 export async function listPublicVideos(db: ContentDb, { limit = 50 }: { limit?: number } = {}): Promise<PublicVideo[]> {
@@ -411,6 +414,8 @@ export const VideoVoiceSchema = z.strictObject({
   scenes: z
     .array(z.strictObject({ index: z.number().int().min(0), startMs: z.number().int().min(0), durationMs: z.number().int().positive() }))
     .min(1),
+  /** Ad scripts: the fixed closing line (AD_OUTRO_TEXT), read over the last screen after totalMs. */
+  outro: z.strictObject({ startMs: z.number().int().positive(), durationMs: z.number().int().positive() }).optional(),
 });
 export type VideoVoice = z.infer<typeof VideoVoiceSchema>;
 

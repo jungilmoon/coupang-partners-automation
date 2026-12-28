@@ -540,6 +540,7 @@ describe("videos DB helpers", () => {
         createdAt: new Date("2026-11-26T00:00:00Z"),
         rendered: false,
         youtubeId: null,
+        productIds: makeScript(fryerProducts).scenes.flatMap((s) => (s.productId === undefined ? [] : [s.productId])),
       });
     });
 

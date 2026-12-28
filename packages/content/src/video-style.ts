@@ -13,3 +13,6 @@ export const isAdStyle = (v: VideoStyle | null | undefined): boolean => v === "a
 
 /** Shown on every staged scene: the person and the situation are not real. */
 export const AD_SCENE_LABEL = "연출된 장면 · AI 생성";
+
+/** Said and shown on the last screen of every ad (one product only): fixed text, never the model's (2026-12-29). */
+export const AD_OUTRO_TEXT = "다른 제품과 비교는 프로필 링크에서 확인하세요!";

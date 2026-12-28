@@ -4,6 +4,8 @@
 // Ad styles: the worker draws the AI person pictures first (and, for plan B, one paid clip). Plan B
 // falls back to plan A, and plan A to the classic look; the operator is told either way.
 import {
+  AD_CLIP_STARTS,
+  AD_HERO_SCENE,
   CLIP_UNCONFIRMED,
   RenderManifestSchema,
   adClipPrompt,
@@ -88,7 +90,7 @@ async function prepareAdAssets(
   if (video.style !== "ad_b") return { ...assets, clipScene: null };
   if (assets.clipScene !== null) return assets;
   const { frames } = assets;
-  const start = [`${plan.heroScene}-a`, "0-a"].find((id) => frames.includes(id));
+  const start = AD_CLIP_STARTS.find((id) => frames.includes(id));
   if (!deps.clips || !deps.presign || !start) {
     await tell("B안 대신 A안으로 제작", "Higgsfield API 키가 없어 AI 영상 장면을 만들지 못했습니다.");
     return assets;
@@ -113,7 +115,7 @@ async function prepareAdAssets(
       onSubmitted: remember,
     });
     await deps.storage.put(keys.adClip, mp4, "video/mp4");
-    assets = { ...assets, clipScene: plan.heroScene };
+    assets = { ...assets, clipScene: AD_HERO_SCENE };
     // Saved at once: a paid clip must survive a failed dispatch.
     await saveAdAssets(deps.db, { videoId: video.id, renderId, assets });
   } catch (e) {

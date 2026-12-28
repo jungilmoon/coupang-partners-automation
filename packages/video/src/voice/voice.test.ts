@@ -1,6 +1,6 @@
 // Step 11-2: narration with Google Cloud TTS (free tier) and upload to R2. Fake fetch only.
 import { PGlite } from "@electric-sql/pglite";
-import { TTS_DAILY_CALL_LIMIT, ttsUsage, type VideoScript } from "@repo/content";
+import { AD_OUTRO_TEXT, TTS_DAILY_CALL_LIMIT, ttsUsage, type VideoScript } from "@repo/content";
 import { schema } from "@repo/db";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -122,6 +122,18 @@ describe("synthesizeVoice", () => {
     expect(voice.totalMs).toBe(5 * 1000 + 4 * SCENE_PAUSE_MS);
     expect(voice).toMatchObject({ voice: "ko-KR-Chirp3-HD-Orus", sampleRate: RATE });
     expect(pcmDurationMs(parseWav(wav).data, RATE)).toBe(voice.totalMs);
+  });
+
+  it("an ad script gets the fixed comparison line after its last scene", async () => {
+    const tts = fakeTts(1000);
+    const moment = "She looks at the counter with both hands on it";
+    const ad = { person: "woman_30s" as const, place: "kitchen" as const, cover: moment, frames: Array<string>(7).fill(moment), useLoop: false };
+    const { wav, voice } = await synthesizeVoice({ db, tts, script: { ...script, ad }, now: NOW });
+    expect(tts.texts.at(-1)).toBe(AD_OUTRO_TEXT);
+    expect(voice.scenes).toHaveLength(5);
+    expect(voice.outro).toEqual({ startMs: voice.totalMs + SCENE_PAUSE_MS, durationMs: 1000 });
+    expect(pcmDurationMs(parseWav(wav).data, RATE)).toBe(voice.totalMs + SCENE_PAUSE_MS + 1000);
+    expect(await ttsUsage(db, NOW)).toEqual({ today: 6, month: 6 });
   });
 
   it("records every call in api_usage before sending it", async () => {

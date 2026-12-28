@@ -40,7 +40,7 @@ export const RenderManifestSchema = z.strictObject({
   voiceKey: z.string().min(1),
   /** One entry per scene plus the end card; null where no background was made. */
   backdropKeys: z.array(z.string().min(1).nullable()),
-  /** Ad-style videos: the AI pictures that exist (ids like "0-a", "cover") and whether there is a clip. */
+  /** Ad-style videos: the AI pictures that exist (ids like "shock", "cover") and whether there is a clip. */
   ad: z.strictObject({ frames: AdAssetsSchema.shape.frames.min(1), clip: z.boolean() }).optional(),
 });
 export type RenderManifest = z.infer<typeof RenderManifestSchema>;
@@ -69,6 +69,21 @@ export function verifyRenderCallback(secret: string, body: string, signature: st
 
 const v = schema.videos;
 
+/** Coupang API images of a post's products (rank order), except products a seller asked us to blind. */
+async function postProductImages(db: ContentDb, postId: number) {
+  const products = await db
+    .select({ id: schema.products.id, name: schema.products.name, imageUrl: schema.products.imageUrl, optOut: schema.products.videoImageOptOut })
+    .from(schema.postProducts)
+    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .where(eq(schema.postProducts.postId, postId))
+    .orderBy(asc(schema.postProducts.rank));
+  const usable = products.flatMap((p) => (p.imageUrl && !p.optOut && isCoupangImageUrl(p.imageUrl) ? [{ productId: p.id, url: p.imageUrl }] : []));
+  return { names: products.map((p) => p.name), usable };
+}
+
+/** The photos an ad may be built around, best rank first. */
+export const listAdPhotoCandidates = async (db: ContentDb, postId: number): Promise<{ productId: number; url: string }[]> => (await postProductImages(db, postId)).usable;
+
 export async function getVideoForRender(db: ContentDb, videoId: number) {
   if (!Number.isInteger(videoId)) return null;
   const [row] = await db
@@ -78,18 +93,11 @@ export async function getVideoForRender(db: ContentDb, videoId: number) {
     .where(eq(v.id, videoId));
   if (!row) return null;
   const x = row.video;
-  // Coupang API images of the post's products, except products a seller asked us to blind.
-  const products = await db
-    .select({ id: schema.products.id, name: schema.products.name, imageUrl: schema.products.imageUrl, optOut: schema.products.videoImageOptOut })
-    .from(schema.postProducts)
-    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
-    .where(eq(schema.postProducts.postId, x.postId))
-    .orderBy(asc(schema.postProducts.rank));
-  const productImages: Record<number, string> = {};
-  for (const p of products) if (p.imageUrl && !p.optOut && isCoupangImageUrl(p.imageUrl)) productImages[p.id] = p.imageUrl;
+  const images = await postProductImages(db, x.postId);
+  const productImages: Record<number, string> = Object.fromEntries(images.usable.map((p) => [p.productId, p.url]));
   return {
     productImages,
-    productNames: products.map((p) => p.name),
+    productNames: images.names,
     id: x.id,
     code: x.code,
     postId: x.postId,

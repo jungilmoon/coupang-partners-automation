@@ -11,6 +11,7 @@ import {
   checkPriceBasis,
   checkSimilarity,
   FORBIDDEN_WORDS,
+  hasMoney,
   runChecks,
   type CheckResult,
 } from "./index";
@@ -222,6 +223,11 @@ describe("checkNumbers", () => {
     // productIds 101..103 are not in any input text, but they are not LLM prose.
     expect(checkNumbers(makeDraft(), input).passed).toBe(true);
   });
+});
+
+describe("hasMoney", () => {
+  it.each(["9,900원", "구천구백 원", "구천구백 원인데", "구천구백원인데요", "오백 원인", "만 원대"])("finds %s", (t) => expect(hasMoney(t)).toBe(true));
+  it.each(["백 원형 접시", "한 장이면 끝", "원인을 찾아요"])("leaves %s", (t) => expect(hasMoney(t)).toBe(false));
 });
 
 describe("checkSimilarity", () => {

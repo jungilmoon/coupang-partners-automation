@@ -2,12 +2,13 @@
 // measured voice timing. Pure: no network, no React. The disclosure is the fixed DISCLOSURE_TEXT
 // (the schema accepts nothing else), and there is no price or product id in the render input.
 import { z } from "zod";
-import { extractMoney } from "./checks";
+import { hasMoney } from "./checks";
 import { isCoupangImageUrl } from "./coupang-image";
 import { DISCLOSURE_TEXT } from "./disclosure";
 import { backdropPrompt, isKnownBackdrop } from "./video-backdrops";
 import { SCENE_ICONS, pickSceneIcon } from "./video-icons";
-import { isAdStyle, type VideoStyle } from "./video-style";
+import { AD_FRAMES, AD_SCENES } from "./video-ad";
+import { AD_OUTRO_TEXT, isAdStyle, type VideoStyle } from "./video-style";
 import { VIDEO_SCENE_KINDS, VideoStateError, type VideoScript, type VideoVoice } from "./videos";
 
 import {
@@ -22,6 +23,9 @@ import {
 
 export { isCoupangImageUrl };
 export { DISCLOSURE_MIN_MS, END_CARD_MS, RENDER_FPS, RENDER_HEIGHT, RENDER_MAX_MS, RENDER_WIDTH, SUBTITLE_MAX_CHARS };
+
+/** The last screen stays this long after the closing line. */
+const OUTRO_TAIL_MS = 700;
 
 const SubtitleSchema = z.strictObject({ text: z.string().min(1), startMs: z.number().int().min(0), durationMs: z.number().int().positive() });
 
@@ -56,18 +60,21 @@ export const RenderPropsSchema = z.strictObject({
       }),
     )
     .min(1),
-  /** Ad-style videos: how each scene's pictures move and which scene is a video clip (plan B). */
+  /** The closing line over the last screen (one-product scripts); no other text is accepted. */
+  outro: z.strictObject({ text: z.literal(AD_OUTRO_TEXT), startMs: z.number().int().positive(), durationMs: z.number().int().positive() }).optional(),
+  /** Ad-style videos: the pictures each scene moves through and which scene is a video clip (plan B). */
   ad: z
     .strictObject({
-      motions: z.array(z.enum(["loop", "once"])).min(1),
+      moves: z.array(z.strictObject({ frames: z.array(z.enum([...AD_FRAMES, "cover"])), loop: z.boolean() })).min(1),
       clipScene: z.number().int().min(0).nullable(),
     })
     .optional(),
 })
   // Second net behind validateVideoScript: a hand-made render file must not put a price on screen.
   .superRefine((p, ctx) => {
+    if (p.ad && !p.outro) ctx.addIssue({ code: "custom", message: "광고형 영상에는 비교 안내 음성이 필요합니다. 음성을 다시 만드세요." });
     const texts = [p.hook, ...p.scenes.flatMap((s) => [s.caption, s.narration, ...s.subtitles.map((x) => x.text)])];
-    if (texts.some((t) => extractMoney(t).length > 0 || /[만천]\s*원/.test(t))) {
+    if (texts.some(hasMoney)) {
       ctx.addIssue({ code: "custom", message: "영상에는 가격을 넣지 않습니다(가격은 바뀌지만 영상은 남습니다)." });
     }
   });
@@ -131,7 +138,10 @@ export function buildRenderProps({
   if (voice.scenes.length !== script.scenes.length) {
     throw new VideoStateError("음성 장면 수가 대본과 맞지 않습니다. 음성을 다시 만드세요.");
   }
-  const totalMs = voice.totalMs + END_CARD_MS;
+  const outro = script.ad ? voice.outro : undefined;
+  if (script.ad && !outro) throw new VideoStateError("마지막 비교 안내 음성이 없습니다. 음성을 다시 만드세요.");
+  const endCardMs = Math.max(END_CARD_MS, outro ? outro.startMs + outro.durationMs + OUTRO_TAIL_MS - voice.totalMs : 0);
+  const totalMs = voice.totalMs + endCardMs;
   if (totalMs > RENDER_MAX_MS) {
     throw new VideoStateError(`영상이 ${(totalMs / 1000).toFixed(1)}초로 60초를 넘습니다. 대본을 줄이세요.`);
   }
@@ -164,9 +174,10 @@ export function buildRenderProps({
     width: RENDER_WIDTH,
     height: RENDER_HEIGHT,
     voiceMs: voice.totalMs,
-    endCardMs: END_CARD_MS,
+    endCardMs,
+    ...(outro ? { outro: { text: AD_OUTRO_TEXT, ...outro } } : {}),
     durationInFrames: Math.ceil((totalMs / 1000) * RENDER_FPS),
     scenes,
-    ...(isAdStyle(style) && script.ad ? { ad: { motions: script.ad.shots.map((s) => s.motion), clipScene } } : {}),
+    ...(isAdStyle(style) && script.ad ? { ad: { moves: AD_SCENES.map((s) => ({ frames: [...s.frames], loop: s.step === "use" && script.ad!.useLoop })), clipScene } } : {}),
   });
 }

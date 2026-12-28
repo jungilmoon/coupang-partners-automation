@@ -319,7 +319,7 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
   // Voice content
   if (transcript === null) items.push(item("voice", "skip", `받아쓰기를 하지 못했습니다${input.aiNote ? `(${input.aiNote})` : ""}.`));
   else {
-    const expected = script.scenes.map((s) => s.narration).join(" ");
+    const expected = [...script.scenes.map((s) => s.narration), ...(props.outro ? [props.outro.text] : [])].join(" ");
     const ratio = textMatchRatio(expected, transcript);
     const heard = plain(transcript);
     const heardLinked = linkSounds(heard);

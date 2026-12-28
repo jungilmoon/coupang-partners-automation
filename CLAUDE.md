@@ -101,12 +101,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
 - **광고형 영상(2026-12-29 운영자 결정, `video-ad.ts`, `video-style.ts`, `@repo/video/src/ad`, `packages/render/src/AdScenes.tsx`, `packages/render/python/motion.py`)**
   - 방식은 `ad_a`(A안, 기본), `ad_b`(B안), `classic`(기존 모션 그래픽) 셋입니다. 기본값은 `settings.video_style`(영상 화면에서 고르면 유지, 자동 생성도 따름), 영상별 값은 `videos.style`입니다.
-  - 대본은 Claude가 씁니다(`generateAdScript`, 최대 2번 호출). `script.ad`에 인물·장소(고정 목록)와 장면별 영어 동작이 들어가고 화면에는 나오지 않습니다. 첫 장면은 3초 안의 후킹이고, 써 본 척하는 표현은 거부합니다(`adScriptIssues`). 실패하면 `classic` 조립 대본으로 만들고 알립니다. 상품 5개까지입니다.
-  - AI 인물 그림은 Cloudflare FLUX.2 klein(`createAdImages`, 하루 45장, 영상당 최대 11장)입니다. 동작 문장은 `adActionIssue`(영어만, 숫자·상표·글자·어린이·상품 이름 금지)를 통과해야 합니다. 하루 3편이 자동 중지 기준(80%) 아래여야 하고 워커 테스트가 확인합니다.
+  - 영상 하나는 **상품 하나**만 다룹니다(`ad-single-product`). 워커가 `pickAdProduct`로 글의 상품 사진(블라인드 제외)을 메모리로만 받아 흰 배경·윤곽·크기·선명도를 점수 매기고, 비슷하면 글의 순서를 따릅니다. 쓸 사진이 없으면 `classic`으로 만듭니다.
+  - 장면은 `AD_SCENES` 7개로 고정입니다: 후킹 → 상황 → 하던 방법의 불편 → 집기 → 쓰기 → 상품 공개 → 특징(그 뒤 템플릿의 프로필 링크). 상품 이름은 상품 공개 전에 말하지 않습니다. 글자는 읽는 자막 대신 `caption`을 크고 짧은 두 줄로 넣습니다(`ad-text.ts`).
+  - 화면은 **한 자리에서 끊지 않고 찍은 것처럼** 이어집니다. 연속된 순간 7장(`AD_FRAMES`)을 첫 그림과 바로 앞 그림을 보고 이어 그리고(`generateAdFrames`), 장면은 앞 장면이 끝난 그림에서 시작합니다(`motion.py`의 `timeline`). 못 그린 그림은 앞 그림으로 대신합니다. 장면 사이에 화면 전환 효과를 넣지 않습니다. 상품은 웃는 인물 앞에 나타나 특징 장면으로 이어집니다.
+  - 마지막 화면의 "다른 제품과 비교는 프로필 링크에서 확인하세요!"(`AD_OUTRO_TEXT`)는 음성(`voice.outro`)과 글자로 반드시 들어가는 고정 문구입니다(2026-12-29 운영자 요청). 없으면 렌더링 입력이 거부됩니다. 표지와 코드 화면 배치는 기존 방식과 같습니다.
+  - 대본은 Claude가 씁니다(`generateAdScript`, 초안 최대 2번 + 흐름 다듬기 1번. 다듬은 대본이 검사에 걸리면 초안을 씁니다). `script.ad`에 인물·장소(고정 목록)와 순간별 영어 동작이 들어가고 화면에는 나오지 않습니다. 첫 장면은 3초 안의 후킹이고, 써 본 척하는 표현은 거부합니다(`adScriptIssues`). 실패하면 `classic` 조립 대본으로 만들고 알립니다.
+  - AI 인물 그림은 Cloudflare FLUX.2 klein(`createAdImages`, 하루 45장, 영상당 최대 8장)입니다. 동작 문장은 `adActionIssue`(영어만, 숫자·상표·글자·어린이·상품 이름 금지)를 통과해야 합니다. 하루 4편이 자동 중지 기준(80%) 아래여야 하고 워커 테스트가 확인합니다.
   - 그림과 유료 영상은 R2에 두고 `videos.ad_assets`(장면 지시의 해시)로 다시 렌더링할 때 재사용합니다. 새로 그리려면 "AI 장면 새로 그려서 렌더링"을 누릅니다.
-  - B안은 `heroScene` 하나를 Higgsfield API(Seedance 2.5, 5초, 소리 없음, 하루 3회)로 만듭니다. **구독 크레딧과 별도인 달러 선불이고** 키(`HIGGSFIELD_API_KEY_ID`, `HIGGSFIELD_API_KEY_SECRET`)가 없거나 실패하면 A안으로 만들고 알립니다. 접수 번호를 `ad_assets.clipRequest`에 먼저 저장하고 다음 렌더링은 그 접수를 이어서 확인합니다. 응답을 모르는 요청(`CLIP_UNCONFIRMED`)은 자동으로 다시 보내지 않습니다(중복 결제 방지). AI 그림을 못 만들면 `classic`으로 만듭니다.
+  - B안은 쓰기 장면(`AD_HERO_SCENE`) 하나를 Higgsfield API(Seedance 2.5, 5초, 소리 없음, 하루 3회)로 만듭니다. **구독 크레딧과 별도인 달러 선불이고** 키(`HIGGSFIELD_API_KEY_ID`, `HIGGSFIELD_API_KEY_SECRET`)가 없거나 실패하면 A안으로 만들고 알립니다. 접수 번호를 `ad_assets.clipRequest`에 먼저 저장하고 다음 렌더링은 그 접수를 이어서 확인합니다. 응답을 모르는 요청(`CLIP_UNCONFIRMED`)은 자동으로 다시 보내지 않습니다(중복 결제 방지). AI 그림을 못 만들면 `classic`으로 만듭니다.
   - 누끼와 동작 프레임은 GitHub Actions에서 OpenCV(`motion.py`)로 렌더링할 때만 만들고 저장하지 않습니다. 흰 배경이 아니거나 윤곽이 불확실하면 원본 사진 카드를 씁니다. 상품 사진 편집(누끼) 사용은 2026-12-29에 운영자가 확인했습니다.
-  - 모든 연출 장면(표지, 코드 화면, 공유 이미지 포함)에 `AD_SCENE_LABEL`("연출된 장면 · AI 생성")을 표시합니다. 상품 자체는 AI로 그리지 않습니다.
+  - AI 그림이 보이는 모든 구간(표지, 코드 화면, 공유 이미지 포함)에 `AD_SCENE_LABEL`("연출된 장면 · AI 생성")을 표시합니다. 상품 자체는 AI로 그리지 않습니다.
 - **그 밖의 영상 제작은 무료로 합니다(운영자 결정).**
   - 기존 방식(`classic`)의 대본은 가이드 글을 조립합니다(`assembleVideoScript`, LLM 호출 없음). Claude 대본은 `VIDEO_SCRIPT_MODE=llm`일 때만 씁니다.
   - 대본은 사람이 말하듯 씁니다(운영자 요청).

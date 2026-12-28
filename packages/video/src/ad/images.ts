@@ -2,7 +2,7 @@
 // FLUX.2 klein, free tier). The prompt is built here from fixed person/place sentences plus a checked
 // action sentence, so no product name, brand or free text can reach the model. Every call is
 // recorded in api_usage before it is sent and capped per KST day.
-import { adActionIssue, adFramePrompt, adFrameSpecs, type AdPlan, type ContentDb } from "@repo/content";
+import { adActionIssue, adFramePrompt, adFrameSpecs, type AdAssets, type AdPlan, type ContentDb } from "@repo/content";
 import jpeg from "jpeg-js";
 import { BACKDROP_PROVIDER, WorkersAiError } from "../backdrops/workers-ai";
 import { reserveDailyCall } from "../references/usage";
@@ -12,8 +12,8 @@ export const AD_IMAGE_ENDPOINT = "flux-2-klein-4b";
 export const AD_IMAGE_WIDTH = 864;
 export const AD_IMAGE_HEIGHT = 1536;
 /**
- * About 160 neurons a picture (26.05 per 512×512 output tile, 5.37 per input tile): 45 are about
- * 7,200 of the 10,000 free neurons a day. Three videos of 11 pictures stay under the 80% at which
+ * About 165 neurons a picture (26.05 per 512×512 output tile, 5.37 per input tile): 45 are about
+ * 7,400 of the 10,000 free neurons a day. Four videos of 8 pictures stay under the 80% at which
  * the automatic pipeline pauses.
  */
 export const AD_IMAGE_DAILY_LIMIT = 45;
@@ -23,8 +23,8 @@ const REFERENCE_MAX = 504;
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface AdImages {
-  /** A JPEG for the prompt; `reference` keeps the same person and room. */
-  generate(prompt: string, reference: Buffer | null): Promise<Buffer>;
+  /** A JPEG for the prompt; `references` (at most two) keep the same person, room and moment. */
+  generate(prompt: string, references: Buffer[]): Promise<Buffer>;
 }
 
 /** Shrinks a JPEG so its longer side is at most `max` pixels (area average). */
@@ -68,12 +68,12 @@ export function createAdImages({
   now?: () => Date;
 }): AdImages {
   return {
-    async generate(prompt, reference) {
+    async generate(prompt, references) {
       const form = new FormData();
       form.set("prompt", prompt);
       form.set("width", String(AD_IMAGE_WIDTH));
       form.set("height", String(AD_IMAGE_HEIGHT));
-      if (reference) form.set("input_image_0", new Blob([new Uint8Array(shrinkJpeg(reference))], { type: "image/jpeg" }), "reference.jpg");
+      for (const [i, r] of references.entries()) form.set(`input_image_${i}`, new Blob([new Uint8Array(shrinkJpeg(r))], { type: "image/jpeg" }), `reference-${i}.jpg`);
       await reserveDailyCall(db, { provider: BACKDROP_PROVIDER, endpoint: AD_IMAGE_ENDPOINT, limit: AD_IMAGE_DAILY_LIMIT, now: now() });
       const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${MODEL}`, {
         method: "POST",
@@ -92,26 +92,31 @@ export function createAdImages({
 }
 
 /**
- * Draws the plan's frames in order. The first frame (the face and the room) is required; any other
- * frame that fails is left out, and the video then stays on that scene's start frame or the first.
+ * Draws the moments in order, each from the first picture and the moment before it. The first (the
+ * face and the room) is required; any other that fails is left out, and the video then stays on the
+ * moment before.
  */
 export async function generateAdFrames(
   images: AdImages,
   { plan, productNames, onFrame, onSkip }: { plan: AdPlan; productNames: string[]; onFrame: (id: string, jpg: Buffer) => Promise<void>; onSkip?: (id: string, e: unknown) => void },
-): Promise<string[]> {
-  const done = new Map<string, Buffer>();
-  for (const spec of adFrameSpecs(plan)) {
+): Promise<AdAssets["frames"]> {
+  const done = new Map<AdAssets["frames"][number], Buffer>();
+  const specs = adFrameSpecs(plan);
+  for (const spec of specs) {
     const issue = adActionIssue(spec.action, productNames);
     if (issue) throw new Error(`ad frame ${spec.id}: ${issue}`);
-    const from = spec.from === null ? null : done.get(spec.from);
-    // An end frame without its start frame has nothing to move from.
-    if (from === undefined) continue;
+  }
+  for (const spec of specs) {
+    // The moment before may be missing: the last one that was drawn takes its place.
+    const [first, ...before] = spec.from;
+    const latest = before.length ? [...done.keys()].at(-1) : undefined;
+    const from = [...new Set([first, latest])].flatMap((id) => (id && done.has(id) ? [done.get(id)!] : []));
     try {
-      const jpg = await images.generate(adFramePrompt(plan, spec), from);
+      const jpg = await images.generate(adFramePrompt(plan, spec.action, from.length), from);
       await onFrame(spec.id, jpg);
       done.set(spec.id, jpg);
     } catch (e) {
-      if (spec.link === "first") throw e;
+      if (spec.from.length === 0) throw e;
       onSkip?.(spec.id, e);
       // Out of quota: the rest would fail the same way.
       if ((e as { name?: string }).name === "DailyLimitError" || (e as { status?: number }).status === 429) break;
