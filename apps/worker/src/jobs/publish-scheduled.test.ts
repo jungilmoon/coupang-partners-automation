@@ -9,7 +9,7 @@ import {
 } from "@repo/content";
 import { schema } from "@repo/db";
 import { eq, inArray } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSeededDb,
   fakeLlm,
@@ -34,6 +34,10 @@ async function insertSecondPassingPost(db: TestDb): Promise<number> {
   const draft = GuideDraftSchema.parse(raw);
   const { postId } = await saveDraft(db, { draft, input, model: "fake-llm", promptVersion: 1, slug: "dehumidifier-guide" });
   return postId;
+}
+
+async function updateSettingsRow(db: TestDb, v: Partial<typeof schema.settings.$inferInsert>) {
+  await db.insert(schema.settings).values({ id: 1, ...v }).onConflictDoUpdate({ target: schema.settings.id, set: v });
 }
 
 describe("runPublishScheduled", () => {
@@ -195,6 +199,25 @@ describe("runPublishScheduled", () => {
     const rows = await db.select().from(schema.posts).where(inArray(schema.posts.id, [second, earbudsId]));
     expect(rows.every((r) => r.status === "published")).toBe(true);
     expect(deps.revalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("republishes a post over the daily limit, keeps its first date and its video, and leaves the slot to new posts", async () => {
+    await setDailyLimit(db, 1);
+    await updateSettingsRow(db, { videoAutoCreate: true });
+    const first = new Date("2026-11-20T01:00:00Z");
+    const freshId = await insertSecondPassingPost(db);
+    await schedulePost(db, earbudsId, SLOT);
+    await schedulePost(db, freshId, SLOT);
+    await db.update(schema.posts).set({ publishedAt: first }).where(eq(schema.posts.id, earbudsId));
+    await db.insert(schema.videos).values({ postId: earbudsId, code: "YQW", status: "distributed", scriptJson: {} });
+    const enqueueVideo = vi.fn(async () => undefined);
+
+    const detail = await runPublishScheduled({ ...makeDeps(db, { now: AFTER_SLOT }), enqueueVideo });
+
+    expect(detail).toMatchObject({ published: 2, skipped: 0, videosQueued: 1 });
+    expect(await postById(db, earbudsId)).toMatchObject({ status: "published", publishedAt: first });
+    expect(await postById(db, freshId)).toMatchObject({ status: "published", publishedAt: AFTER_SLOT });
+    expect(enqueueVideo.mock.calls).toEqual([["generate-video-script", { postId: freshId }]]);
   });
 
   it("never publishes posts that are not scheduled", async () => {

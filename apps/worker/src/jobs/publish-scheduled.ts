@@ -2,7 +2,7 @@
 // publishing and re-checks the daily publish limit (no bulk publishing).
 import { allChecksPassed, loadDraftForReview } from "@repo/content";
 import { getAutomation, getSettings, schema } from "@repo/db";
-import { and, asc, eq, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { runAutoApprove } from "./auto-approve";
 import { automationBudgetPaused } from "./budget-guard";
 import { kstDate } from "./shared";
@@ -21,7 +21,7 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
   });
 
   const due = await db
-    .select({ id: schema.posts.id })
+    .select({ id: schema.posts.id, firstPublishedAt: schema.posts.publishedAt })
     .from(schema.posts)
     .where(and(eq(schema.posts.status, "scheduled"), lte(schema.posts.scheduledAt, now)))
     .orderBy(asc(schema.posts.scheduledAt), asc(schema.posts.id));
@@ -30,7 +30,7 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(schema.posts)
-    // Every post published today counts, even if it was unpublished afterwards: taking a post
+    // Every post first published today counts, even if it was unpublished afterwards: taking a post
     // down must not free a slot for another publication the same day.
     .where(sql`to_char((${schema.posts.publishedAt} at time zone 'Asia/Seoul'), 'YYYY-MM-DD') = ${today}`);
   let publishedToday = Number(row?.n ?? 0);
@@ -39,8 +39,10 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
   const publishedIds: number[] = [];
   let flagged = 0;
   let skipped = 0;
-  for (const { id } of due) {
-    if (publishedToday >= dailyPublishLimit) {
+  for (const { id, firstPublishedAt } of due) {
+    // A post that was published before (back from a price update) is not a new publication: it keeps
+    // its first date and does not use the daily limit.
+    if (!firstPublishedAt && publishedToday >= dailyPublishLimit) {
       skipped++; // stays scheduled; the next day's runs pick it up
       continue;
     }
@@ -55,13 +57,13 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
     }
     const updated = await db
       .update(schema.posts)
-      .set({ status: "published", publishedAt: now })
+      .set({ status: "published", publishedAt: firstPublishedAt ?? now })
       .where(and(eq(schema.posts.id, id), eq(schema.posts.status, "scheduled")))
       .returning({ id: schema.posts.id });
     if (updated.length > 0) {
       published++;
       publishedIds.push(id);
-      publishedToday++;
+      if (!firstPublishedAt) publishedToday++;
     }
   }
 
@@ -71,8 +73,14 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
   if ((await getAutomation(db)).videoAutoCreate && deps.enqueueVideo) {
     videosQueued = 0;
     // Step 15: nothing automatic starts while a daily cap is near its limit.
+    // A republished post keeps the video it has: it may already be on YouTube, Threads and Instagram.
+    const withVideo = new Set(
+      publishedIds.length > 0
+        ? (await db.select({ postId: schema.videos.postId }).from(schema.videos).where(inArray(schema.videos.postId, publishedIds))).map((r) => r.postId)
+        : [],
+    );
     const paused = publishedIds.length > 0 && (await automationBudgetPaused(deps));
-    for (const postId of paused ? [] : publishedIds) {
+    for (const postId of paused ? [] : publishedIds.filter((id) => !withVideo.has(id))) {
       try {
         await deps.enqueueVideo("generate-video-script", { postId });
         videosQueued++;
