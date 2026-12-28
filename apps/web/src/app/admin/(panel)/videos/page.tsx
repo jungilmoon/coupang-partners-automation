@@ -57,8 +57,8 @@ export default async function VideosPage() {
     <div className="flex flex-col gap-4">
       <h1 className="text-xl font-semibold">숏폼 영상</h1>
       <p className="text-sm text-neutral-500">
-        발행 글의 요약, 고르는 기준, 상품별 추천 대상과 장점으로 장면 5~7개짜리 대본을 만듭니다. A안·B안 대본은 Claude가 쓰고(소액), 기존
-        방식은 글을 이어 붙입니다(무료). 대본에는 가격과 입력에 없는 숫자를 넣지 않습니다. 대가성 문구(첫 3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상
+        A안·B안은 사진이 가장 좋은 상품 하나를 골라 후킹 → 문제 → 사용 → 상품 공개 → 특징 → 비교 안내 순서의 짧은 광고로 만들고 대본은 Claude가
+        씁니다(소액). 기존 방식은 글의 기준과 상품별 장점을 이어 붙입니다(무료). 대본에는 가격과 입력에 없는 숫자를 넣지 않습니다. 대가성 문구(첫 3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상
         템플릿이 넣습니다. 음성은 Google TTS, 렌더링은 GitHub Actions, 검사는 QA(무료 한도)로 합니다.
       </p>
       <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">

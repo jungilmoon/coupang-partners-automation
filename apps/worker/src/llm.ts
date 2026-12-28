@@ -26,28 +26,26 @@ function mockVideoScript(products: { productId: number; isRocket?: boolean }[]) 
   return { hook: "고르기 전에 이것부터 확인하세요", scenes };
 }
 
-/** The same for an ad script: a staged scene per script scene, no digits, names said as given. */
-function mockAdScript(products: { productId: number; sayName?: string }[]) {
-  const base = mockVideoScript(products);
-  const scenes = base.scenes.map((s, i) => {
-    if (i === 0) return { ...s, narration: "이거 고르다 지친 적 있죠?" };
-    const p = products.find((x) => x.productId === s.productId);
-    return p ? { ...s, narration: `이럴 땐 ${p.sayName ?? "이 상품"}, 눈여겨보세요.` } : s;
-  });
+/** An ad script: one line per step, no digits, the product said as given. */
+function mockAdScript(product: { sayName: string; shortName: string }) {
+  const moment = "She stands at the counter with both hands resting on it and smiles gently";
   return {
+    story: "고르다 지친 사람이 하나를 골라 편해진다",
     hook: "고르기 전에 이것부터",
-    scenes,
-    ad: {
-      person: "woman_30s",
-      place: "kitchen",
-      cover: "She looks at the camera with wide surprised eyes and raises one hand",
-      shots: scenes.map((_, i) => ({
-        start: "She looks down at the counter with both hands resting on it",
-        end: "She lifts her hands from the counter and smiles gently",
-        motion: i % 2 ? "loop" : "once",
-      })),
-      heroScene: 1,
+    scenes: {
+      hook: { narration: "살림하다 보면 꼭 이런 순간 있죠?", caption: "꼭 이런 순간" },
+      worse: { narration: "챙길 건 쌓이고, 손은 모자라고", caption: "챙길 건 쌓이고" },
+      problem: { narration: "하던 대로 하자니 번거롭고", caption: "하던 대로는 번거롭고" },
+      useStart: { narration: "이럴 땐 하나만 꺼내서", caption: "하나만 꺼내서" },
+      use: { narration: "가볍게 쓰면 끝!", caption: "가볍게 쓰면 끝!" },
+      reveal: { narration: `바로, ${product.sayName}!`, caption: product.shortName },
+      feature: { narration: "기본 구성에 충실해요.", caption: "기본에 충실한 구성" },
     },
+    person: "woman_30s",
+    place: "kitchen",
+    cover: "She looks at the camera with wide surprised eyes and raises one hand",
+    frames: { shock: moment, worse: moment, oldWay: moment, pick: moment, use: moment, useMore: moment, done: moment },
+    useLoop: true,
   };
 }
 
@@ -60,9 +58,10 @@ export function createMockLlm(): LlmClient {
       const facts = JSON.parse(json) as {
         kind?: string;
         topic: { title: string; keyword: string };
+        product: { sayName: string; shortName: string };
         products: { productId: number; triedByMe?: boolean; isRocket?: boolean }[];
       };
-      if (facts.kind === "ad-script") return mockAdScript(facts.products);
+      if (facts.kind === "ad-script") return mockAdScript(facts.product);
       if (facts.kind === "video-script") return mockVideoScript(facts.products);
       const keyword = facts.topic.keyword.trim() || facts.topic.title.replace(/[0-9]/g, "").trim() || "생활용품";
       return {

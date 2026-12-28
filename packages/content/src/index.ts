@@ -187,7 +187,7 @@ export {
   type RenderSubtitle,
 } from "./video-render";
 export { SCENE_ICONS, pickSceneIcon, type SceneIcon } from "./video-icons";
-export { AD_SCENE_LABEL, VIDEO_STYLES, VIDEO_STYLE_LABELS, isAdStyle, isVideoStyle, type VideoStyle } from "./video-style";
+export { AD_OUTRO_TEXT, AD_SCENE_LABEL, VIDEO_STYLES, VIDEO_STYLE_LABELS, isAdStyle, isVideoStyle, type VideoStyle } from "./video-style";
 export {
   AD_HOOK_MAX,
   AD_HOOK_NARRATION_MAX,
@@ -195,6 +195,12 @@ export {
   AD_MAX_FRAMES,
   AD_PEOPLE,
   AD_PLACES,
+  AD_CAPTION_MAX,
+  AD_HERO_SCENE,
+  AD_NARRATION_MAX,
+  AD_SCENES,
+  AD_CLIP_STARTS,
+  AD_FRAMES,
   AdAssetsSchema,
   CLIP_UNCONFIRMED,
   AdPlanSchema,
@@ -205,6 +211,7 @@ export {
   adPlanHash,
   adScriptIssues,
   type AdAssets,
+  type AdFrameName,
   type AdFrameSpec,
   type AdPlan,
 } from "./video-ad";
@@ -219,6 +226,7 @@ export {
   getVideoForQa,
   getVideoForRender,
   recentVideoNarrations,
+  listAdPhotoCandidates,
   saveAdAssets,
   saveQaReport,
   type QaState,

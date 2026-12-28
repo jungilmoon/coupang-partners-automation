@@ -1,12 +1,13 @@
 // Step 11: published guide → short-form script, stored in `videos` with a landing code.
-// Ad styles (2026-12-29, the default setting): Claude writes the narration and the shot list; when that
-// fails the video falls back to the classic look and the operator is told.
+// Ad styles (2026-12-29, the default setting): the product with the best photo is picked and Claude
+// writes one short story about it with the shot list; when that fails the video falls back to the classic look and the operator is told.
 // Classic style: assembled from the guide's own text without an LLM call (VIDEO_SCRIPT_MODE=llm uses
 // the plain Claude writer instead).
 import {
   ASSEMBLED_SCRIPT_MODEL,
   assembleVideoScript,
   isAdStyle,
+  listAdPhotoCandidates,
   loadVideoScriptInput,
   markVideoFailed,
   saveVideoScript,
@@ -16,7 +17,7 @@ import {
   type VideoStyle,
 } from "@repo/content";
 import { getVideoStyleSetting } from "@repo/db";
-import { generateAdScript, generateVideoScript } from "@repo/video";
+import { generateAdScript, generateVideoScript, pickAdProduct } from "@repo/video";
 import { sanitizeError } from "../sanitize";
 import type { JobDetail } from "./types";
 
@@ -36,6 +37,8 @@ export interface VideoDeps {
   /** Default "assemble" (no LLM call). */
   scriptMode?: VideoScriptMode;
   notify?: (title: string, detail: string) => Promise<void>;
+  /** Reads the Coupang product photos (memory only) to pick the ad's product. */
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
 }
 
 export async function runGenerateVideoScript(deps: VideoDeps, { postId, style }: { postId: number; style?: VideoStyle }): Promise<JobDetail> {
@@ -48,7 +51,9 @@ export async function runGenerateVideoScript(deps: VideoDeps, { postId, style }:
     let adFailure: string | null = null;
     if (isAdStyle(use)) {
       try {
-        made = await generateAdScript({ llm: deps.llm, input });
+        const picked = await pickAdProduct(await listAdPhotoCandidates(db, postId), deps.fetch ?? globalThis.fetch);
+        if (!picked) throw new Error("광고에 쓸 수 있는 상품 사진이 없습니다.");
+        made = await generateAdScript({ llm: deps.llm, input, productId: picked.productId });
       } catch (e) {
         adFailure = sanitizeError(e);
         use = "classic";

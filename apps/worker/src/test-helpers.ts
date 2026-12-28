@@ -216,3 +216,11 @@ export async function setDailyLimit(db: TestDb, limit: number) {
     .values({ id: 1, dailyPublishLimit: limit })
     .onConflictDoUpdate({ target: schema.settings.id, set: { dailyPublishLimit: limit } });
 }
+
+/** Gives every product of a guide a Coupang photo; the returned fetch serves them (no network). */
+export async function withProductPhotos(db: TestDb, postId: number) {
+  for (const id of await productIdsOfPost(db, postId)) {
+    await db.update(schema.products).set({ imageUrl: `https://ads-partners.coupang.com/image1/${id}.jpg` }).where(eq(schema.products.id, id));
+  }
+  return async () => new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "content-type": "image/jpeg" } });
+}

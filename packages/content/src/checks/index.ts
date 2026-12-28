@@ -12,7 +12,7 @@ import type { CheckResult } from "./types";
 export type { CheckId, CheckResult } from "./types";
 export { checkDisclosure } from "./disclosure";
 export { FORBIDDEN_WORDS, checkForbiddenWords } from "./forbidden";
-export { checkNumbers, extractMoney, extractNumbers } from "./numbers";
+export { checkNumbers, extractMoney, extractNumbers, hasMoney } from "./numbers";
 export { SIMILARITY_THRESHOLD, checkSimilarity } from "./similarity";
 export { PRICE_BASIS_MAX_AGE_DAYS, checkPriceBasis } from "./price-basis";
 

@@ -4,7 +4,7 @@ import { schema } from "@repo/db";
 import { GithubDispatchError, createMemoryStorage, silence, type BackdropImages, type RenderDispatcher, type Tts } from "@repo/video";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
-import { NOW, createSeededDb, postBySlug, type TestDb } from "../test-helpers";
+import { NOW, createSeededDb, postBySlug, withProductPhotos, type TestDb } from "../test-helpers";
 import { describeRenderError, runRenderVideo } from "./video-render";
 import { createMockLlm } from "../llm";
 import { runGenerateVideoScript } from "./video-script";
@@ -125,26 +125,26 @@ describe("runRenderVideo", () => {
       storage = createMemoryStorage();
       notes.length = 0;
       const postId = (await row()).postId;
-      await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW }, { postId, style: "ad_b" });
+      await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: await withProductPhotos(db, postId) }, { postId, style: "ad_b" });
       await runGenerateVideoVoice({ db, tts, storage: createMemoryStorage(), now: () => NOW }, { videoId });
     });
 
     it("plan B: draws the person, makes one clip, and pays only once across re-renders", async () => {
       const images = adImages();
-      const clips = { n: 0, generate: async ({ imageUrl }: { imageUrl: string }) => { clips.n++; expect(imageUrl).toBe(`https://r2.test/videos/${code}/ad-1-a.jpg`); return Buffer.from("mp4"); } };
+      const clips = { n: 0, generate: async ({ imageUrl }: { imageUrl: string }) => { clips.n++; expect(imageUrl).toBe(`https://r2.test/videos/${code}/ad-pick.jpg`); return Buffer.from("mp4"); } };
       const deps = base();
-      expect(await runRenderVideo({ ...deps, adImages: images, clips }, { videoId })).toMatchObject({ adFrames: 11, adClip: 1, backdrops: 0 });
+      expect(await runRenderVideo({ ...deps, adImages: images, clips }, { videoId })).toMatchObject({ adFrames: 8, adClip: 1, backdrops: 0 });
       const m = manifestOf(storage);
       expect(m.ad).toMatchObject({ clip: true });
-      expect(m.props.ad?.clipScene).toBe(1);
+      expect(m.props.ad?.clipScene).toBe(4);
       expect(deps.images.prompts).toEqual([]);
       for (const id of m.ad!.frames) expect(storage.objects.has(`videos/${code}/ad-${id}.jpg`)).toBe(true);
       await again();
       await runRenderVideo({ ...deps, adImages: images, clips }, { videoId });
-      expect([images.calls.length, clips.n]).toEqual([11, 1]);
+      expect([images.calls.length, clips.n]).toEqual([8, 1]);
       await again();
       await runRenderVideo({ ...deps, adImages: images, clips }, { videoId, freshImages: true });
-      expect([images.calls.length, clips.n]).toEqual([22, 2]);
+      expect([images.calls.length, clips.n]).toEqual([16, 2]);
       expect(notes).toEqual([]);
     });
 

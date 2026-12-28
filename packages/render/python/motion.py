@@ -1,8 +1,9 @@
 """Ad-style videos: product cut-outs and in-between frames (GitHub Actions, called by ad-prepare.ts).
 
 usage: motion.py <images dir> <plan json>
-  plan: [{"frames": 96, "motion": "loop"|"once", "skip": false}, ...] one entry per scene
-  reads  ad-{i}-a.jpg, ad-{i}-b.jpg, product-{i}.jpg
+  plan: [{"frames": 96, "pictures": ["oldWay", "pick"], "loop": false, "from": 120, "delay": 3, "skip": false}, ...]
+        one entry per scene; a scene starts on the picture the last one ended on
+  reads  ad-{picture}.jpg, product-{i}.jpg
   writes ad-{i}/000.jpg ... and cutout-{i}.png (only when the background came off cleanly)
 """
 import json
@@ -13,7 +14,8 @@ import cv2
 import numpy as np
 
 FPS = 30
-MOVE = 7  # frames one movement takes
+MOVE = 10  # frames one movement takes
+HOLD = 6  # frames a repeated movement rests at each end
 
 
 def read(path):
@@ -115,78 +117,102 @@ def same_camera(a, b):
 
 
 def same_outfit(a, b):
-    """False when large blocks around the body changed colour: the model drew other clothes or props."""
-    small = lambda im: cv2.resize(cv2.cvtColor(im, cv2.COLOR_BGR2LAB), (9, 16), interpolation=cv2.INTER_AREA).astype(np.float32)
-    d = np.abs(small(a) - small(b)).max(axis=2)[4:12, 1:7]
-    return float(np.mean(d > 25)) < 0.31  # measured: good pairs up to 0.23, a changed outfit 0.38
+    """False when the colour of the clothes in the first picture is mostly gone: other clothes were drawn.
+    A towel or a sheet held in front hides part of them, so only a small share has to be left."""
+    lab = lambda im: cv2.cvtColor(cv2.resize(im, (108, 192), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB).astype(np.float32)
+    la, lb = lab(a), lab(b)
+    cloth = np.median(la[84:118, 34:74].reshape(-1, 3), axis=0)
+    share = lambda im: float(np.mean(np.linalg.norm((im - cloth)[70:140, 8:100] * (0.5, 1, 1), axis=2) < 16))
+    return share(lb) >= 0.35 * share(la)
 
 
-def moving_part(a, b):
-    """Centre and size of what changes between the two pictures (the person's body and hands)."""
-    d = cv2.GaussianBlur(cv2.absdiff(a, b).max(axis=2), (15, 15), 0)
-    ys, xs = np.nonzero(d > 30)
-    h, w = d.shape
-    if len(xs) < h * w * 0.005:
-        return w / 2, h * 0.45, w * 0.3, h * 0.25
-    return float(xs.mean()), float(ys.mean()), max(60.0, float(xs.std()) * 1.6), max(60.0, float(ys.std()) * 1.6)
-
-
-def sway(image, part, frame, grid):
-    """A small living movement around the moving part, so a held pose never looks frozen."""
-    cx, cy, sx, sy = part
+def sway(image, frame, grid):
+    """A small living movement of the body, so a held pose never looks frozen. `frame` counts from the
+    start of the video: the movement runs on through a scene change."""
+    h, w = image.shape[:2]
     y, x = grid
-    g = np.exp(-(((x - cx) / sx) ** 2) - ((y - cy) / sy) ** 2)
+    g = np.exp(-(((x - w / 2) / (w * 0.32)) ** 2) - ((y - h * 0.48) / (h * 0.26)) ** 2)
     t = frame / FPS
-    dx = g * np.float32(5 * np.sin(t * 5.1))
-    dy = g * np.float32(6 * np.sin(t * 6.7 + 1))
+    dx = g * np.float32(5 * np.sin(t * 4.3))
+    dy = g * np.float32(6 * np.sin(t * 5.7 + 1))
     return cv2.remap(image, x - dx, y - dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
 
-def positions(frames, motion):
-    """How far between the two pictures each frame is (0 = first, 1 = second)."""
-    if motion == "loop":
-        hold = 6
-        out, side = [], 0
-        while len(out) < frames:
-            out += [float(side)] * hold
-            out += [ease((k + 1) / MOVE) if side == 0 else 1 - ease((k + 1) / MOVE) for k in range(MOVE)]
-            side = 1 - side
-        return out[:frames]
-    start = max(4, int(frames * 0.35))
-    return [ease((i - start) / MOVE) for i in range(frames)]
+def timeline(frames, pictures, loop, delay):
+    """Per frame: (from picture, to picture, how far). Always ends resting on the last picture."""
+    steps = [(k, k + 1) for k in range(pictures - 1)]
+    if not steps:
+        return [(0, 0, 0.0)] * frames
+    if loop and pictures == 3:
+        # Back and forth between the last two, an odd number of times so that it ends on the last.
+        room = (frames - delay) // (MOVE + HOLD) - 1
+        turns = max(1, room - (1 - room % 2))
+        steps = [(0, 1)] + [((1, 2) if k % 2 == 0 else (2, 1)) for k in range(turns)]
+    delay = max(0, min(delay, frames - MOVE * len(steps)))
+    gap = (frames - delay) / len(steps)
+    out = []
+    for i in range(frames):
+        k = min(len(steps) - 1, max(0, int((i - delay) / gap))) if i >= delay else 0
+        begin = delay + k * gap
+        out.append((*steps[k], ease((i - begin + 1) / min(MOVE, gap)) if i >= delay else 0.0))
+    return out
 
 
-def scene(folder, index, spec):
-    a, b = read(f"{folder}/ad-{index}-a.jpg"), read(f"{folder}/ad-{index}-b.jpg")
-    if a is None or spec["skip"]:
+def load_pictures(folder, names):
+    """The pictures by name. A missing one, or one with other clothes, is replaced by the one before it."""
+    first = read(f"{folder}/ad-{names[0]}.jpg")
+    out, last = {}, first
+    for name in names:
+        image = read(f"{folder}/ad-{name}.jpg")
+        if image is not None and image.shape != first.shape:
+            image = cv2.resize(image, (first.shape[1], first.shape[0]))
+        if image is None or not same_outfit(first, image):
+            print(f"picture {name}: {'missing' if image is None else 'other clothes'}, staying on the one before")
+            image = last if name != "cover" else first
+        out[name] = image
+        if name != "cover":
+            last = image
+    return out
+
+
+def scene(folder, index, spec, pictures, grid):
+    names = spec["pictures"]
+    if not names or spec["skip"]:
         return 0
-    if b is not None and a.shape != b.shape:
-        b = cv2.resize(b, (a.shape[1], a.shape[0]))
-    if b is not None and not same_outfit(a, b):
-        b = None
     out = f"{folder}/ad-{index}"
     os.makedirs(out, exist_ok=True)
-    match = b is not None and same_camera(a, b)
-    morph = Morph(a, b) if match else None
-    part = moving_part(a, b) if match else (a.shape[1] / 2, a.shape[0] * 0.45, a.shape[1] * 0.3, a.shape[0] * 0.25)
-    grid = np.mgrid[0 : a.shape[0], 0 : a.shape[1]].astype(np.float32)
-    # The camera jumped between the pictures: one straight cut instead of a melting morph.
-    motion = spec["motion"] if match else "once"
-    for i, t in enumerate(positions(spec["frames"], motion)):
-        image = morph.at(t) if morph else (a if b is None or t < 0.5 else b)
-        write(f"{out}/{i:03d}.jpg", sway(image, part, i, grid), (cv2.IMWRITE_JPEG_QUALITY, 90))
+    morphs = {}
+    for i, (p, q, t) in enumerate(timeline(spec["frames"], len(names), spec["loop"], spec["delay"])):
+        a, b = pictures[names[p]], pictures[names[q]]
+        if t <= 0 or a is b:
+            image = a
+        elif t >= 1:
+            image = b
+        elif not same_camera(a, b):
+            image = cv2.addWeighted(a, 1 - t, b, t, 0)  # the camera moved: a soft dissolve, no melting
+        else:
+            pair = (min(p, q), max(p, q))
+            if pair not in morphs:
+                morphs[pair] = Morph(pictures[names[pair[0]]], pictures[names[pair[1]]])
+            image = morphs[pair].at(t if p < q else 1 - t)
+        write(f"{out}/{i:03d}.jpg", sway(image, spec["from"] + i, grid), (cv2.IMWRITE_JPEG_QUALITY, 90))
     return spec["frames"]
 
 
 def main():
     folder, plan = sys.argv[1], json.loads(sys.argv[2])
+    # In story order: every name once, the cover last.
+    names = [n for n in dict.fromkeys(n for spec in plan for n in spec["pictures"]) if n != "cover"] + ["cover"]
+    pictures = load_pictures(folder, names)
+    h, w = pictures[names[0]].shape[:2]
+    grid = np.mgrid[0:h, 0:w].astype(np.float32)
     for i, spec in enumerate(plan):
         try:
             photo = read(f"{folder}/product-{i}.jpg")
             cut = cutout(photo) if photo is not None else None
             if cut is not None:
                 write(f"{folder}/cutout-{i}.png", cut)
-            made = scene(folder, i, spec)
+            made = scene(folder, i, spec, pictures, grid)
             print(f"scene {i + 1}: {made} frames, cut-out {'yes' if cut is not None else 'no'}")
         except (cv2.error, ValueError, RuntimeError) as e:
             print(f"scene {i + 1}: skipped ({type(e).__name__})")

@@ -35,7 +35,7 @@ async function prepare({ propsPath, audioPath, imagesDir }: { propsPath: string;
       }
     });
   }
-  const ad = imagesDir && props.ad ? collectAdFiles({ imagesDir, publicDir, sceneCount: props.scenes.length }) : undefined;
+  const ad = imagesDir && props.ad ? collectAdFiles({ imagesDir, publicDir, moves: props.ad.moves }) : undefined;
   const serveUrl = await bundle({ entryPoint: fileURLToPath(new URL("./entry.ts", import.meta.url)), publicDir });
   return { serveUrl, inputProps: { ...props, audioSrc: "voice.wav", sfx: true, backdrops, productImages, adFiles: ad } };
 }

@@ -2,6 +2,7 @@
 // (from the PCM length) for captions. Calls are counted in api_usage BEFORE they are sent and are
 // capped per KST day and month to stay inside Google's free tier.
 import {
+  AD_OUTRO_TEXT,
   TTS_DAILY_CALL_LIMIT,
   TTS_MONTHLY_CALL_LIMIT,
   TTS_PROVIDER,
@@ -38,11 +39,15 @@ export async function synthesizeVoice({
   script: VideoScript;
   now: Date;
 }): Promise<{ wav: Buffer; voice: VideoVoice }> {
-  const needed = script.scenes.length;
+  const needed = script.scenes.length + (script.ad ? 1 : 0);
   const used = await ttsUsage(db, now);
   if (used.today + needed > TTS_DAILY_CALL_LIMIT) throw new DailyLimitError(TTS_PROVIDER, TTS_DAILY_CALL_LIMIT);
   if (used.month + needed > TTS_MONTHLY_CALL_LIMIT) throw new MonthlyLimitError(TTS_PROVIDER, TTS_MONTHLY_CALL_LIMIT);
 
+  const speak = async (text: string) => {
+    await db.insert(apiUsage).values({ provider: TTS_PROVIDER, endpoint: "synthesize", status: "sent", calledAt: now });
+    return tts.synthesize(text);
+  };
   const parts: Buffer[] = [];
   const scenes: VideoVoice["scenes"] = [];
   let cursor = 0;
@@ -51,15 +56,22 @@ export async function synthesizeVoice({
       parts.push(silence(SCENE_PAUSE_MS, tts.sampleRate));
       cursor += SCENE_PAUSE_MS;
     }
-    await db.insert(apiUsage).values({ provider: TTS_PROVIDER, endpoint: "synthesize", status: "sent", calledAt: now });
-    const pcm = await tts.synthesize(scene.narration);
+    const pcm = await speak(scene.narration);
     const durationMs = pcmDurationMs(pcm, tts.sampleRate);
     parts.push(pcm);
     scenes.push({ index, startMs: cursor, durationMs });
     cursor += durationMs;
   }
+  const totalMs = cursor;
+  let outro: VideoVoice["outro"];
+  if (script.ad) {
+    // An ad shows one product: the fixed closing line sends viewers to the comparison.
+    const pcm = await speak(AD_OUTRO_TEXT);
+    parts.push(silence(SCENE_PAUSE_MS, tts.sampleRate), pcm);
+    outro = { startMs: totalMs + SCENE_PAUSE_MS, durationMs: pcmDurationMs(pcm, tts.sampleRate) };
+  }
   return {
     wav: buildWav(Buffer.concat(parts), tts.sampleRate),
-    voice: { voice: tts.voice, sampleRate: tts.sampleRate, totalMs: cursor, scenes },
+    voice: { voice: tts.voice, sampleRate: tts.sampleRate, totalMs, scenes, ...(outro ? { outro } : {}) },
   };
 }

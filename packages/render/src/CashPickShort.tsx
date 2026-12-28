@@ -32,7 +32,8 @@ import {
 } from "lucide-react";
 import { AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import type { AdFiles } from "./ad-files";
-import { AdLabel, AdProductPop, AdShot } from "./AdScenes";
+import { AD_FEATURE_FADE, AdFeature, AdLabel, AdReveal, AdShot, AdText } from "./AdScenes";
+import { revealLead } from "./ad-text";
 import { Backdrop, CameraMove, FilmGrain, LightLeak, Vignette } from "./Cinematic";
 import { ShortCover } from "./Cover";
 import { Arrow, Checklist, DrawCircle, Highlight } from "./Emphasis";
@@ -263,23 +264,24 @@ function enterTransform(style: EnterStyle, s: number) {
  * show frame 0 before and after playback, platforms may use it as the thumbnail, and a Shorts hook
  * must be readable in the first second). It breathes instead of popping in.
  */
-function IntroScene({ hook, icon }: { hook: string; icon: SceneIcon | null }) {
+function IntroScene({ hook, icon }: { hook: string; icon: SceneIcon }) {
   const frame = useCurrentFrame();
   const breathe = 1 + Math.sin(frame / 18) * 0.012;
   return (
     <AbsoluteFill>
-      <div style={{ position: "absolute", top: icon ? 380 : 1000, ...box, textShadow: icon ? undefined : "0 5px 0 rgba(0,0,0,0.35), 0 10px 34px rgba(0,0,0,0.75)", transform: `scale(${breathe})`, transformOrigin: "left center" }}>
+      <div style={{ position: "absolute", top: 380, ...box, transform: `scale(${breathe})`, transformOrigin: "left center" }}>
         <PopText text={hook} fontSize={80} instant />
         <Underline delay={0} instant />
       </div>
-      {icon ? (
-        <div style={{ position: "absolute", top: 700, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
-          <IconBadge icon={icon} size={250} instant />
-        </div>
-      ) : null}
+      <div style={{ position: "absolute", top: 700, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+        <IconBadge icon={icon} size={250} instant />
+      </div>
     </AbsoluteFill>
   );
 }
+
+/** Ad scenes: the big text sits under the face, above the platform buttons. */
+const AD_TEXT_TOP = 1240;
 
 /** Card position; the presenter's arrow points at its lower edge. */
 const CARD = { top: 520, arrowX: 700, arrowY: 900 } as const;
@@ -425,45 +427,6 @@ function SceneCard({
   );
 }
 
-/** Ad style: the same label chip and caption text, without the card, above the person. */
-function AdCaption({ kind, label, caption, durationInFrames, top }: { kind: "product" | "compare" | "summary"; label: string; caption: string; durationInFrames: number; top: number }) {
-  const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const chip = spring({ frame: frame - 4, fps, config: { damping: 9, stiffness: 180 } });
-  const out = interpolate(frame, [durationInFrames - 6, durationInFrames], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  return (
-    <div style={{ position: "absolute", top, ...box, opacity: out, textShadow: "0 5px 0 rgba(0,0,0,0.3), 0 10px 30px rgba(0,0,0,0.6)" }}>
-      <div
-        style={{
-          width: "fit-content",
-          padding: "8px 24px",
-          borderRadius: 999,
-          background: COLORS.accent,
-          color: "#1a0d00",
-          fontSize: 34,
-          fontWeight: 900,
-          marginBottom: 14,
-          textShadow: "none",
-          transform: `scale(${chip})`,
-          transformOrigin: "left center",
-        }}
-      >
-        {label}
-      </div>
-      {kind === "product" ? (
-        <Highlight delay={14}>
-          <PopText text={caption} fontSize={76} delay={6} />
-        </Highlight>
-      ) : (
-        <>
-          <PopText text={caption} fontSize={76} delay={6} />
-          <Underline delay={18} />
-        </>
-      )}
-    </div>
-  );
-}
-
 /** Subtitle box; the word being read turns orange and grows a little. */
 function Subtitle({ text, durationInFrames }: { text: string; durationInFrames: number }) {
   const frame = useCurrentFrame();
@@ -501,7 +464,7 @@ function Subtitle({ text, durationInFrames }: { text: string; durationInFrames: 
   );
 }
 
-function EndCard({ code, siteHost }: { code: string; siteHost: string }) {
+function EndCard({ code, siteHost, note }: { code: string; siteHost: string; note?: string }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const s = spring({ frame, fps, config: { damping: 10, stiffness: 120 } });
@@ -509,8 +472,16 @@ function EndCard({ code, siteHost }: { code: string; siteHost: string }) {
   const pulse = 1 + Math.sin(frame / 5) * 0.04;
   const nudge = Math.sin(frame / 4) * 10;
   return (
-    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", paddingBottom: 760 }}>
-      <div style={{ color: COLORS.muted, fontSize: 50, fontWeight: 700, opacity: s }}>영상 속 상품 보러 가기</div>
+    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", paddingBottom: note ? 880 : 760 }}>
+      {note ? (
+        <div style={{ color: COLORS.text, fontSize: 62, fontWeight: 900, lineHeight: 1.3, textAlign: "center", opacity: s }}>
+          {note.replace(" 프로필", "\n프로필").split("\n").map((line) => (
+            <div key={line}>{line}</div>
+          ))}
+        </div>
+      ) : (
+        <div style={{ color: COLORS.muted, fontSize: 50, fontWeight: 700, opacity: s }}>영상 속 상품 보러 가기</div>
+      )}
       {/* How to use the code: tap the profile link, then type it in. */}
       <div style={{ display: "flex", alignItems: "center", gap: 14, marginTop: 22, opacity: step2, transform: `translateY(${(1 - step2) * 30}px)` }}>
         <span style={{ color: COLORS.text, fontSize: 66, fontWeight: 900 }}>프로필 링크</span>
@@ -543,6 +514,8 @@ function EndCard({ code, siteHost }: { code: string; siteHost: string }) {
   );
 }
 
+const Still = ({ children }: { index: number; durationInFrames: number; children: React.ReactNode }) => <>{children}</>;
+
 /** Which way the presenter moves for each scene kind. */
 const POSES: Record<"intro" | "product" | "compare" | "summary", Pose> = { intro: "wave", product: "point", compare: "point", summary: "nod" };
 
@@ -552,7 +525,13 @@ export function CashPickShort(props: ShortProps) {
   const windows = sceneWindows(props.scenes, props.voiceMs, fps);
   const voiceFrames = msToFrames(props.voiceMs, fps);
   const ad = props.ad ? props.adFiles : undefined;
-  const endBackdrop = ad ? ad.scenes.at(-1)!.still : props.backdrops?.at(-1);
+  const endBackdrop = ad ? ad.last : props.backdrops?.at(-1);
+  /** The staged scenes: one unbroken take. */
+  const staged = props.ad ? props.ad.moves.filter((m) => m.frames.length > 0).length : 0;
+  const takeFrames = staged ? windows[staged]?.from ?? voiceFrames : 0;
+  // An ad is about one product: both product scenes use its picture.
+  const adCutout = ad?.cutouts.find(Boolean);
+  const adPhoto = props.productImages?.find(Boolean);
   const productIdx = props.scenes.flatMap((s, i) => (s.kind === "product" ? [i] : []));
 
   // Presenter state at this frame: the current scene drives its pose and speech bubble.
@@ -564,8 +543,11 @@ export function CashPickShort(props: ShortProps) {
     pose: onEndCard ? ("point-up" as const) : POSES[scene.kind],
     poseFrame: onEndCard ? frame - voiceFrames : frame - windows[current]!.from,
     bubble: onEndCard ? "프로필에서 만나요!" : bubbleFor(scene.kind, kindIndex),
-    speaking: props.scenes.some((s) => s.subtitles.some((x) => frame >= msToFrames(x.startMs, fps) && frame < msToFrames(x.startMs + x.durationMs, fps))),
+    speaking: (onEndCard && !!props.outro && frame >= msToFrames(props.outro.startMs, fps) && frame < msToFrames(props.outro.startMs + props.outro.durationMs, fps)) || props.scenes.some((s) => s.subtitles.some((x) => frame >= msToFrames(x.startMs, fps) && frame < msToFrames(x.startMs + x.durationMs, fps))),
   };
+
+  // The ad's own text and product keep still; only its pictures move.
+  const Moving = ad ? Still : CameraMove;
 
   return (
     <AbsoluteFill style={{ fontFamily, filter: "contrast(1.06) saturate(1.12)" }}>
@@ -574,19 +556,24 @@ export function CashPickShort(props: ShortProps) {
       {props.scenes.map((s, i) => (
         <Sequence key={i} from={windows[i]!.from} durationInFrames={windows[i]!.durationInFrames} name={`Scene ${i + 1}`}>
           {props.backdrops?.[i] ? <Backdrop src={props.backdrops[i]!} index={i} durationInFrames={windows[i]!.durationInFrames} /> : null}
-          {ad ? <AdShot files={ad} index={i} durationInFrames={windows[i]!.durationInFrames} isClip={props.ad!.clipScene === i} /> : null}
-          <CameraMove index={i} durationInFrames={windows[i]!.durationInFrames}>
+          {ad && i <= staged ? (
+            // The feature scene fades in over the last picture of the take.
+            <AdShot
+              files={i < staged ? ad : { ...ad, scenes: ad.scenes.map((x) => ({ ...x, frames: 0, still: ad.last })) }}
+              index={i}
+              durationInFrames={windows[i]!.durationInFrames}
+              isClip={i < staged && props.ad!.clipScene === i}
+              take={{ from: Math.min(windows[i]!.from, takeFrames), total: takeFrames }}
+            />
+          ) : null}
+          <Moving index={i} durationInFrames={windows[i]!.durationInFrames}>
             {ad ? (
-              i === 0 || s.kind === "intro" ? (
-                <IntroScene hook={props.hook} icon={null} />
+              s.kind === "product" ? (
+                <AdReveal lead={revealLead(s.narration, s.caption)} name={s.caption} cutout={adCutout} photo={adPhoto} />
+              ) : s.kind === "summary" ? (
+                <AdFeature text={s.caption} cutout={adCutout} photo={adPhoto} durationInFrames={windows[i]!.durationInFrames} />
               ) : (
-                <>
-                  {s.kind === "product" ? <AdProductPop cutout={ad.cutouts[i]} photo={props.productImages?.[i]} /> : null}
-                  <AdCaption kind={s.kind} label={SCENE_LABELS[s.kind]} caption={s.caption} durationInFrames={windows[i]!.durationInFrames}
-                    // Above the head; lower while the disclosure is still on screen.
-                    top={windows[i]!.from < msToFrames(props.disclosureMs, fps) ? 300 : 172}
-                  />
-                </>
+                <AdText text={s.caption} top={AD_TEXT_TOP} />
               )
             ) : i === 0 || s.kind === "intro" ? (
               <IntroScene hook={props.hook} icon={s.icon} />
@@ -602,16 +589,17 @@ export function CashPickShort(props: ShortProps) {
                 photo={s.kind === "product" ? props.productImages?.[i] : undefined}
               />
             )}
-          </CameraMove>
-          {i > 0 ? <LightLeak /> : null}
-          {props.sfx && i > 0 ? <Audio src={staticFile("whoosh.wav")} volume={0.35} /> : null}
-          {props.sfx && (s.kind === "product" || s.kind === "compare") ? (
-            <Sequence from={24} durationInFrames={10}>
+          </Moving>
+          {/* An ad runs through: no flash between its scenes, and a whoosh only when the product comes. */}
+          {i > 0 && !ad ? <LightLeak /> : null}
+          {props.sfx && (ad ? s.kind === "product" || s.kind === "summary" : i > 0) ? <Audio src={staticFile("whoosh.wav")} volume={0.35} /> : null}
+          {props.sfx && (ad ? i > 0 : s.kind === "product" || s.kind === "compare") ? (
+            <Sequence from={ad ? 6 : 24} durationInFrames={10}>
               <Audio src={staticFile("pop.wav")} volume={0.5} />
             </Sequence>
           ) : null}
           {props.sfx && s.kind === "summary"
-            ? (ad ? [s.caption] : summaryPoints(s.caption)).map((_, k) => (
+            ? (ad ? [] : summaryPoints(s.caption)).map((_, k) => (
                 <Sequence key={k} from={16 + k * 10} durationInFrames={10}>
                   <Audio src={staticFile("pop.wav")} volume={0.45} />
                 </Sequence>
@@ -622,14 +610,15 @@ export function CashPickShort(props: ShortProps) {
       <Sequence from={voiceFrames} durationInFrames={msToFrames(props.endCardMs, fps)} name="End card">
         {endBackdrop ? <Backdrop src={endBackdrop} index={props.scenes.length} durationInFrames={msToFrames(props.endCardMs, fps)} /> : null}
         <CameraMove index={props.scenes.length} durationInFrames={msToFrames(props.endCardMs, fps)}>
-          <EndCard code={props.code} siteHost={props.siteHost} />
+          <EndCard code={props.code} siteHost={props.siteHost} note={props.outro?.text} />
         </CameraMove>
         <LightLeak />
         {props.sfx ? <Audio src={staticFile("ding.wav")} volume={0.45} /> : null}
       </Sequence>
       {/* In an ad the person is the presenter; the character comes back for the code screen. */}
       {ad && !onEndCard ? null : props.audioSrc ? <PresenterWithAudio audioSrc={props.audioSrc} {...presenter} /> : <PresenterSilent {...presenter} />}
-      {props.scenes.flatMap((s, i) =>
+      {/* The big text of an ad scene takes the place of the running subtitles. */}
+      {(ad ? [] : props.scenes).flatMap((s, i) =>
         s.subtitles.map((sub, j) => {
           const d = Math.max(1, msToFrames(sub.durationMs, fps));
           return (
@@ -652,7 +641,7 @@ export function CashPickShort(props: ShortProps) {
         <Vignette />
       </AbsoluteFill>
       <FilmGrain />
-      {ad ? <AdLabel /> : null}
+      {ad && (onEndCard || current < staged || frame < takeFrames + AD_FEATURE_FADE) ? <AdLabel /> : null}
       <ProgressBar total={props.durationInFrames} />
       {/* Last, so it sits above everything else: the mandatory disclosure. */}
       <Sequence from={0} durationInFrames={msToFrames(props.disclosureMs, fps)} name="Disclosure">
