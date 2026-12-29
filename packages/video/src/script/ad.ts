@@ -37,7 +37,7 @@ export const AD_SCRIPT_SYSTEM_PROMPT = [
   "2. worse(상황): 그 순간 눈앞에 벌어진 일을 짝을 맞춘 두 마디로 보여 줍니다. 예) \"국물은 흐르고, 기름은 튀고\"",
   "3. problem(하던 방법): 그래서 늘 하던 방법을 쓰자니 왜 불편한지. 다른 상표를 깎아내리지 않습니다. 예) \"행주로 닦자니 빨기도 번거롭고\"",
   "4. useStart(집기): 그 불편을 받아서 방향을 바꿉니다. 예) \"이럴 땐 한 장 톡 뜯어서\"",
-  "5. use(쓰기): 4번 문장을 이어서 끝맺습니다. 1번의 일이 해결된 모습입니다. 예) \"쓱 닦고 버리면 끝!\"",
+  "5. use(쓰기): 4번 문장을 이어서 끝맺습니다. 1번의 일이 해결된 모습입니다. 동작이 눈에 보이게 공백을 빼고 10~15자로 씁니다. 예) \"쓱쓱 닦아서 그냥 버리면 끝!\"",
   "6. reveal(상품 공개): 이런 순간에 쓰기 좋은 상품을 권합니다. 여기서 처음 상품 이름을 부릅니다. 예) \"바로, 모나리자 다용도!\"",
   "7. feature(특징): 이 이야기에 어울리는 특징 하나로 마무리합니다. 상품 이름에 매수, 개수, 용량, 길이가 있으면 그 숫자를 씁니다. 예) narration \"250매씩 12롤이라 넉넉해요.\" / caption \"250매 × 12롤\". 단위까지 상품 이름에 적힌 그대로 아라비아 숫자로 씁니다. 곱하기 기호(×)는 숫자와 숫자를 이을 때만 씁니다.",
   "",
@@ -49,7 +49,7 @@ export const AD_SCRIPT_SYSTEM_PROMPT = [
   "",
   "## 형식",
   `- hook(맨 위 항목): 썸네일에 크게 띄울 문구. ${AD_HOOK_MAX}자 이내. hook 장면의 narration과 똑같이 쓰지 않습니다.`,
-  `- narration은 읽는 말, caption은 화면에 크게 띄울 글입니다. caption은 narration과 같은 내용을 ${AD_CAPTION_MAX}자 이내로 줄인 것이고, 앞부분은 작게 뒷부분은 크게 두 줄로 나뉘어 나옵니다.`,
+  `- narration은 읽는 말, caption은 화면에 크게 띄울 글입니다. caption은 narration과 같은 내용을 ${AD_CAPTION_MAX}자 이내로 줄인 것이고, 앞부분은 작게 뒷부분은 크게 두 줄로 나뉘어 나옵니다(나누는 것은 템플릿이 하므로 줄바꿈이나 빗금을 넣지 않습니다).`,
   "- 소리를 끄고 caption만 읽어도 이야기가 이어져야 합니다.",
   `- hook 장면 narration은 공백을 빼고 ${AD_HOOK_NARRATION_MAX}자 이내, 전체 narration은 공백을 빼고 90~110자(최대 ${AD_NARRATION_MAX}자)입니다.`,
   "- reveal의 narration에는 입력의 sayName을 글자 그대로 넣고, caption에는 shortName을 그대로 씁니다.",
@@ -57,19 +57,20 @@ export const AD_SCRIPT_SYSTEM_PROMPT = [
   "## 촬영 콘티 (frames)",
   "카메라를 한 번도 옮기지 않고 찍은 연속 사진 일곱 장입니다. 같은 사람, 같은 자리, 같은 옷입니다. 각 사진은 바로 앞 사진에서 1초 뒤이고, 앞 사진을 보고 이어 그립니다.",
   "- shock: 일이 막 터진 순간. 깜짝 놀란 얼굴.",
-  "- worse: 벌어진 일이 더 커진 모습을 내려다보며 난감한 얼굴.",
-  "- oldWay: 하던 방법의 물건을 들고 찌푸린 얼굴. 벌어진 일은 그대로 있습니다.",
+  "- worse: 벌어진 일이 조금 더 번진 모습을 내려다보며 난감한 얼굴. 쏟아진 것의 색은 shock과 같게 씁니다(\"the same orange soup spill\").",
+  "- oldWay: 하던 방법의 물건 하나를 한 손에만 들고 찌푸린 얼굴. 다른 손은 비워서 앞에 내려놓습니다. 물건은 회색·베이지·크림색·남색 옷과 헷갈리지 않게 노랑, 초록, 빨강 같은 또렷한 색으로 씁니다. 벌어진 일은 그대로 있습니다.",
   "- pick: 그 물건을 놓고, 새 물건을 손에 들어 보이는 밝은 얼굴. 벌어진 일은 그대로 있습니다.",
   "- use: 새 물건으로 벌어진 일을 해결하는 손.",
   "- useMore: 같은 동작이 끝난 순간. 벌어진 일이 사라졌습니다.",
   "- done: 말끔해진 자리에서 두 손을 모으거나 내려놓고 카메라를 보며 활짝 웃는 얼굴. 손에 아무것도 없습니다.",
   "- 각 문장은 영어 한 문장이고 숫자 없이 씁니다. 얼굴 표정, 두 손의 위치, 손에 든 물건, 눈앞에 놓인 것을 매번 다시 씁니다. 사라진 것은 \"the counter is clean\"처럼 씁니다.",
+  "  예) oldWay: \"She pinches one yellow dish cloth by its corner in her right hand and frowns at it, her left hand rests empty on the counter, the same orange soup spill still on the counter in front of her\"",
   "  예) pick: \"She holds up one plain white paper towel sheet with both hands and smiles brightly, the orange soup spill still on the counter in front of her\"",
   "  예) useMore: \"She has wiped the counter with the folded white paper towel under her right hand and looks satisfied, the counter in front of her is clean\"",
   "- 손에 드는 물건은 사진마다 하나이고 손동작은 단순합니다(닦기, 붙이기, 들어 보이기, 펼치기). 대본의 그 줄에서 말하는 동작과 같아야 합니다.",
   "- 사람의 나이, 머리, 입은 옷은 정해져 있으니 쓰지 않습니다(\"She\"나 \"He\"로 시작). 옷이나 이불에 쓰는 상품이면 입은 옷이 아니라 앞에 놓거나 손에 든 것에 씁니다.",
   "- 몸 전체나 발, 멀리 있는 곳이 보여야 하는 동작은 쓰지 않습니다. 허리 위와 바로 앞에 놓인 것만 보입니다.",
-  "- useLoop: 닦기·젓기처럼 되풀이되는 동작이면 true, 붙이기·입기처럼 한 번에 끝나면 false.",
+  "- useLoop: 닦기·젓기처럼 천천히 이어지는 동작이면 true, 붙이기·입기처럼 한 번에 끝나면 false.",
   `- person: ${Object.keys(AD_PEOPLE).join(", ")} 중 하나. 상품 대상과 어긋나지 않으면 입력의 suggestedPerson을 씁니다. place: ${Object.keys(AD_PLACES).join(", ")} 중 상품을 실제로 쓰는 곳.`,
   "- cover: 썸네일. shock과 같은 자리에서 카메라를 보는 큰 표정과 분명한 손동작 하나를 씁니다.",
   "- 물건은 같은 종류의 상표 없는 평범한 것으로 씁니다. 상품의 포장, 무늬, 색을 흉내 내지 않습니다. 상품 이름, 상표, 글자, 어린이, 유명인을 쓰지 않습니다.",
@@ -93,8 +94,8 @@ const EDIT_REQUEST = [
 const keys = <T extends object>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
 
 const Line = z.strictObject({ narration: z.string(), caption: z.string() });
-/** The template lays the screen text out: line breaks from the model are dropped (not in the schema: the API takes no transforms). */
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+/** The template lays the screen text out: line breaks (also written as " / ") from the model are dropped (not in the schema: the API takes no transforms). */
+const oneLine = (s: string) => s.replace(/\s+\/\s+/g, " ").replace(/\s+/g, " ").trim();
 
 /** Shape only; lengths and wording are checked afterwards. Named scenes keep the order fixed. */
 export const LlmAdScriptSchema = z.strictObject({
@@ -155,7 +156,7 @@ export async function generateAdScript({ llm, input, productId }: { llm: LlmClie
     }));
     try {
       const { person, place, cover, useLoop } = raw;
-      const script = validateVideoScript({ hook: raw.hook, scenes, ad: { person, place, cover, frames: AD_FRAMES.map((f) => raw.frames[f]), useLoop } }, only);
+      const script = validateVideoScript({ hook: oneLine(raw.hook), scenes, ad: { person, place, cover, frames: AD_FRAMES.map((f) => raw.frames[f]), useLoop } }, only);
       const issues = adScriptIssues(script, { productNames: input.products.map((p) => p.name), spokenNames: { [productId]: sayableName(short) }, facts: [product.name, input.post.title] });
       return issues.length ? issues : script;
     } catch (e) {
