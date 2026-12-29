@@ -2,7 +2,9 @@
 // (from the PCM length) for captions. Calls are counted in api_usage BEFORE they are sent and are
 // capped per KST day and month to stay inside Google's free tier.
 import {
+  AD_HERO_SCENE,
   AD_OUTRO_TEXT,
+  AD_USE_MS,
   TTS_DAILY_CALL_LIMIT,
   TTS_MONTHLY_CALL_LIMIT,
   TTS_PROVIDER,
@@ -17,6 +19,8 @@ import type { Tts } from "./google-tts";
 import { buildWav, pcmDurationMs, silence } from "./wav";
 
 export const SCENE_PAUSE_MS = 300;
+/** The longest pause after the use scene: QA counts a second of silence as a fault, and the voice itself fades out slowly. */
+export const AD_USE_PAUSE_MAX_MS = 700;
 
 export class MonthlyLimitError extends Error {
   constructor(
@@ -53,8 +57,11 @@ export async function synthesizeVoice({
   let cursor = 0;
   for (const [index, scene] of script.scenes.entries()) {
     if (index > 0) {
-      parts.push(silence(SCENE_PAUSE_MS, tts.sampleRate));
-      cursor += SCENE_PAUSE_MS;
+      const before = scenes[index - 1]!;
+      const isUse = script.ad !== undefined && before.index === AD_HERO_SCENE;
+      const pause = isUse ? Math.min(AD_USE_PAUSE_MAX_MS, Math.max(SCENE_PAUSE_MS, AD_USE_MS - before.durationMs)) : SCENE_PAUSE_MS;
+      parts.push(silence(pause, tts.sampleRate));
+      cursor += pause;
     }
     const pcm = await speak(scene.narration);
     const durationMs = pcmDurationMs(pcm, tts.sampleRate);

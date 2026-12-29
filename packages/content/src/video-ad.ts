@@ -54,6 +54,8 @@ export const AD_SCENES: readonly { step: string; kind: VideoScript["scenes"][num
 ];
 /** The scene plan B turns into a clip. */
 export const AD_HERO_SCENE = 4;
+/** How long the use should stay on screen: a short line is followed by a longer pause. */
+export const AD_USE_MS = 2_000;
 
 const ActionSchema = z.string().trim().min(12).max(220);
 
@@ -64,7 +66,7 @@ export const AdPlanSchema = z.strictObject({
   cover: ActionSchema,
   /** What each moment looks like (English, for the image model), in the order of AD_FRAMES. */
   frames: z.array(ActionSchema).length(AD_FRAMES.length),
-  /** The use goes back and forth (wiping, stirring) instead of being one change. */
+  /** The use takes a while (wiping, stirring) instead of being one quick change. */
   useLoop: z.boolean(),
 });
 export type AdPlan = z.infer<typeof AdPlanSchema>;
@@ -189,13 +191,13 @@ export function adFrameSpecs(plan: AdPlan): AdFrameSpec[] {
 }
 
 export const AD_IMAGE_RULES =
-  "Exactly one person, natural hands with five fingers. Every object is plain, generic and unbranded. No text, no letters, no logos, no packaging print, no watermark.";
+  "Exactly one person with two natural hands of five fingers. At most one object is held, in one piece, never a copy in each hand. Every object is plain, generic and unbranded. No text, no letters, no logos, no packaging print, no watermark.";
 
 const SAME = "the same person, face, hair, clothes, room, camera angle, framing and lighting";
 const LINKS = [
   "Vertical photo, candid lifestyle advertisement, photorealistic, soft natural light, waist-up framing with the face in the upper middle, both hands and the surface in front of the person visible, and some empty space above the head.",
-  `The next moment of the same photo series, about a second later. Keep ${SAME} exactly as in the reference photo. Things on the surface stay where they are unless the action changes them. Only the pose, the hands, the expression and what the action names change.`,
-  `The next moment of the same photo series, about a second later. Image 1 shows the person, clothes and room; image 2 is the moment just before. Keep ${SAME} exactly. Things on the surface stay as in image 2 unless the action changes them. The pose, the hands and the expression follow the action.`,
+  `The next moment of the same photo series, about a second later. Keep ${SAME} exactly as in the reference photo. Things on the surface keep their place, colour and size unless the action changes them. Only the pose, the hands, the expression and what the action names change.`,
+  `The next moment of the same photo series, about a second later. Image 1 shows the person, clothes and room; image 2 is the moment just before. Keep ${SAME} exactly. Things on the surface keep the place, colour and size they have in image 2 unless the action changes them. Things held in image 2 are gone unless the action names them. The pose, the hands and the expression follow the action.`,
 ] as const;
 
 /** The full prompt. Person and place are fixed sentences; the action has passed adActionIssue. `references`: how many pictures are sent along. */

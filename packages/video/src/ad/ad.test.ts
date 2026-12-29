@@ -202,7 +202,7 @@ describe("generateAdScript", () => {
     expect(users).toHaveLength(2);
   });
   it("reads the draft once more for its flow; an edit that breaks a rule or fails keeps the draft", async () => {
-    const edited = { ...good, scenes: { ...good.scenes, use: line("쓱 닦고\n버리면 끝!", "쓱 닦고\n버리면 끝!") } };
+    const edited = { ...good, scenes: { ...good.scenes, use: line("쓱 닦고\n버리면 끝!", "쓱 닦고 / 버리면 끝!") } };
     const a = llm([good, edited]);
     const { script } = await generateAdScript({ llm: a.client, input, productId: 1 });
     expect(a.users[1]).toContain("쓱쓱 닦고 버리면 끝!");

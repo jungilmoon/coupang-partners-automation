@@ -15,7 +15,7 @@ import numpy as np
 
 FPS = 30
 MOVE = 10  # frames one movement takes
-HOLD = 6  # frames a repeated movement rests at each end
+LONG_MOVE = 22  # frames of a movement that takes a while (wiping)
 
 
 def read(path):
@@ -143,18 +143,15 @@ def timeline(frames, pictures, loop, delay):
     steps = [(k, k + 1) for k in range(pictures - 1)]
     if not steps:
         return [(0, 0, 0.0)] * frames
-    if loop and pictures == 3:
-        # Back and forth between the last two, an odd number of times so that it ends on the last.
-        room = (frames - delay) // (MOVE + HOLD) - 1
-        turns = max(1, room - (1 - room % 2))
-        steps = [(0, 1)] + [((1, 2) if k % 2 == 0 else (2, 1)) for k in range(turns)]
     delay = max(0, min(delay, frames - MOVE * len(steps)))
     gap = (frames - delay) / len(steps)
+    # Never back again: what has been wiped away must not return.
+    last = LONG_MOVE if loop else MOVE
     out = []
     for i in range(frames):
         k = min(len(steps) - 1, max(0, int((i - delay) / gap))) if i >= delay else 0
         begin = delay + k * gap
-        out.append((*steps[k], ease((i - begin + 1) / min(MOVE, gap)) if i >= delay else 0.0))
+        out.append((*steps[k], ease((i - begin + 1) / min(last if k == len(steps) - 1 else MOVE, gap)) if i >= delay else 0.0))
     return out
 
 

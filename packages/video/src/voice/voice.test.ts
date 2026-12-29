@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DailyLimitError } from "../references/usage";
 import { GoogleTtsError, createGoogleTts, createMockTts, type Tts } from "./google-tts";
 import { createMemoryStorage, createR2Storage, createVoiceClients } from "./clients";
-import { SCENE_PAUSE_MS, synthesizeVoice } from "./synthesize";
+import { AD_USE_PAUSE_MAX_MS, SCENE_PAUSE_MS, synthesizeVoice } from "./synthesize";
 import { buildWav, parseWav, pcmDurationMs, silence } from "./wav";
 
 const migrationsFolder = fileURLToPath(new URL("../../../db/drizzle", import.meta.url));
@@ -134,6 +134,20 @@ describe("synthesizeVoice", () => {
     expect(voice.outro).toEqual({ startMs: voice.totalMs + SCENE_PAUSE_MS, durationMs: 1000 });
     expect(pcmDurationMs(parseWav(wav).data, RATE)).toBe(voice.totalMs + SCENE_PAUSE_MS + 1000);
     expect(await ttsUsage(db, NOW)).toEqual({ today: 6, month: 6 });
+  });
+
+  it.each([
+    [900, AD_USE_PAUSE_MAX_MS],
+    [1500, 500],
+    [2500, SCENE_PAUSE_MS],
+  ])("an ad's use scene of %i ms is followed by a pause of %i ms", async (ms, pause) => {
+    const moment = "She looks at the counter with both hands on it";
+    const ad = { person: "woman_30s" as const, place: "kitchen" as const, cover: moment, frames: Array<string>(7).fill(moment), useLoop: true };
+    const long = { ...script, scenes: [...script.scenes, script.scenes[4]!, script.scenes[4]!] };
+    const { wav, voice } = await synthesizeVoice({ db, tts: fakeTts(ms), script: { ...long, ad }, now: NOW });
+    const gaps = voice.scenes.slice(1).map((s, i) => s.startMs - voice.scenes[i]!.startMs - ms);
+    expect(gaps).toEqual([SCENE_PAUSE_MS, SCENE_PAUSE_MS, SCENE_PAUSE_MS, SCENE_PAUSE_MS, pause, SCENE_PAUSE_MS]);
+    expect(pcmDurationMs(parseWav(wav).data, RATE)).toBe(voice.outro!.startMs + voice.outro!.durationMs);
   });
 
   it("records every call in api_usage before sending it", async () => {

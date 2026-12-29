@@ -2,8 +2,10 @@
 // first COVER_MS of the video and cover.jpg. A huge hook with a marker highlight over the scene-1
 // mood background, a big presenter pointing up at it, the scene icon and the code badge. The
 // narration already runs underneath; the disclosure band is drawn above this by the template.
+import { Fragment } from "react";
 import { AbsoluteFill, Img, staticFile, useCurrentFrame } from "remotion";
 import { AdProduct } from "./AdScenes";
+import { coverTitle } from "./ad-text";
 import { IconBadge, fontFamily, type ShortProps } from "./CashPickShort";
 import { PRESENTER, PresenterSilent } from "./Presenter";
 import { COLORS, SAFE_AREA, coverExit } from "./timing";
@@ -19,6 +21,7 @@ export function ShortCover({ props, coverFrames }: { props: ShortProps; coverFra
   // The first product with a clean cut-out, else the first product photo.
   const cutout = ad?.cutouts.find(Boolean);
   const photo = props.productImages?.find(Boolean);
+  const title = ad ? coverTitle(props.hook, 1080 - SAFE_AREA.left * 2 - 12, 118) : undefined;
   return (
     <AbsoluteFill style={{ opacity, transform: `scale(${scale})`, fontFamily, background: `linear-gradient(170deg, ${COLORS.bgTop}, ${COLORS.bgBottom})` }}>
       {backdrop ? (
@@ -47,7 +50,7 @@ export function ShortCover({ props, coverFrames }: { props: ShortProps; coverFra
           left: SAFE_AREA.left,
           right: SAFE_AREA.left,
           color: "#ffffff",
-          fontSize: 118,
+          fontSize: title?.font ?? 118,
           fontWeight: 900,
           lineHeight: 1.18,
           wordBreak: "keep-all",
@@ -62,7 +65,7 @@ export function ShortCover({ props, coverFrames }: { props: ShortProps; coverFra
             padding: "0 6px",
           }}
         >
-          {props.hook}
+          {title ? title.lines.map((line, i) => <Fragment key={i}>{i > 0 ? <br /> : null}{line}</Fragment>) : props.hook}
         </span>
       </div>
       {ad ? (
