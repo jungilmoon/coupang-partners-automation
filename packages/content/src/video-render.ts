@@ -7,7 +7,7 @@ import { isCoupangImageUrl } from "./coupang-image";
 import { DISCLOSURE_TEXT } from "./disclosure";
 import { backdropPrompt, isKnownBackdrop } from "./video-backdrops";
 import { SCENE_ICONS, pickSceneIcon } from "./video-icons";
-import { AD_FRAMES, AD_SCENES } from "./video-ad";
+import { AD_SHOTS } from "./video-ad";
 import { AD_OUTRO_TEXT, isAdStyle, type VideoStyle } from "./video-style";
 import { VIDEO_SCENE_KINDS, VideoStateError, type VideoScript, type VideoVoice } from "./videos";
 
@@ -62,13 +62,8 @@ export const RenderPropsSchema = z.strictObject({
     .min(1),
   /** The closing line over the last screen (one-product scripts); no other text is accepted. */
   outro: z.strictObject({ text: z.literal(AD_OUTRO_TEXT), startMs: z.number().int().positive(), durationMs: z.number().int().positive() }).optional(),
-  /** Ad-style videos: the pictures each scene moves through and which scene is a video clip (plan B). */
-  ad: z
-    .strictObject({
-      moves: z.array(z.strictObject({ frames: z.array(z.enum([...AD_FRAMES, "cover"])), loop: z.boolean() })).min(1),
-      clipScene: z.number().int().min(0).nullable(),
-    })
-    .optional(),
+  /** Ad-style videos: how many scenes play over footage, and which one is an AI clip (plan B). */
+  ad: z.strictObject({ staged: z.literal(AD_SHOTS), clipScene: z.number().int().min(0).max(AD_SHOTS - 1).nullable() }).optional(),
 })
   // Second net behind validateVideoScript: a hand-made render file must not put a price on screen.
   .superRefine((p, ctx) => {
@@ -178,6 +173,6 @@ export function buildRenderProps({
     ...(outro ? { outro: { text: AD_OUTRO_TEXT, ...outro } } : {}),
     durationInFrames: Math.ceil((totalMs / 1000) * RENDER_FPS),
     scenes,
-    ...(isAdStyle(style) && script.ad ? { ad: { moves: AD_SCENES.map((s) => ({ frames: [...s.frames], loop: s.step === "use" && script.ad!.useLoop })), clipScene } } : {}),
+    ...(isAdStyle(style) && script.ad ? { ad: { staged: AD_SHOTS, clipScene } } : {}),
   });
 }

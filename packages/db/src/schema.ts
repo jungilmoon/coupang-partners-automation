@@ -5,6 +5,7 @@ import {
   boolean,
   check,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -500,6 +501,28 @@ export const socialPostStats = pgTable(
     fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("social_post_stats_post_date_key").on(t.socialPostId, t.date)],
+);
+
+// Ad-style videos: licensed real footage a person has looked at and picked (files in R2 `library/{id}.mp4`).
+export const stockClips = pgTable(
+  "stock_clips",
+  {
+    id: id(),
+    /** Where it came from: the clip's page on the stock site. */
+    page: text("page").notNull(),
+    title: text("title").notNull(),
+    /** What can be seen, in plain words: the script writer and the picker read this. */
+    shows: text("shows").notNull(),
+    durationSec: doublePrecision("duration_sec").notNull(),
+    /** Where the useful part starts. */
+    startSec: doublePrecision("start_sec").notNull().default(0),
+    enabled: boolean("enabled").notNull().default(true),
+    /** The file is really in R2 (false while an upload runs, or after one that broke off). */
+    uploaded: boolean("uploaded").notNull().default(false),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("stock_clips_page_key").on(t.page), check("stock_clips_times", sql`${t.durationSec} > 0 and ${t.startSec} >= 0 and ${t.startSec} < ${t.durationSec}`)],
 );
 
 // Step 14: /v landing visits, a bare count per video and KST day (no IP, user agent or cookie).

@@ -43,6 +43,7 @@ const EXPECTED_TABLES = [
   "social_accounts",
   "social_post_stats",
   "social_posts",
+  "stock_clips",
   "topic_keywords",
   "topics",
   "video_references",

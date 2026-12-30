@@ -1,6 +1,7 @@
 // Step 11: short-form video scripts and the /v landing data. This module has no network code: the
 // LLM call lives in @repo/video and runs in the worker. A script names products only by productId
 // and never carries prices — a video is permanent while prices change, so amounts are rejected.
+import { shownFootage } from "./stock-library";
 import { schema, type VideoStatus } from "@repo/db";
 import { and, asc, count, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import { checkForbiddenWords, extractNumbers, hasMoney } from "./checks";
 import type { ContentDb } from "./db";
 import { ReferenceAnalysisSchema, kstDayStart } from "./references";
 import { isCoupangImageUrl } from "./coupang-image";
-import { AdPlanSchema } from "./video-ad";
+import { AD_SHOTS, AdAssetsSchema, AdPlanSchema, type AdAssets } from "./video-ad";
 import { QaStateSchema } from "./video-qa";
 import { isAdStyle, isVideoStyle, type VideoStyle } from "./video-style";
 
@@ -56,7 +57,7 @@ export const VideoSceneSchema = z
 export const VideoScriptSchema = z.strictObject({
   hook: text(40),
   scenes: z.array(VideoSceneSchema).min(5).max(7),
-  /** Ad-style videos only: who acts, where, and what happens in each scene (never shown as text). */
+  /** Ad-style videos only: what footage each scene looks for (never shown as text). */
   ad: AdPlanSchema.optional(),
 });
 export type VideoScript = z.infer<typeof VideoScriptSchema>;
@@ -154,7 +155,7 @@ export async function setVideoStyle(db: ContentDb, { videoId, style, now }: { vi
   const [row] = await db.select().from(schema.videos).where(eq(schema.videos.id, videoId));
   if (!row) throw new VideoStateError("영상을 찾을 수 없습니다.");
   if (row.status === "rendering" || row.status === "distributed") throw new VideoStateError("렌더링 중이거나 배포된 영상은 방식을 바꿀 수 없습니다.");
-  if (isAdStyle(style) && !VideoScriptSchema.safeParse(row.scriptJson).data?.ad) {
+  if (isAdStyle(style) && !VideoScriptSchema.safeParse(row.scriptJson).data?.ad?.shots) {
     throw new VideoStateError("이 영상의 대본에는 광고형 장면 지시가 없습니다. 영상 화면에서 A안이나 B안으로 대본을 다시 만드세요.");
   }
   await db.update(schema.videos).set({ style, updatedAt: now }).where(eq(schema.videos.id, videoId));
@@ -240,11 +241,15 @@ export async function saveVideoScript(
     if (!REWRITABLE.includes(existing.status)) {
       throw new VideoStateError("렌더링 중이거나 배포된 영상은 대본을 다시 만들 수 없습니다.");
     }
+    // The old MP4 stays public, so its footage credits do too; the hash matches no plan, so nothing else is reused.
+    const credits = existing.videoUrl ? stockCredits(existing.adAssets) : [];
+    const shown = existing.videoUrl ? shownFootage(existing.adAssets).slice(0, AD_SHOTS) : [];
+    const adAssets: AdAssets | null = credits.length || shown.length ? { planHash: "0".repeat(16), footage: Array.from({ length: AD_SHOTS }, () => null), clipScene: null, credits, shown } : null;
     await db
       .update(v)
       // A new script makes the old narration wrong: drop it (the R2 object is overwritten later).
       // The old MP4 stays until a new render replaces it; its QA report no longer applies.
-      .set({ scriptJson: script, llmModel: model, hookType: hookTypeOf(model), error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null, qaJson: null, style, adAssets: null })
+      .set({ scriptJson: script, llmModel: model, hookType: hookTypeOf(model), error: null, status: "script", updatedAt: now, voiceUrl: null, voiceJson: null, durationSec: null, qaJson: null, style, adAssets })
       .where(eq(v.id, existing.id));
     return { videoId: existing.id, code: existing.code, created: false };
   }
@@ -293,18 +298,26 @@ const publicColumns = {
 };
 const publicWhere = and(eq(schema.posts.status, "published"), eq(schema.posts.type, "guide"), ne(v.status, "failed"));
 
-export async function getPublicVideo(db: ContentDb, code: string): Promise<(PublicVideo & { /** The products the video shows (an ad shows one). */ productIds: number[] }) | null> {
+/** The stock clips in the finished MP4 (videos.ad_assets). */
+export const stockCredits = (adAssets: unknown) => AdAssetsSchema.safeParse(adAssets).data?.credits ?? [];
+
+export async function getPublicVideo(
+  db: ContentDb,
+  code: string,
+): Promise<(PublicVideo & { /** The products the video shows (an ad shows one). */ productIds: number[]; /** Stock footage in the video. */ footage: { page: string; title: string }[] }) | null> {
   const normalized = normalizeVideoCode(code);
   if (!normalized) return null;
   const [row] = await db
-    .select({ ...publicColumns, script: v.scriptJson })
+    .select({ ...publicColumns, script: v.scriptJson, adAssets: v.adAssets })
     .from(v)
     .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
     .where(and(eq(v.code, normalized), publicWhere));
   if (!row) return null;
-  const { script, ...video } = row;
+  const { script, adAssets, ...video } = row;
   const scenes = VideoScriptSchema.safeParse(script).data?.scenes ?? [];
-  return { ...video, productIds: scenes.flatMap((s) => (s.productId === undefined ? [] : [s.productId])) };
+  const credits = video.rendered ? stockCredits(adAssets) : [];
+  const footage = [...new Map(credits.map((c) => [c.page, c])).values()];
+  return { ...video, productIds: scenes.flatMap((s) => (s.productId === undefined ? [] : [s.productId])), footage };
 }
 
 export async function listPublicVideos(db: ContentDb, { limit = 50 }: { limit?: number } = {}): Promise<PublicVideo[]> {
@@ -374,6 +387,8 @@ export async function getAdminVideo(db: ContentDb, id: number) {
     voice: VideoVoiceSchema.safeParse(row.video.voiceJson).data ?? null,
     voiceKey: row.video.voiceUrl,
     videoKey: row.video.videoUrl,
+    /** The MP4 has stock footage: the posts carry its credit. */
+    stock: stockCredits(row.video.adAssets).length > 0,
     renderedAt: row.video.renderedAt,
     // Step 12: measurements and QA report (null before the first render).
     qa: row.video.qaJson ? (QaStateSchema.safeParse(row.video.qaJson).data ?? null) : null,

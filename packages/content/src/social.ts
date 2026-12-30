@@ -6,7 +6,7 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { ContentDb } from "./db";
 import { DISCLOSURE_TEXT } from "./disclosure";
-import { VideoScriptSchema } from "./videos";
+import { VideoScriptSchema, stockCredits } from "./videos";
 
 // --- Token encryption ---
 
@@ -88,7 +88,11 @@ export function buildYoutubeTags(script: ScriptLike): string[] {
  * products shown, then the tags as hashtags. No prices (videos outlive them) and no angle
  * brackets (YouTube rejects them).
  */
-export function buildYoutubeText({ script, code, siteHost }: { script: ScriptLike; code: string; siteHost: string }): {
+/** Coverr's free terms ask for exactly this in each post whose video has its footage: the one address allowed in a "no URL" text. */
+export const STOCK_CREDIT = "Videos by Coverr (coverr.co)";
+const creditLines = (stock?: boolean) => (stock ? ["", STOCK_CREDIT] : []);
+
+export function buildYoutubeText({ script, code, siteHost, stock }: { script: ScriptLike; code: string; siteHost: string; stock?: boolean }): {
   title: string;
   description: string;
   tags: string[];
@@ -109,6 +113,7 @@ export function buildYoutubeText({ script, code, siteHost }: { script: ScriptLik
     "",
     ...(products.length ? ["■ 소개한 상품", ...products.map((p) => `- ${p}`), ""] : []),
     tags.map(hashtag).join(" "),
+    ...creditLines(stock),
   ].join("\n");
   return { title, description: description.replace(/[<>]/g, ""), tags };
 }
@@ -131,10 +136,10 @@ const THREADS_TAGS_MAX_CHARS = 200;
  * which Threads links; the rest show as text).
  * No price and no URL in the post itself.
  */
-export function buildThreadsText({ script, code }: { script: ScriptLike; code: string }): string {
+export function buildThreadsText({ script, code, stock }: { script: ScriptLike; code: string; stock?: boolean }): string {
   // At most 10 tags and 200 characters, so the hook keeps its room within the 500-character limit.
   const tags = koreanHashtags(script, THREADS_MAX_TAGS, THREADS_TAGS_MAX_CHARS);
-  return withHook(script, THREADS_TEXT_MAX, ["", `영상 속 상품은 답글 링크에서 볼 수 있어요(코드 ${code})`, ...(tags.length ? ["", tags.join(" ")] : [])]);
+  return withHook(script, THREADS_TEXT_MAX, ["", `영상 속 상품은 답글 링크에서 볼 수 있어요(코드 ${code})`, ...(tags.length ? ["", tags.join(" ")] : []), ...creditLines(stock)]);
 }
 
 /** The YouTube Korean tags as hashtags, topic first, within a count and a length. */
@@ -166,9 +171,9 @@ const INSTAGRAM_TAGS_MAX_CHARS = 400;
  * Step 13-3: the Instagram Reels caption. The disclosure first, the hook, the profile-link code
  * (caption links are not clickable on Instagram) and up to 15 hashtags, topic first. No price, no URL.
  */
-export function buildInstagramCaption({ script, code }: { script: ScriptLike; code: string }): string {
+export function buildInstagramCaption({ script, code, stock }: { script: ScriptLike; code: string; stock?: boolean }): string {
   const tags = koreanHashtags(script, INSTAGRAM_MAX_TAGS, INSTAGRAM_TAGS_MAX_CHARS);
-  return withHook(script, INSTAGRAM_CAPTION_MAX, ["", `영상 속 상품은 프로필 링크 → 코드 ${code}`, ...(tags.length ? ["", tags.join(" ")] : [])]).replace(/[<>]/g, "");
+  return withHook(script, INSTAGRAM_CAPTION_MAX, ["", `영상 속 상품은 프로필 링크 → 코드 ${code}`, ...(tags.length ? ["", tags.join(" ")] : []), ...creditLines(stock)]).replace(/[<>]/g, "");
 }
 
 /** Step 13-3: our comment under the reel, with the address to copy (comment links are not clickable). */
@@ -187,19 +192,19 @@ const TIKTOK_CAPTION_MAX = 2200;
 const NAVER_CLIP_TEXT_MAX = 1000;
 
 /** The upload-kit text for hand posting: disclosure, hook, profile-link code, 5 hashtags. No price, no URL. */
-function kitText(script: ScriptLike, code: string, limit: number): string {
+function kitText(script: ScriptLike, code: string, limit: number, stock?: boolean): string {
   const tags = koreanHashtags(script, KIT_TAGS, KIT_TAGS_MAX_CHARS);
-  return withHook(script, limit, ["", `영상 속 상품은 프로필 링크 → 코드 ${code}`, ...(tags.length ? ["", tags.join(" ")] : [])]).replace(/[<>]/g, "");
+  return withHook(script, limit, ["", `영상 속 상품은 프로필 링크 → 코드 ${code}`, ...(tags.length ? ["", tags.join(" ")] : []), ...creditLines(stock)]).replace(/[<>]/g, "");
 }
 
 /** Step 13-4: the caption to paste into TikTok (no API: posted by hand from the upload kit). */
-export function buildTiktokCaption({ script, code }: { script: ScriptLike; code: string }): string {
-  return kitText(script, code, TIKTOK_CAPTION_MAX);
+export function buildTiktokCaption({ script, code, stock }: { script: ScriptLike; code: string; stock?: boolean }): string {
+  return kitText(script, code, TIKTOK_CAPTION_MAX, stock);
 }
 
 /** Step 13-4: the description to paste into Naver Clip (no public API). */
-export function buildNaverClipText({ script, code }: { script: ScriptLike; code: string }): string {
-  return kitText(script, code, NAVER_CLIP_TEXT_MAX);
+export function buildNaverClipText({ script, code, stock }: { script: ScriptLike; code: string; stock?: boolean }): string {
+  return kitText(script, code, NAVER_CLIP_TEXT_MAX, stock);
 }
 
 const MANUAL_HOSTS: Record<ManualSocialPlatform, string[]> = {
@@ -425,7 +430,7 @@ export type DistributionCell = { id: number; status: SocialPostStatus; url: stri
 export async function listDistribution(db: ContentDb, { limit = 50 }: { limit?: number } = {}) {
   const v = schema.videos;
   const videos = await db
-    .select({ videoId: v.id, code: v.code, status: v.status, createdAt: v.createdAt, postTitle: schema.posts.title, scriptJson: v.scriptJson })
+    .select({ videoId: v.id, code: v.code, status: v.status, createdAt: v.createdAt, postTitle: schema.posts.title, scriptJson: v.scriptJson, adAssets: v.adAssets })
     .from(v)
     .innerJoin(schema.posts, eq(schema.posts.id, v.postId))
     .where(and(inArray(v.status, ["in_review", "distributed"]), isNotNull(v.videoUrl)))
@@ -441,13 +446,13 @@ export async function listDistribution(db: ContentDb, { limit = 50 }: { limit?: 
         ))
         .orderBy(desc(p.createdAt), desc(p.id))
     : [];
-  return videos.map(({ scriptJson, ...video }) => {
+  return videos.map(({ scriptJson, adAssets, ...video }) => {
     const platforms = Object.fromEntries(SOCIAL_PLATFORMS.map((pl) => [pl, null])) as Record<SocialPlatform, DistributionCell>;
     for (const post of posts) {
       if (post.videoId !== video.videoId || platforms[post.platform]) continue;
       platforms[post.platform] = { id: post.id, status: post.status, url: post.url, visibility: post.visibility };
     }
     const parsed = VideoScriptSchema.safeParse(scriptJson);
-    return { ...video, script: parsed.success ? parsed.data : null, platforms };
+    return { ...video, script: parsed.success ? parsed.data : null, stock: stockCredits(adAssets).length > 0, platforms };
   });
 }

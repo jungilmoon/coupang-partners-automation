@@ -234,7 +234,7 @@ describe("ad-style scripts (2026-12-29)", () => {
     expect(v).toMatchObject({ style: "ad_a", llmModel: "mock-llm", hookType: "llm" });
     const script = VideoScriptSchema.parse(v.scriptJson);
     expect(script.scenes.map((s) => s.kind)).toEqual(["intro", "compare", "compare", "compare", "compare", "product", "summary"]);
-    expect(script.ad?.frames).toHaveLength(7);
+    expect(script.ad?.shots).toHaveLength(6);
   });
 
   it("follows the saved setting, and a choice for one video wins over it", async () => {

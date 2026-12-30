@@ -1,8 +1,8 @@
 // Step 11-3b: the GitHub Actions side of a render, without Remotion so it can be tested. Reads the
 // manifest the worker left in R2, checks it is the run that was asked for, downloads the inputs,
 // renders (injected), uploads the MP4 and thumbnails, and reports to the site with a signed body.
-import { RenderManifestSchema, fetchCoupangImage, type QaMeasurements, r2CredentialsFromEnv, signR2Request, signRenderCallback, videoRenderKeys, type R2Credentials } from "@repo/content";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { RenderManifestSchema, fetchCoupangImage, isStockPageUrl, isStockVideoUrl, type Footage, type QaMeasurements, r2CredentialsFromEnv, signR2Request, signRenderCallback, videoRenderKeys, type R2Credentials } from "@repo/content";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -26,6 +26,21 @@ async function r2Put(creds: R2Credentials, key: string, body: Buffer, contentTyp
   if (!res.ok) throw new Error(`R2 upload failed for ${key}: HTTP ${res.status}`);
 }
 
+const MAX_CLIP_BYTES = 120 * 1024 * 1024;
+
+/** A chosen stock clip, for this run only: the stock host only (no redirects), an MP4 of a sane size. null = the scene shows the product. */
+export async function fetchStockClip(link: string, fetch: Fetch): Promise<Buffer | null> {
+  if (!isStockVideoUrl(link)) return null;
+  try {
+    const res = await fetch(link, { redirect: "error", signal: AbortSignal.timeout(120_000) });
+    if (!res.ok || Number(res.headers.get("content-length") ?? "0") > MAX_CLIP_BYTES) return null;
+    const body = Buffer.from(await res.arrayBuffer());
+    return body.length <= MAX_CLIP_BYTES && body.subarray(4, 8).toString("latin1") === "ftyp" ? body : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Kept for callers of the CI module: the checked download lives in @repo/content. */
 export const fetchProductImage = fetchCoupangImage;
 
@@ -41,7 +56,7 @@ export function redact(message: string, env: Env): string {
 
 export async function sendCallback(
   env: Env,
-  payload: { code: string; renderId: string; ok: boolean; durationSec?: number; error?: string; measurements?: QaMeasurements },
+  payload: { code: string; renderId: string; ok: boolean; durationSec?: number; error?: string; measurements?: QaMeasurements; footage?: { page: string; title: string }[] },
   fetch: Fetch,
 ): Promise<void> {
   const url = env.RENDER_CALLBACK_URL;
@@ -72,8 +87,8 @@ export async function runCiRender({
   env: Env;
   workDir: string;
   render: RenderFn;
-  /** Ad-style videos: cut-outs and in-between frames (motion.py). Optional: stills are used without it. */
-  prepareAd?: (a: { imagesDir: string; propsPath: string }) => Promise<void>;
+  /** Ad-style videos: cut-outs and footage frames (motion.py). Without it the classic look is used. */
+  prepareAd?: (a: { imagesDir: string; propsPath: string; footage: (Footage | null)[] }) => Promise<void>;
   /** Step 12: QA measurements of the MP4 (spec, silences, black/frozen frames); optional. */
   measure?: (videoPath: string, wavPath: string) => Promise<QaMeasurements>;
   fetch?: Fetch;
@@ -103,16 +118,35 @@ export async function runCiRender({
       else console.warn(`scene ${i + 1}: product image unavailable, using the icon`);
     }
     if (manifest.ad) {
-      for (const id of manifest.ad.frames) writeFileSync(join(imagesDir, `ad-${id}.jpg`), await r2Get(creds, keys.adFrame(id), fetch));
+      const { footage, others, pictures = [] } = manifest.ad;
+      const clips = new Map<string, Promise<Buffer | null>>();
+      for (const [i, f] of footage.entries()) {
+        if (!f) continue;
+        const from = f.file ?? f.link!;
+        if (!clips.has(from)) clips.set(from, f.file ? r2Get(creds, f.file, fetch).catch(() => null) : fetchStockClip(from, fetch));
+        const mp4 = await clips.get(from)!;
+        if (mp4) writeFileSync(join(imagesDir, `stock-${i}.mp4`), mp4);
+        else console.warn(`scene ${i + 1}: footage unavailable, showing the product`);
+      }
+      for (const i of pictures) {
+        const picture = await r2Get(creds, keys.adScene(i), fetch).catch(() => null);
+        if (picture) writeFileSync(join(imagesDir, `still-${i}.jpg`), picture);
+        else console.warn(`scene ${i + 1}: picture unavailable, showing the product`);
+      }
+      for (const [i, url] of others.entries()) {
+        const img = await fetchProductImage(url, fetch);
+        if (img) writeFileSync(join(imagesDir, `other-photo-${i}.jpg`), img);
+      }
       if (manifest.ad.clip) writeFileSync(join(imagesDir, "ad-clip.mp4"), await r2Get(creds, keys.adClip, fetch));
       if (prepareAd) {
         try {
-          await prepareAd({ imagesDir, propsPath });
+          await prepareAd({ imagesDir, propsPath, footage });
         } catch (e) {
-          console.warn(`ad motion failed, using still pictures: ${redact(e instanceof Error ? e.message : String(e), env)}`);
+          console.warn(`footage could not be prepared: ${redact(e instanceof Error ? e.message : String(e), env)}`);
         }
       }
     }
+    const credits = (manifest.ad?.footage ?? []).flatMap((f, i) => (f && isStockPageUrl(f.page) && existsSync(join(imagesDir, `ad-${i}`, "000.jpg")) ? [{ page: f.page, title: f.title }] : []));
     const r = await render({ propsPath, audioPath, outPath, imagesDir, thumbsDir });
     // Everything is rendered before the first upload; the MP4 (the largest, most likely to fail)
     // goes first so a failed upload never leaves new thumbnails next to an old video.
@@ -131,7 +165,7 @@ export async function runCiRender({
         console.warn(`QA measurement failed: ${redact(e instanceof Error ? e.message : String(e), env)}`);
       }
     }
-    await sendCallback(env, { code, renderId, ok: true, durationSec, ...(measurements ? { measurements } : {}) }, fetch);
+    await sendCallback(env, { code, renderId, ok: true, durationSec, ...(credits.length ? { footage: credits } : {}), ...(measurements ? { measurements } : {}) }, fetch);
     return { durationSec, measured: Boolean(measurements) };
   } catch (e) {
     const message = redact(e instanceof Error ? e.message : String(e), env);

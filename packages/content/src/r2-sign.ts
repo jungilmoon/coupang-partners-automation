@@ -27,7 +27,7 @@ function signature(secret: string, day: string, stringToSign: string): string {
   return createHmac("sha256", key).update(stringToSign).digest("hex");
 }
 
-/** A GET URL valid for `expiresSec` seconds (the bucket itself stays private). */
+/** A URL (GET unless `method` says otherwise) valid for `expiresSec` seconds (the bucket itself stays private). */
 export function presignR2Url(
   creds: R2Credentials,
   {
@@ -35,7 +35,10 @@ export function presignR2Url(
     expiresSec,
     now = new Date(),
     responseContentDisposition,
+    method = "GET",
   }: {
+    /** PUT: lets a file stream into the bucket without hashing it first. */
+    method?: "GET" | "PUT";
     key: string;
     expiresSec: number;
     now?: Date;
@@ -60,7 +63,7 @@ export function presignR2Url(
     .map(([k, v]) => `${enc(k)}=${enc(v)}`)
     .sort()
     .join("&");
-  const canonical = ["GET", path, query, `host:${host}`, "", "host", "UNSIGNED-PAYLOAD"].join("\n");
+  const canonical = [method, path, query, `host:${host}`, "", "host", "UNSIGNED-PAYLOAD"].join("\n");
   const toSign = ["AWS4-HMAC-SHA256", date, scope, sha256(canonical)].join("\n");
   return `https://${host}${path}?${query}&X-Amz-Signature=${signature(creds.secretAccessKey, day, toSign)}`;
 }

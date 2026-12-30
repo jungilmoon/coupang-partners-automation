@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, existsSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -6,30 +6,35 @@ import { collectAdFiles } from "./ad-files";
 
 const dirs = () => [mkdtempSync(join(tmpdir(), "ad-in-")), mkdtempSync(join(tmpdir(), "ad-out-"))] as const;
 
-const moves = [{ frames: ["cover", "shock"] }, { frames: ["shock", "worse"] }, { frames: ["worse", "done"] }, { frames: [] }];
-
 describe("collectAdFiles", () => {
-  it("uses the best file each scene has and the moment before where one is missing", () => {
+  const frames = (dir: string, i: number, n: number) => {
+    mkdirSync(join(dir, `ad-${i}`));
+    for (let k = 0; k < n; k++) writeFileSync(join(dir, `ad-${i}`, `${String(k).padStart(3, "0")}.jpg`), `${i}-${k}`);
+  };
+  it("counts the footage of each scene and takes the cover and the clean ending from it", () => {
     const [imagesDir, publicDir] = dirs();
-    for (const f of ["ad-shock.jpg", "ad-done.jpg", "cutout-1.png"]) writeFileSync(join(imagesDir, f), "x");
-    mkdirSync(join(imagesDir, "ad-1"));
-    for (const f of ["000.jpg", "001.jpg"]) writeFileSync(join(imagesDir, "ad-1", f), "x");
-    expect(collectAdFiles({ imagesDir, publicDir, moves })).toEqual({
-      scenes: [
-        { frames: 0, still: "ad-shock.jpg" },
-        { frames: 2, still: "ad-shock.jpg" },
-        { frames: 0, still: "ad-done.jpg" },
-        { frames: 0, still: "ad-done.jpg" },
-      ],
-      last: "ad-done.jpg",
-      cover: "ad-shock.jpg",
-      cutouts: [null, "cutout-1.png", null, null],
+    frames(imagesDir, 0, 11);
+    frames(imagesDir, 2, 6);
+    for (const f of ["still-2.jpg", "cutout-3.png", "other-0.png", "other-2.png"]) writeFileSync(join(imagesDir, f), "x");
+    expect(collectAdFiles({ imagesDir, publicDir, staged: 3, scenes: 4 })).toEqual({
+      scenes: [{ frames: 11, drawn: false }, { frames: 0, drawn: false }, { frames: 6, drawn: true }],
+      last: { src: "ad-last.jpg", drawn: true },
+      cover: { src: "ad-cover.jpg", drawn: false },
+      cutouts: [null, null, null, "cutout-3.png"],
       clip: null,
+      others: ["other-0.png", "other-2.png"],
     });
-    expect(existsSync(join(publicDir, "ad-1", "001.jpg"))).toBe(true);
+    expect(readFileSync(join(publicDir, "ad-cover.jpg"), "utf8")).toBe("0-3");
+    expect(readFileSync(join(publicDir, "ad-last.jpg"), "utf8")).toBe("2-3");
+    expect(existsSync(join(publicDir, "ad-2", "005.jpg"))).toBe(true);
   });
-  it("is undefined without the first picture (classic look)", () => {
+  it("never puts the mess of the opening behind the last screen", () => {
     const [imagesDir, publicDir] = dirs();
-    expect(collectAdFiles({ imagesDir, publicDir, moves })).toBeUndefined();
+    frames(imagesDir, 0, 4);
+    expect(collectAdFiles({ imagesDir, publicDir, staged: 6, scenes: 7 })).toMatchObject({ last: null, cover: { src: "ad-cover.jpg" } });
+  });
+  it("is undefined without any picture or clip (classic look)", () => {
+    const [imagesDir, publicDir] = dirs();
+    expect(collectAdFiles({ imagesDir, publicDir, staged: 6, scenes: 7 })).toBeUndefined();
   });
 });

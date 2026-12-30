@@ -1,10 +1,10 @@
 // Step 11-3b: the GitHub Actions render flow with a fake R2, a fake site and a fake renderer.
 import { buildRenderProps, verifyRenderCallback, type VideoScript, type VideoVoice, AD_OUTRO_TEXT } from "@repo/content";
-import { existsSync, mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { fetchProductImage, redact, runCiRender, type RenderFn } from "./ci-core";
+import { fetchProductImage, fetchStockClip, redact, runCiRender, type RenderFn } from "./ci-core";
 
 const env = {
   R2_ACCOUNT_ID: "a".repeat(32),
@@ -38,8 +38,8 @@ function fakeWorld(manifest: unknown, { site = 200 }: { site?: number } = {}) {
   const objects: Record<string, Buffer> = {
     "videos/K7P/render.json": Buffer.from(JSON.stringify(manifest)),
     "videos/K7P/voice.wav": Buffer.from("RIFF"),
+    "videos/K7P/ad-scene-3.jpg": Buffer.from([0xff, 0xd8]),
     "videos/K7P/backdrop-0.jpg": Buffer.from([0xff, 0xd8]),
-    "videos/K7P/ad-shock.jpg": Buffer.from([0xff, 0xd8]),
   };
   const fetch = async (url: string, init?: RequestInit) => {
     if (url === env.RENDER_CALLBACK_URL) {
@@ -90,16 +90,41 @@ describe("runCiRender", () => {
     expect(verifyRenderCallback(env.RENDER_CALLBACK_SECRET, cb!.body, cb!.sig)).toBe(true);
   });
 
-  it("downloads the ad pictures; a failed motion step still renders with stills", async () => {
-    const w = fakeWorld({ ...manifest, props: { ...props, outro: { text: AD_OUTRO_TEXT, startMs: props.voiceMs + 300, durationMs: 2000 }, ad: { moves: [{ frames: ["cover", "shock"], loop: false }], clipScene: null } }, ad: { frames: ["shock"], clip: false } });
-    const dir = workDir();
-    let ran = false;
-    await runCiRender({ code: "K7P", renderId: "run-1", env, workDir: dir, render: fakeRender, fetch: w.fetch, prepareAd: async ({ imagesDir }) => {
-      ran = existsSync(join(imagesDir, "ad-shock.jpg"));
+  it("downloads the footage and the other products for this run; a missing clip or a failed cut still renders", async () => {
+    const f = (id: number) => ({ id: String(id), link: `https://cdn.coverr.co/videos/a-${id}/1080p.mp4`, page: `https://coverr.co/videos/a-${id}`, title: "A", startSec: 1 });
+    const other = "https://ads-partners.coupang.com/image1/b.jpg";
+    const w = fakeWorld({
+      ...manifest,
+      props: { ...props, outro: { text: AD_OUTRO_TEXT, startMs: props.voiceMs + 300, durationMs: 2000 }, ad: { staged: 6, clipScene: null } },
+      ad: { footage: [f(1), f(1), f(2), null, null, null], pictures: [3, 4], clip: false, others: [other] },
+    });
+    let asked = 0;
+    const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom")]);
+    const fetch = async (url: string, init?: RequestInit) => {
+      if (url === f(1).link) { asked++; expect(init?.headers).toBeUndefined(); return new Response(new Uint8Array(mp4)); }
+      if (url === f(2).link) return new Response("", { status: 404 });
+      if (url === other) return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { "content-type": "image/jpeg" } });
+      return w.fetch(url, init);
+    };
+    let files: string[] = [];
+    await runCiRender({ code: "K7P", renderId: "run-1", env, workDir: workDir(), render: fakeRender, fetch, prepareAd: async ({ imagesDir, footage }) => {
+      files = readdirSync(imagesDir).filter((n) => !n.startsWith("backdrop"));
+      expect(footage[0]?.startSec).toBe(1);
+      mkdirSync(join(imagesDir, "ad-0"));
+      writeFileSync(join(imagesDir, "ad-0", "000.jpg"), "x");
       throw new Error("no python");
     } });
-    expect(ran).toBe(true);
-    expect(JSON.parse(w.callbacks[0]!.body)).toMatchObject({ ok: true });
+    expect(files.sort()).toEqual(["other-photo-0.jpg", "still-3.jpg", "stock-0.mp4", "stock-1.mp4"]);
+    expect(asked).toBe(1);
+    expect(JSON.parse(w.callbacks[0]!.body)).toMatchObject({ ok: true, footage: [{ page: f(1).page, title: "A" }] });
+  });
+
+  it("takes clips from the stock host only, and only real MP4s", async () => {
+    const page = async () => new Response("<html>", { status: 200 });
+    expect(await fetchStockClip("https://cdn.coverr.co/videos/a-1/1080p.mp4", page)).toBeNull();
+    let sent = false;
+    expect(await fetchStockClip("https://example.com/1.mp4", async () => { sent = true; return new Response(""); })).toBeNull();
+    expect(sent).toBe(false);
   });
 
   it("sends the QA measurements with a successful render, and still reports success if measuring fails", async () => {

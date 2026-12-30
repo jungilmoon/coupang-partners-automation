@@ -42,7 +42,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter "@repo/render..."
       - run: pnpm --filter @repo/render exec remotion browser ensure
-      # Ad-style videos: product cut-outs and in-between frames. Without it the pictures stay still.
+      # Ad-style videos: product cut-outs and footage frames. Without it the classic look is used.
       - name: Install OpenCV
         continue-on-error: true
         run: |

@@ -132,7 +132,7 @@ export default async function DistributionPage() {
                       <div className="grid gap-3 md:grid-cols-2">
                         {(["tiktok", "naver_clip"] as const).map((pl) => {
                           const cell = r.platforms[pl];
-                          const text = (pl === "tiktok" ? buildTiktokCaption : buildNaverClipText)({ script: r.script!, code: r.code });
+                          const text = (pl === "tiktok" ? buildTiktokCaption : buildNaverClipText)({ script: r.script!, code: r.code, stock: r.stock });
                           return (
                             <div key={pl} className="flex flex-col gap-2">
                               <CopyText label={pl === "tiktok" ? "틱톡 캡션" : "네이버 클립 설명"} text={text} />

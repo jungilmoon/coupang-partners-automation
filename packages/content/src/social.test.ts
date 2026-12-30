@@ -160,6 +160,12 @@ describe("Threads post and link reply (13-2)", () => {
     expect([...t].length).toBeLessThanOrEqual(500);
     expect(t).not.toMatch(/\d[\d,]*\s*원/);
     expect(t).not.toMatch(/https?:/);
+    // Stock footage in the video: one credit, inside the limit too.
+    const credited = buildThreadsText({ script: { ...script, hook: "가".repeat(600) }, code: "9TJ", stock: true });
+    expect(credited.endsWith("\n\nVideos by Coverr (coverr.co)")).toBe(true);
+    expect([...credited].length).toBeLessThanOrEqual(500);
+    expect(t).not.toContain("Coverr");
+    expect(buildYoutubeText({ script, code: "9TJ", siteHost: "cashpick.kr", stock: true }).description).toContain("Videos by Coverr (coverr.co)");
     const long = buildThreadsText({ script: { ...script, hook: "가".repeat(600) }, code: "9TJ" });
     expect([...long].length).toBeLessThanOrEqual(500);
     expect(long.startsWith(DISCLOSURE_TEXT)).toBe(true);

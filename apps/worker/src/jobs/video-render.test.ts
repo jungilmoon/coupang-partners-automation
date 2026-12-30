@@ -1,7 +1,7 @@
 // Step 11-3b: render-video job (PGlite + seed, memory storage, fake images and dispatcher).
-import { RenderManifestSchema, assembleVideoScript, loadVideoScriptInput, saveVideoScript } from "@repo/content";
+import { addLibraryClip, completeVideoRender, usableLibraryClips, RenderManifestSchema, assembleVideoScript, loadVideoScriptInput, saveVideoScript, setVideoStyle } from "@repo/content";
 import { schema } from "@repo/db";
-import { GithubDispatchError, createMemoryStorage, silence, type BackdropImages, type RenderDispatcher, type Tts } from "@repo/video";
+import { GithubDispatchError, createMemoryStorage, silence, type BackdropImages, type FootageLibrary, type RenderDispatcher, type Tts } from "@repo/video";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NOW, createSeededDb, postBySlug, withProductPhotos, type TestDb } from "../test-helpers";
@@ -13,10 +13,17 @@ import { runGenerateVideoVoice } from "./video-voice";
 const tts: Tts = { voice: "ko-KR-Chirp3-HD-Orus", sampleRate: 24_000, synthesize: async () => silence(2000, 24_000) };
 const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
-function fakeImages(fail = false): BackdropImages & { prompts: string[] } {
+function fakeImages(fail = false): BackdropImages & { prompts: string[]; scenes: string[] } {
   const prompts: string[] = [];
+  const scenes: string[] = [];
   return {
     prompts,
+    scenes,
+    async scene(p) {
+      if (fail) throw Object.assign(new Error("limit"), { name: "DailyLimitError" });
+      scenes.push(p);
+      return JPEG;
+    },
     async generate(p) {
       if (fail) throw Object.assign(new Error("limit"), { name: "DailyLimitError" });
       prompts.push(p);
@@ -110,48 +117,161 @@ describe("runRenderVideo", () => {
   });
 
   describe("ad styles", () => {
-    const PNG = Buffer.from("frame");
-    const adImages = (failFirst = false) => {
-      const calls: string[] = [];
-      return { calls, generate: async (p: string) => { calls.push(p); if (failFirst) throw Object.assign(new Error("limit"), { name: "DailyLimitError" }); return PNG; } };
+    /** Finds a table for every scene; `only` = how many clips exist in all. */
+    const library = (only = 99) => {
+      const asked: string[] = [];
+      return {
+        asked,
+        picture: async () => JPEG,
+        search: async (q: string) => {
+          asked.push(q);
+          return Array.from({ length: only }, (_, i) => ({ id: String(i + 1), page: `https://coverr.co/videos/clean-table-${i + 1}`, title: "Clean table", about: "", durationSec: 3, link: `https://cdn.coverr.co/videos/t-${i + 1}/1080p.mp4`, picture: "https://cdn.coverr.co/videos/t/thumbnail" }));
+        },
+      };
     };
     const manifestOf = (s: ReturnType<typeof createMemoryStorage>) => RenderManifestSchema.parse(JSON.parse(s.objects.get(`videos/${code}/render.json`)!.body.toString("utf8")));
     const again = () => db.update(schema.videos).set({ status: "script", renderId: null }).where(eq(schema.videos.id, videoId));
     let storage: ReturnType<typeof createMemoryStorage>;
     const notes: string[] = [];
-    const base = () => ({ db, now: () => NOW, storage, images: fakeImages(), dispatcher: fakeDispatcher(), newId: () => "r", presign: (k: string) => `https://r2.test/${k}`, notify: async (t: string) => void notes.push(t) });
+    let photos: Awaited<ReturnType<typeof withProductPhotos>>;
+    const base = () => ({ db, now: () => NOW, storage, images: fakeImages(), drawScenes: true, dispatcher: fakeDispatcher(), newId: () => "r", fetch: photos, footage: library() as FootageLibrary, vision: { describePicture: async () => "Empty. Logo: none. A clean wooden table.", readPhotoText: async () => "" }, notify: async (t: string) => void notes.push(t) });
 
     beforeEach(async () => {
       storage = createMemoryStorage();
       notes.length = 0;
       const postId = (await row()).postId;
-      await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: await withProductPhotos(db, postId) }, { postId, style: "ad_b" });
+      photos = await withProductPhotos(db, postId);
+      await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: photos }, { postId, style: "ad_b" });
       await runGenerateVideoVoice({ db, tts, storage: createMemoryStorage(), now: () => NOW }, { videoId });
     });
 
-    it("plan B: draws the person, makes one clip, and pays only once across re-renders", async () => {
-      const images = adImages();
-      const clips = { n: 0, generate: async ({ imageUrl }: { imageUrl: string }) => { clips.n++; expect(imageUrl).toBe(`https://r2.test/videos/${code}/ad-pick.jpg`); return Buffer.from("mp4"); } };
-      const deps = base();
-      expect(await runRenderVideo({ ...deps, adImages: images, clips }, { videoId })).toMatchObject({ adFrames: 8, adClip: 1, backdrops: 0 });
-      const m = manifestOf(storage);
-      expect(m.ad).toMatchObject({ clip: true });
-      expect(m.props.ad?.clipScene).toBe(4);
-      expect(deps.images.prompts).toEqual([]);
-      for (const id of m.ad!.frames) expect(storage.objects.has(`videos/${code}/ad-${id}.jpg`)).toBe(true);
+    it("plan A: finds footage once, keeps it across re-renders, and looks for other clips when asked", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const footage = library();
+      const deps = { ...base(), footage };
+      expect(await runRenderVideo(deps, { videoId })).toMatchObject({ footage: 6, pictures: 0, adClip: 0, backdrops: 0 });
+      const first = manifestOf(storage).ad!.footage.map((f) => f!.id);
+      expect(new Set(first).size).toBe(6);
+      expect([deps.images.prompts, deps.images.scenes]).toEqual([[], []]);
+      const searches = footage.asked.length;
       await again();
-      await runRenderVideo({ ...deps, adImages: images, clips }, { videoId });
-      expect([images.calls.length, clips.n]).toEqual([8, 1]);
+      await runRenderVideo(deps, { videoId });
+      expect(footage.asked).toHaveLength(searches);
       await again();
-      await runRenderVideo({ ...deps, adImages: images, clips }, { videoId, freshImages: true });
-      expect([images.calls.length, clips.n]).toEqual([16, 2]);
+      await runRenderVideo(deps, { videoId, freshImages: true });
+      expect(manifestOf(storage).ad!.footage.some((f) => first.includes(f!.id))).toBe(false);
       expect(notes).toEqual([]);
     });
 
-    it("plan B without keys or without balance becomes plan A, and says so", async () => {
+    it("a scene without a fitting clip is drawn, kept across re-renders, and works without the library too", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const deps = { ...base(), footage: library(2) };
+      expect(await runRenderVideo(deps, { videoId })).toMatchObject({ footage: 2, pictures: 4 });
+      expect(manifestOf(storage).ad!).toMatchObject({ pictures: [2, 3, 4, 5] });
+      expect(manifestOf(storage).ad!.footage.map(Boolean)).toEqual([true, true, false, false, false, false]);
+      expect(storage.objects.get(`videos/${code}/ad-scene-2.jpg`)?.contentType).toBe("image/jpeg");
+      expect(deps.images.scenes.every((p) => /no hands/.test(p))).toBe(true);
+      await again();
+      await runRenderVideo(deps, { videoId });
+      expect(deps.images.scenes).toHaveLength(4);
+      await again();
+      // No other clips to be had: the two it has stay, the rest is drawn anew.
+      expect(await runRenderVideo({ ...base(), footage: null }, { videoId, freshImages: true })).toMatchObject({ footage: 2, pictures: 4 });
+      expect(notes).toEqual([]);
+    });
+
+    it("a quota that ran out half way is told, and the next render fills in only the open scenes", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const images = fakeImages();
+      let left = 3;
+      const short = { ...images, scene: async (p: string) => { if (left-- <= 0) throw Object.assign(new Error("quota"), { name: "WorkersAiError", status: 429 }); return images.scene(p); } };
+      expect(await runRenderVideo({ ...base(), footage: null, images: short }, { videoId })).toMatchObject({ pictures: 3 });
+      expect(left).toBe(-1);
+      expect(notes).toEqual(["일부 장면을 상품 화면으로 제작"]);
+      await again();
+      const later = fakeImages();
+      expect(await runRenderVideo({ ...base(), footage: null, images: later }, { videoId })).toMatchObject({ pictures: 6 });
+      expect(later.scenes).toHaveLength(3);
+      expect(notes).toHaveLength(1);
+    });
+
+    it("our own library goes first, the rest shows the product unless drawing is on, and later clips fill the open scenes", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const add = (n: number) => addLibraryClip(db, { page: `https://www.pexels.com/video/wiping-${n}/`, title: "Wiping", shows: "나무 식탁을 닦는 손", tags: "wiping, wooden table", durationSec: 9, startSec: 1 }, async () => undefined);
+      const ids = [await add(1), await add(2)];
+      const deps = { ...base(), footage: null, vision: null, drawScenes: false };
+      expect(await runRenderVideo(deps, { videoId })).toMatchObject({ footage: 2, pictures: 0 });
+      expect(manifestOf(storage).ad!.footage.slice(0, 3)).toMatchObject([{ file: `library/${ids[0]}.mp4`, startSec: 1 }, { file: `library/${ids[1]}.mp4` }, null]);
+      expect((await usableLibraryClips(db)).every((c) => c.lastUsedAt?.getTime() === NOW.getTime())).toBe(true);
+      expect(notes).toEqual(["일부 장면을 상품 화면으로 제작"]);
+      await again();
+      await runRenderVideo(deps, { videoId });
+      expect(notes).toHaveLength(1);
+      await add(3);
+      await again();
+      expect(await runRenderVideo(deps, { videoId })).toMatchObject({ footage: 3 });
+      expect(manifestOf(storage).ad!.footage[0]!.id).toBe(`L${ids[0]}`);
+      // Nothing else to show: the clips stay instead of falling back to the classic look.
+      await again();
+      expect(await runRenderVideo(deps, { videoId, freshImages: true })).toMatchObject({ footage: 3 });
+    });
+
+    it("with too few pictures, or none to look at them, the classic look is used, and said", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      for (const over of [{ footage: library(1), images: null }, { footage: null, images: fakeImages(true) }, { vision: null }, { footage: null, vision: { describePicture: async () => "A woman at a table.", readPhotoText: async () => "" } }]) {
+        await again();
+        await runRenderVideo({ ...base(), ...over }, { videoId, freshImages: true });
+        const m = manifestOf(storage);
+        expect([m.ad, m.props.ad]).toEqual([undefined, undefined]);
+      }
+      expect(notes).toEqual(Array(4).fill("광고형 대신 기존 방식으로 제작"));
+    });
+
+    it("a refused key is named when nothing was found at all", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const details: string[] = [];
+      const footage = { ...library(0), problems: () => [Object.assign(new Error("Pixabay search failed: HTTP 403"), { name: "FootageError", status: 403 })] };
+      await runRenderVideo({ ...base(), footage, drawScenes: false, notify: async (_t: string, d: string) => void details.push(d) }, { videoId });
+      expect(details).toHaveLength(1);
+      expect(details[0]).toMatch(/키/);
+    });
+
+    it("the clips of the public MP4 stay on record until a new one is done", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const shown = ["pixabay:1", "pixabay:2"];
+      const adAssets = { planHash: "0".repeat(16), footage: Array(6).fill(null), clipScene: null, shown };
+      await db.update(schema.videos).set({ adAssets, videoUrl: "videos/x/video.mp4" }).where(eq(schema.videos.id, videoId));
+      await runRenderVideo(base(), { videoId });
+      const kept = async () => ((await row()).adAssets as { shown?: string[] }).shown;
+      expect(await kept()).toEqual(shown);
+      const callback = { code, renderId: "r" };
+      await completeVideoRender(db, { payload: { ...callback, ok: false, error: "x" }, now: NOW });
+      expect(await kept()).toEqual(shown);
+      await runRenderVideo({ ...base(), footage: library() }, { videoId, freshImages: true });
+      expect(await kept()).toEqual(shown);
+      await completeVideoRender(db, { payload: { ...callback, ok: true }, now: NOW });
+      expect(await kept()).toBeUndefined();
+    });
+
+    it("plan B: makes one clip on top of the footage, and pays only once across re-renders", async () => {
+      const clips = { n: 0, generate: async ({ prompt }: { prompt: string }) => { clips.n++; expect(prompt).toMatch(/No text/); return Buffer.from("mp4"); } };
+      const deps = base();
+      expect(await runRenderVideo({ ...deps, clips }, { videoId })).toMatchObject({ footage: 6, adClip: 1 });
+      expect(manifestOf(storage)).toMatchObject({ ad: { clip: true }, props: { ad: { clipScene: 4 } } });
+      expect(storage.objects.has(`videos/${code}/ad-clip.mp4`)).toBe(true);
+      await again();
+      await runRenderVideo({ ...deps, clips }, { videoId });
+      expect(clips.n).toBe(1);
+      await again();
+      await runRenderVideo({ ...deps, clips }, { videoId, freshImages: true });
+      expect(clips.n).toBe(2);
+      expect(notes).toEqual([]);
+    });
+
+    it("plan B without a connected API or without balance becomes plan A, and says so", async () => {
       for (const clips of [null, { generate: async () => Promise.reject(Object.assign(new Error("x"), { name: "AdClipError", status: 402 })) }]) {
         await again();
-        await runRenderVideo({ ...base(), adImages: adImages(), clips }, { videoId });
+        await runRenderVideo({ ...base(), clips }, { videoId });
         expect(manifestOf(storage)).toMatchObject({ ad: { clip: false }, props: { ad: { clipScene: null } } });
       }
       expect(notes).toEqual(["B안 대신 A안으로 제작", "B안 대신 A안으로 제작"]);
@@ -168,11 +288,11 @@ describe("runRenderVideo", () => {
           return Buffer.from("mp4");
         },
       };
-      await runRenderVideo({ ...base(), adImages: adImages(), clips }, { videoId });
+      await runRenderVideo({ ...base(), clips }, { videoId });
       expect(manifestOf(storage).ad?.clip).toBe(false);
       fail = false;
       await again();
-      await runRenderVideo({ ...base(), adImages: adImages(), clips }, { videoId });
+      await runRenderVideo({ ...base(), clips }, { videoId });
       expect(asked).toEqual([undefined, "r-1"]);
       expect(manifestOf(storage).ad?.clip).toBe(true);
     });
@@ -180,26 +300,17 @@ describe("runRenderVideo", () => {
     it("plan B: with an unknown answer it does not pay again by itself; a refused one may retry", async () => {
       let n = 0;
       const failing = (extra: object) => ({ generate: async () => { n++; throw Object.assign(new Error("x"), { name: "AdClipError", status: 502, ...extra }); } });
-      await runRenderVideo({ ...base(), adImages: adImages(), clips: failing({ status: 402, rejected: true }) }, { videoId });
+      await runRenderVideo({ ...base(), clips: failing({ status: 402, rejected: true }) }, { videoId });
       await again();
-      await runRenderVideo({ ...base(), adImages: adImages(), clips: failing({}) }, { videoId });
+      await runRenderVideo({ ...base(), clips: failing({}) }, { videoId });
       expect(n).toBe(2);
       await again();
-      await runRenderVideo({ ...base(), adImages: adImages(), clips: failing({}) }, { videoId });
+      await runRenderVideo({ ...base(), clips: failing({}) }, { videoId });
       expect(n).toBe(2);
       expect(notes).toHaveLength(3);
       await again();
-      await runRenderVideo({ ...base(), adImages: adImages(), clips: failing({}) }, { videoId, freshImages: true });
+      await runRenderVideo({ ...base(), clips: failing({}) }, { videoId, freshImages: true });
       expect(n).toBe(3);
-    });
-
-    it("without pictures the video still renders in the classic look", async () => {
-      await runRenderVideo({ ...base(), adImages: adImages(true) }, { videoId });
-      const m = manifestOf(storage);
-      expect(m.ad).toBeUndefined();
-      expect(m.props.ad).toBeUndefined();
-      expect(m.backdropKeys.every(Boolean)).toBe(true);
-      expect(notes).toEqual(["AI 인물 이미지 실패"]);
     });
   });
 

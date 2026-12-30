@@ -55,6 +55,7 @@ describe("runQaVideo", () => {
         ai.photos++;
         return "FOOD GLOVES\n500매";
       },
+      describePicture: async () => "a table",
       ...over,
     };
     return ai;

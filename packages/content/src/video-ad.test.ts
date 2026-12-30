@@ -1,12 +1,13 @@
-// Ad-style videos: shot checks, frame order and prompts (pure).
+// Ad-style videos: the script's checks, its footage searches and the render props (pure).
 import { describe, expect, it } from "vitest";
-import { AD_FRAMES, AD_IMAGE_RULES, AD_MAX_FRAMES, AD_SCENES, adActionIssue, adFramePrompt, adFrameSpecs, adPlanHash, adScriptIssues, type AdPlan } from "./video-ad";
+import { AD_SCENES, AD_SHOTS, AD_SHOT_STEPS, AdPlanSchema, adActionIssue, adClipPrompt, adPlanHash, adScriptIssues, type AdPlan } from "./video-ad";
 import { RenderPropsSchema, buildRenderProps } from "./video-render";
 import { AD_OUTRO_TEXT } from "./video-style";
 import type { VideoScript, VideoVoice } from "./videos";
 
 const moment = "She presses a plain paper towel onto the counter";
-const plan = (): AdPlan => ({ person: "woman_30s", place: "kitchen", cover: "She looks at the camera with a surprised face", frames: AD_FRAMES.map(() => moment), useLoop: true });
+const shot = (query = "wiping table with paper towel", show = "table/counter") => ({ queries: [query], show: [show], picture: "A white paper towel soaking up a spill on a wooden table" });
+const plan = (over: Partial<AdPlan> = {}): AdPlan => ({ shots: AD_SHOT_STEPS.map(() => shot()), clipAction: moment, ...over });
 const script = (over: Partial<VideoScript> = {}): VideoScript => ({
   hook: "국물 쏟고 당황했다면",
   scenes: [
@@ -81,36 +82,31 @@ describe("adScriptIssues", () => {
   it("a script without a shot list is not an ad script", () => expect(adScriptIssues(script({ ad: undefined }), names)).toHaveLength(1));
 });
 
-describe("the unbroken take", () => {
-  it("every staged scene starts on the picture the last one ended on", () => {
-    const staged = AD_SCENES.filter((x) => x.frames.length > 0);
-    expect(staged[0]!.frames[0]).toBe("cover");
-    for (let i = 1; i < staged.length; i++) expect(staged[i]!.frames[0]).toBe(staged[i - 1]!.frames.at(-1));
-    expect(new Set(staged.flatMap((x) => x.frames))).toEqual(new Set(["cover", ...AD_FRAMES]));
+describe("the footage searches of a script", () => {
+  it("every scene but the last looks for footage, in the story's order", () => {
+    expect(AD_SCENES.slice(0, AD_SHOTS).map((x) => x.step)).toEqual([...AD_SHOT_STEPS]);
+    expect(AD_SCENES).toHaveLength(AD_SHOTS + 1);
   });
-  it("each moment is drawn from the first picture and the moment before it", () => {
-    const specs = adFrameSpecs(plan());
-    expect(specs).toHaveLength(AD_MAX_FRAMES);
-    expect(specs.map((x) => [x.id, x.from])).toEqual([
-      ["shock", []],
-      ["worse", ["shock"]],
-      ["oldWay", ["shock", "worse"]],
-      ["pick", ["shock", "oldWay"]],
-      ["use", ["shock", "pick"]],
-      ["useMore", ["shock", "use"]],
-      ["done", ["shock", "useMore"]],
-      ["cover", ["shock"]],
-    ]);
+  it("refuses searches with a brand, a child, a number or the product's own name", () => {
+    for (const bad of [shot("child eating soup"), shot("table with 3 cups"), shot("Gachi paper towel"), shot("wiping table", "table/logo")]) {
+      expect(adScriptIssues(script({ ad: plan({ shots: [bad, ...plan().shots!.slice(1)] }) }), names).join()).toMatch(/shots\.hook/);
+    }
   });
-  it("every prompt carries the no-brand, no-text rules", () => {
-    for (const n of [0, 1, 2]) for (const face of [false, true]) expect(adFramePrompt(plan(), moment, n, face)).toContain(AD_IMAGE_RULES);
+  it("a script of the AI-picture days still opens, but needs a new script to be an ad", () => {
+    const old = AdPlanSchema.parse({ person: "woman_30s", place: "kitchen", cover: moment, frames: Array(7).fill(moment), useLoop: true });
+    expect(old).toEqual({});
+    expect(adScriptIssues(script({ ad: old }), names).join()).toMatch(/검색어/);
   });
-  it("the soft-paper rule is sent only when the action has such a thing in it", () => {
-    expect(adFramePrompt(plan(), moment, 2)).toMatch(/thin and soft/);
-    expect(adFramePrompt(plan(), "She stares at the counter with both hands raised", 0)).not.toMatch(/thin and soft|towel/);
-    expect(adFramePrompt(plan(), "She wipes the counter with a yellow sponge", 2)).not.toMatch(/thin and soft/);
+  it("the clip prompt keeps faces, brands and text out", () => {
+    expect(adClipPrompt(plan())).toMatch(/^She presses .*no face .*No text/);
+    expect(adClipPrompt({})).toBeNull();
   });
-  it("the hash changes with the shot list", () => expect(adPlanHash(plan())).not.toBe(adPlanHash({ ...plan(), person: "man_50s" })));
+  it("drawn scenes have no people and no red liquid", () => {
+    for (const [picture, why] of [["A woman wiping a wooden kitchen table", /물건과 장소만/], ["Red soup spilled over a white kitchen counter", /피처럼/]] as const)
+      expect(adScriptIssues(script({ ad: plan({ shots: [{ ...shot(), picture }, ...plan().shots!.slice(1)] }) }), names).join()).toMatch(why);
+    expect(adScriptIssues(script({ ad: plan({ shots: [{ ...shot(), picture: "A red kettle on a white kitchen counter" }, ...plan().shots!.slice(1)] }) }), names)).toEqual([]);
+  });
+  it("the hash changes with the searches", () => expect(adPlanHash(plan())).not.toBe(adPlanHash(plan({ shots: AD_SHOT_STEPS.map(() => shot("mopping floor")) }))));
 });
 
 describe("render props of an ad", () => {
@@ -121,11 +117,9 @@ describe("render props of an ad", () => {
     scenes: Array.from({ length: 7 }, (_, index) => ({ index, startMs: index * 2500, durationMs: 2200 })),
     outro: { startMs: 18300, durationMs: 3400 },
   };
-  it("carries the picture moves only for an ad style with a shot list; shot sentences never reach the template", () => {
+  it("carries the staged scenes only for an ad style with a shot list; shot sentences never reach the template", () => {
     const ad = buildRenderProps({ code: "K7P", script: script(), voice, style: "ad_b", clipScene: 4 });
-    expect(ad.ad?.clipScene).toBe(4);
-    expect(ad.ad?.moves.map((m) => m.frames)).toEqual(AD_SCENES.map((x) => x.frames));
-    expect(ad.ad?.moves.map((m) => m.loop)).toEqual([false, false, false, false, true, false, false]);
+    expect(ad.ad).toEqual({ staged: 6, clipScene: 4 });
     expect(JSON.stringify(ad)).not.toContain("paper towel");
     expect(buildRenderProps({ code: "K7P", script: script(), voice }).ad).toBeUndefined();
     expect(buildRenderProps({ code: "K7P", script: script({ ad: undefined }), voice, style: "ad_a" }).ad).toBeUndefined();

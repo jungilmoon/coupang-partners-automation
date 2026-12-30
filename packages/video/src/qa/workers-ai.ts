@@ -13,8 +13,9 @@ type Env = Record<string, string | undefined>;
 const PROVIDER = "cf-ai";
 const WHISPER = "@cf/openai/whisper-large-v3-turbo";
 const VISION = "@cf/meta/llama-3.2-11b-vision-instruct";
-/** One transcript per video and a few photos each: well inside the free neurons. */
-export const QA_DAILY_LIMITS = Object.freeze({ whisper: 30, "llama-vision": 100 });
+/** One transcript per video and a few photos each: well inside the free neurons. "footage-check":
+ *  up to 18 pictures per ad video (about 10 neurons each). */
+export const QA_DAILY_LIMITS = Object.freeze({ whisper: 30, "llama-vision": 100, "footage-check": 180 });
 
 export class WorkersAiQaError extends Error {
   constructor(
@@ -39,7 +40,12 @@ export interface QaAi {
   transcribe(wav: Buffer, hint?: string): Promise<string>;
   /** Every piece of text the model can read in a product photo ("" when none). */
   readPhotoText(image: Buffer): Promise<string>;
+  /** What a stock clip's preview picture shows, in plain English (@repo/content decides if it fits). */
+  describePicture(image: Buffer): Promise<string>;
 }
+
+const DESCRIBE_PROMPT =
+  "Describe this picture in plain English. Start with any person, child, face or hand you can see and what they do; when only hands or arms are in it, start with Only hands; if nobody is in it, start with the word Empty. Then write \"Logo:\" and the brand name you can read on anything, or \"Logo: none\". Then, in two short sentences, the place and the main objects. Never write about anything else that is missing or not visible.";
 
 /**
  * Asking the model "is there a price?" gave false alarms on plain boxes (2026-12-18), so it only
@@ -117,6 +123,16 @@ export function createWorkersAiQa({
       });
       if (typeof result.response !== "string") throw new WorkersAiQaError(200, "vision answer had no text");
       return /^\s*none\s*$/i.test(result.response) ? "" : result.response;
+    },
+    async describePicture(image) {
+      const result = await run(VISION, "footage-check", {
+        messages: [{ role: "user", content: DESCRIBE_PROMPT }],
+        image: [...image],
+        max_tokens: 160,
+        temperature: 0,
+      });
+      if (typeof result.response !== "string" || !result.response.trim()) throw new WorkersAiQaError(200, "vision answer had no text");
+      return result.response;
     },
   };
 }

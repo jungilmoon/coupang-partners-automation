@@ -25,7 +25,7 @@ import {
   type ReferenceJobName,
   type VideoJobName,
 } from "@repo/jobs";
-import { createQaClients, createReferenceClients, createRenderClients, createSocialClients, createVoiceClients, describeReferenceError, isReferenceMock } from "@repo/video";
+import { createFootageChooser, createQaClients, createReferenceClients, createRenderClients, createSocialClients, createVoiceClients, describeReferenceError, isReferenceMock } from "@repo/video";
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { loadRootEnv } from "./env";
@@ -147,7 +147,7 @@ async function processVideo(job: Job) {
       // Built per job: a missing key in production fails only the voice job, not the worker.
       voice: () => createVoiceClients(db, process.env),
       // Same for rendering: without the GitHub token only the render job fails.
-      render: () => createRenderClients(db, process.env),
+      render: () => ({ ...createRenderClients(db, process.env), choose: createFootageChooser(llm) }),
       // QA (step 12): one automatic re-render goes back on the same queue.
       qa: () => ({
         ...createQaClients(db, process.env),

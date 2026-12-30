@@ -1,5 +1,5 @@
-// Ad-style pictures, the paid clip and the ad script writer (fake network, PGlite usage table).
-import { AD_FRAMES, AD_MAX_FRAMES, adFramePrompt, type AdPlan, type LlmClient, type VideoScriptInput } from "@repo/content";
+// Ad-style footage, the paid clip, product photos and the ad script writer (fake network, PGlite usage table).
+import { AD_SHOT_STEPS, type AdShot, type ContentDb, type LlmClient, type StockClip, type VideoScriptInput } from "@repo/content";
 import { PGlite } from "@electric-sql/pglite";
 import { schema } from "@repo/db";
 import { drizzle } from "drizzle-orm/pglite";
@@ -8,16 +8,31 @@ import { fileURLToPath } from "node:url";
 import jpeg from "jpeg-js";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
-import { AD_IMAGE_DAILY_LIMIT, CLIP_DAILY_LIMIT, createAdImages, createHiggsfieldClips, faceCloseUp, generateAdFrames, photoQuality, pickAdProduct, shrinkJpeg, type AdImages } from ".";
+import {
+  CLIP_DAILY_LIMIT,
+  FOOTAGE_DAILY_SEARCHES,
+  createAdClips,
+  createGeminiOmniClips,
+  FootageError,
+  createCoverrFootage,
+  createFootageChooser,
+  createPixabayFootage,
+  joinFootage,
+  drawScene,
+  photoQuality,
+  pickAdProduct,
+  pickFootage,
+  pickOtherProducts,
+  quantityConflict,
+  type FootageLibrary,
+} from ".";
 import { z } from "zod";
 import { LlmAdScriptSchema, generateAdScript } from "../script/ad";
 
 const migrationsFolder = fileURLToPath(new URL("../../../db/drizzle", import.meta.url));
 const { apiUsage } = schema;
 const NOW = new Date("2026-12-29T03:00:00Z");
-const jpg = (w: number, h: number) => jpeg.encode({ width: w, height: h, data: Buffer.alloc(w * h * 4, 128) }, 80).data;
-const moment = (n: number) => `He presses a plain paper towel onto the counter${", then again".repeat(n)}`;
-const plan: AdPlan = { person: "man_30s", place: "kitchen", cover: "He looks at the camera with a surprised face", frames: AD_FRAMES.map((_, i) => moment(i)), useLoop: true };
+const shot: AdShot = { queries: ["wooden table", "kitchen table"], show: ["table/counter", "spill/stain"], picture: "A brown spill on a wooden kitchen table" };
 
 async function createTestDb() {
   const db = drizzle({ client: new PGlite(), schema });
@@ -29,147 +44,232 @@ beforeEach(async () => {
   db = await createTestDb();
 });
 
-describe("createAdImages", () => {
-  it("records the call, sends the token in a header only and both references under 512px", async () => {
-    const sent: { url: string; init: RequestInit }[] = [];
-    const images = createAdImages({
-      accountId: "acc",
-      token: "tok-secret",
-      db,
-      now: () => NOW,
-      fetch: async (url, init) => {
-        expect(await db.select().from(apiUsage)).toHaveLength(1);
-        sent.push({ url, init: init! });
-        return Response.json({ result: { image: jpg(8, 8).toString("base64") } });
-      },
-    });
-    await images.generate("p", [jpg(864, 1536), jpg(864, 1536)]);
-    expect(sent[0]!.url).not.toContain("tok-secret");
-    const ref = Buffer.from(await ((sent[0]!.init.body as FormData).get("input_image_1") as Blob).arrayBuffer());
-    const size = jpeg.decode(ref);
-    expect([size.width, size.height]).toEqual([283, 504]);
-    expect((sent[0]!.init.body as FormData).has("input_image_0")).toBe(true);
+describe("createCoverrFootage", () => {
+  const video = (over: object = {}) => ({
+    id: "udn3", title: "Kitchen table ", description: "A stained table.", tags: ["kitchen", "table"], slug: "kitchen-table-udn3", duration: "9.5",
+    max_height: 2160, is_premium: false, is_ai_generated: false,
+    thumbnail: "https://cdn.coverr.co/videos/coverr-kitchen-table-1/thumbnail?width=640",
+    urls: { mp4: "https://cdn.coverr.co/videos/coverr-kitchen-table-1/1080p.mp4", mp4_preview: "x" },
+    ...over,
   });
-  it("stops at the daily cap before sending", async () => {
-    await db.insert(apiUsage).values(Array.from({ length: AD_IMAGE_DAILY_LIMIT }, () => ({ provider: "cf-ai", endpoint: "flux-2-klein-4b", status: "sent", calledAt: NOW })));
-    const images = createAdImages({ accountId: "a", token: "t", db, now: () => NOW, fetch: async () => { throw new Error("sent"); } });
-    await expect(images.generate("p", [])).rejects.toMatchObject({ name: "DailyLimitError" });
-  });
-  it("leaves a small picture alone", () => {
-    const b = jpg(100, 200);
-    expect(shrinkJpeg(b)).toBe(b);
-  });
-});
-
-describe("generateAdFrames", () => {
-  const run = (fail: (n: number) => unknown, p = plan) => {
-    const prompts: string[] = [];
-    const refs: string[][] = [];
-    const images: AdImages = {
-      async generate(prompt, references) {
-        prompts.push(prompt);
-        refs.push(references.map(String));
-        const e = fail(prompts.length);
-        if (e) throw e;
-        return Buffer.from(`picture ${prompts.length}`);
-      },
-    };
-    return { prompts, refs, result: generateAdFrames(images, { plan: p, productNames: ["모나리자"], onFrame: async () => {} }) };
-  };
-  it("draws each moment from the first picture and the one before", async () => {
-    const r = run(() => null);
-    expect(await r.result).toEqual([...AD_FRAMES, "cover"]);
-    expect(r.prompts).toHaveLength(AD_MAX_FRAMES);
-    expect(r.prompts[0]).toBe(adFramePrompt(plan, moment(0), 0));
-    expect(r.refs.slice(0, 4)).toEqual([[], ["picture 1"], ["picture 1", "picture 2"], ["picture 1", "picture 3"]]);
-    expect(r.refs.at(-1)).toEqual(["picture 1"]);
-  });
-  it("sends a close-up of the first face with every picture drawn from two moments", async () => {
-    const first = jpg(864, 1536);
-    const seen: Buffer[][] = [];
-    const prompts: string[] = [];
-    const images: AdImages = { generate: async (prompt, references) => { prompts.push(prompt); seen.push(references); return seen.length === 1 ? first : Buffer.from("later"); } };
-    await generateAdFrames(images, { plan, productNames: [], onFrame: async () => {} });
-    const face = faceCloseUp(first);
-    const size = jpeg.decode(face);
-    expect([size.width, size.height]).toEqual([483, 614]);
-    expect(seen.map((r) => r.length)).toEqual([0, 1, 3, 3, 3, 3, 3, 1]);
-    expect(seen.map((r) => Boolean(r.at(-1)?.equals(face)))).toEqual(seen.map((r) => r.length === 3));
-    expect(prompts.map((p) => p.includes("close-up of this person's face"))).toEqual(seen.map((r) => r.length === 3));
-  });
-  it("the first picture is required; after a later failure the story goes on from the last one drawn", async () => {
-    await expect(run((n) => n === 1 && new Error("down")).result).rejects.toThrow("down");
-    const r = run((n) => n === 3 && new Error("blocked"));
-    expect(await r.result).toEqual(["shock", "worse", "pick", "use", "useMore", "done", "cover"]);
-    expect(r.refs[3]).toEqual(["picture 1", "picture 2"]);
-  });
-  it("stops asking once the quota is used up", async () => {
-    const r = run((n) => n === 4 && Object.assign(new Error("quota"), { status: 429 }));
-    expect(await r.result).toEqual(["shock", "worse", "oldWay"]);
-    expect(r.prompts).toHaveLength(4);
-  });
-  it("refuses an unsafe action before any call", async () => {
-    const r = run(() => null, { ...plan, frames: [...plan.frames.slice(0, -1), "She holds the brand logo up high"] });
-    await expect(r.result).rejects.toThrow(/brand/);
-    expect(r.prompts).toHaveLength(0);
-  });
-});
-
-describe("createHiggsfieldClips (plan B)", () => {
-  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(16)]);
-  const make = (statuses: unknown[], submit = 200) => {
+  const make = (hits: unknown[], status = 200) => {
     const calls: { url: string; init?: RequestInit }[] = [];
-    const clips = createHiggsfieldClips({
-      keyId: "kid", keySecret: "ksec", db, now: () => NOW, sleep: async () => {},
+    return { calls, library: createCoverrFootage({ apiKey: "cv-secret", db, now: () => NOW, fetch: async (url, init) => { calls.push({ url, init }); return Response.json({ hits }, { status }); } }) };
+  };
+  it("asks the official API for real, free clips, key in the header only, and caches the answer", async () => {
+    const { library, calls } = make([video()]);
+    expect(await library.search(" Kitchen Table ")).toEqual([
+      { id: "udn3", page: "https://coverr.co/videos/kitchen-table-udn3", title: "Kitchen table", about: "A stained table., kitchen, table", durationSec: 9.5, link: video().urls.mp4, picture: video().thumbnail },
+    ]);
+    const url = new URL(calls[0]!.url);
+    expect([url.host, url.pathname, url.searchParams.get("query"), url.searchParams.get("filter")]).toEqual(["api.coverr.co", "/videos", "kitchen table", "is_ai_generated:false,is_premium:false"]);
+    expect(calls[0]!.url).not.toContain("cv-secret");
+    expect((calls[0]!.init!.headers as Record<string, string>)["x-api-key"]).toBe("cv-secret");
+    await library.search("kitchen table");
+    expect(calls).toHaveLength(1);
+    expect(await db.select().from(apiUsage)).toMatchObject([{ provider: "coverr", endpoint: "video-search" }]);
+  });
+  it("leaves out AI, premium and small clips and files from another host", async () => {
+    const bad = [{ is_ai_generated: true }, { is_premium: true }, { max_height: 720 }, { urls: { mp4: "https://evil.test/videos/a/1080p.mp4" } }, { thumbnail: "https://evil.test/a.jpg" }];
+    expect(await make(bad.map(video)).library.search("x y z")).toEqual([]);
+  });
+  it("stops at the daily cap before sending, and reports a refused key", async () => {
+    await expect(make([], 401).library.search("a b c")).rejects.toMatchObject({ name: "FootageError", status: 401 });
+    await db.insert(apiUsage).values(Array.from({ length: FOOTAGE_DAILY_SEARCHES }, () => ({ provider: "coverr", endpoint: "video-search", status: "sent", calledAt: NOW })));
+    const { library, calls } = make([video()]);
+    await expect(library.search("new words")).rejects.toMatchObject({ name: "DailyLimitError" });
+    expect(calls).toHaveLength(0);
+  });
+  it("tells the hourly limit from a refused key: both are a 403", async () => {
+    const reply = (message: string) => createCoverrFootage({ apiKey: "k", db, now: () => NOW, fetch: async () => Response.json({ message }, { status: 403 }) }).search("a b c");
+    await expect(reply("Exceeded query limit")).rejects.toMatchObject({ status: 429 });
+    await expect(reply("Invalid key")).rejects.toMatchObject({ status: 403 });
+  });
+  it("reads preview pictures from Coverr only", async () => {
+    await expect(make([]).library.picture("https://169.254.169.254/x.jpg")).rejects.toThrow();
+  });
+});
+
+const SEEN = "Empty.\nLogo: none\nA brown spill on a wooden table.";
+
+describe("pickFootage", () => {
+  const clip = (id: number, title: string, durationSec = 10): StockClip => ({ id: String(id), page: `https://coverr.co/videos/a-${id}`, title, about: "", durationSec, link: `https://cdn.coverr.co/videos/a-${id}/1080p.mp4`, picture: `https://cdn.coverr.co/videos/${id}./thumbnail` });
+  const library = (byQuery: Record<string, StockClip[]>, asked: string[] = []): FootageLibrary => ({
+    search: async (q) => { asked.push(q); return byQuery[q] ?? []; },
+    picture: async (url) => Buffer.from(url),
+  });
+  const describe = async () => SEEN;
+  const at = (shots: AdShot[], seconds: number[]) => shots.map((x, i) => ({ says: "line", shot: x, seconds: seconds[i]! }));
+  const ids = (r: ({ id: string } | null)[]) => r.map((f) => (f ? Number(f.id) : null));
+
+  it("takes a clip only when what is seen in it fits the scene, whatever its title says", async () => {
+    const lib = library({ "wooden table": [clip(1, "spill on a table"), clip(2, "home")] });
+    const see = async (p: Buffer) => (String(p).includes("/1.") ? "A cat sits on a sofa." : SEEN);
+    expect(ids(await pickFootage({ library: lib, describe: see, scenes: at([shot], [3]) }))).toEqual([2]);
+  });
+  it("never shows a person, in the description or in the picture, unless the library says Asian", async () => {
+    const lib = library({ "wooden table": [clip(1, "Woman at a stained table"), clip(2, "stained table"), clip(3, "Asian woman at a stained table")] });
+    let looked = 0;
+    const see = async (p: Buffer) => { looked++; return String(p).includes("/2.") ? "A man wipes a spill on a table." : `A woman. ${SEEN}`; };
+    expect(ids(await pickFootage({ library: lib, describe: see, scenes: at([shot], [3]) }))).toEqual([3]);
+    expect(looked).toBe(2);
+  });
+  it("leaves a scene empty rather than force a clip, and tries the wider search first", async () => {
+    const asked: string[] = [];
+    const lib = library({ "wooden table": [clip(1, "a dog runs")], "kitchen table": [clip(2, "a table")] }, asked);
+    expect(ids(await pickFootage({ library: lib, describe: async (p) => (String(p).includes("/1.") ? "A dog runs on grass." : SEEN), scenes: at([shot, { ...shot, queries: ["lint remover"], show: ["lint remover"] }], [3, 3]) }))).toEqual([2, null]);
+    expect(asked).toEqual(["wooden table", "kitchen table", "lint remover"]);
+  });
+  it("skips a clip whose brand is named, or when the answer does not say", async () => {
+    const lib = library({ "wooden table": [clip(1, "a table"), clip(2, "a table"), clip(3, "a table")] });
+    const see = async (p: Buffer) => (String(p).includes("/1.") ? "Only hands, no face\nLogo: Bounty\nA spill on a table." : String(p).includes("/2.") ? "Only hands wipe a spill on a table with a Bounty towel." : SEEN);
+    expect(ids(await pickFootage({ library: lib, describe: see, scenes: at([shot], [3]) }))).toEqual([3]);
+  });
+  it("skips clips that are too short, unsuitable or already refused by the operator", async () => {
+    const lib = library({ "wooden table": [clip(1, "a table", 2), clip(2, "beer on a table"), clip(3, "a table"), clip(4, "a table")] });
+    expect(ids(await pickFootage({ library: lib, describe, scenes: at([shot], [3]), avoid: ["https://coverr.co/videos/a-3"] }))).toEqual([4]);
+  });
+  it("the chooser matches by meaning, our own clips included; a clip is seen once and people are still refused", async () => {
+    const lib = library({ "wooden table": [clip(1, "Reels of a tape recorder on a table"), clip(2, "Curtain moving"), clip(3, "Cold window")] });
+    const own = [{ id: "L7", file: "library/7.mp4", page: "https://pixabay.com/videos/id-7/", title: "Room", shows: "Empty room", durationSec: 9, startSec: 2 }];
+    let told: unknown[] = [];
+    const choose = async (...a: unknown[]) => { told = a; return [["2"], ["2", "3", "L7"], []]; };
+    const see = async (p: Buffer) => (String(p).includes("/3.") ? "A man at a window. Logo: none" : "Empty. Logo: none. A curtain.");
+    const r = await pickFootage({ library: lib, own, choose, describe: see, scenes: at([shot, shot, shot], [3, 3, 3]) });
+    expect(r.map((f) => f?.id ?? null)).toEqual(["2", "L7", null]);
+    expect(r[1]).toMatchObject({ file: "library/7.mp4", startSec: 2 });
+    expect(JSON.stringify(told)).toContain("Curtain moving");
+  });
+  it("a clip found online that also sits in our library is one clip", async () => {
+    const page = "https://pixabay.com/videos/curtain-window-7/";
+    const lib = library({ "wooden table": [{ ...clip(1, "x"), id: "p7", page: "https://pixabay.com/videos/id-7/" }] });
+    const own = [{ id: "L7", file: "library/7.mp4", page, title: "x", shows: "x", durationSec: 9, startSec: 0 }];
+    const go = (avoid: string[]) => pickFootage({ library: lib, own, choose: async () => [["p7"], ["L7"]], describe, scenes: at([shot, shot], [3, 3]), avoid });
+    expect((await go([])).map((f) => f?.id ?? null)).toEqual(["p7", null]);
+    expect(await go(["pixabay:7"])).toEqual([null, null]);
+  });
+  it("without the vision model or a chooser our own clips still serve, by words", async () => {
+    const own = ["A table with a stain", "A sofa"].map((shows, i) => ({ id: `L${i}`, file: `library/${i}.mp4`, page: "https://pixabay.com/videos/id-7/", title: "x", shows, durationSec: 9, startSec: 0 }));
+    const broken = async () => Promise.reject(new Error("llm"));
+    expect((await pickFootage({ library: library({}), own, choose: broken, describe: null, scenes: at([shot, shot], [3, 3]) })).map((f) => f?.id ?? null)).toEqual(["L0", null]);
+  });
+  it("the chooser's answer is cut down to clips that were really offered", async () => {
+    const llm: LlmClient = { model: "fake", complete: async () => ({ scenes: [{ line: 0, ids: ["a", "zzz", "a", "L1"] }] }) };
+    expect(await createFootageChooser(llm)([{ says: "x", picture: "y", candidates: [{ id: "a", shows: "s" }] }, { says: "x", picture: "y", candidates: [] }], [{ id: "L1", shows: "s" }])).toEqual([["a", "L1"], []]);
+  });
+  it("uses nothing it could not look at: a hiccup skips that clip, a used-up quota ends the search", async () => {
+    const lib = library({ "wooden table": [clip(1, "a table"), clip(2, "a table")] });
+    let n = 0;
+    const once = async () => { if (n++ === 0) throw Object.assign(new Error("x"), { status: 500 }); return SEEN; };
+    expect(ids(await pickFootage({ library: lib, describe: once, scenes: at([shot], [3]) }))).toEqual([2]);
+    n = 0;
+    const quota = async () => { n++; throw Object.assign(new Error("quota"), { status: 429 }); };
+    await expect(pickFootage({ library: lib, describe: quota, scenes: at([shot, shot], [3, 6]) })).rejects.toMatchObject({ status: 429 });
+    expect(n).toBe(1);
+  });
+  it("throws only when nothing was found because the library could not be asked", async () => {
+    let n = 0;
+    const down: FootageLibrary = { picture: async () => Buffer.alloc(1), search: async () => { n++; throw Object.assign(new Error("x"), { status: 401 }); } };
+    await expect(pickFootage({ library: down, describe, scenes: at([shot, shot], [3, 3]) })).rejects.toMatchObject({ status: 401 });
+    expect(n).toBe(1);
+    expect(await pickFootage({ library: library({}), describe, scenes: at([shot], [3]) })).toEqual([null]);
+  });
+});
+
+describe("drawScene", () => {
+  it("draws once more when a person slipped in, then gives the scene up", async () => {
+    const seen = ["A hand holds a cloth over a table.", SEEN];
+    const prompts: string[] = [];
+    const draw = async (p: string) => { prompts.push(p); return Buffer.from(String(prompts.length)); };
+    expect(String(await drawScene({ draw, describe: async () => seen.shift()!, shot }))).toBe("2");
+    expect(prompts[0]).toMatch(/^A brown spill on a wooden kitchen table\. .*no hands/);
+    expect(await drawScene({ draw, describe: async () => "A sofa in a room.", shot })).toBeNull();
+    expect(prompts).toHaveLength(4);
+  });
+  it("never uses a picture it could not look at", async () => {
+    await expect(drawScene({ draw: async () => Buffer.alloc(1), describe: async () => Promise.reject(new Error("quota")), shot })).rejects.toThrow("quota");
+  });
+});
+
+describe("plan B clip (Gemini Omni client, fake network)", () => {
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypisom"), Buffer.alloc(16)]);
+  const answer = (video: object) => ({ id: "i-1", status: "completed", steps: [{ type: "model_output", content: [{ type: "video", mime_type: "video/mp4", ...video }] }] });
+  const uri = "https://generativelanguage.googleapis.com/v1beta/files/abc123:download?alt=media";
+  const make = (reply: () => Response, states: string[] = ["ACTIVE"]) => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const clips = createGeminiOmniClips({
+      apiKey: "gk-secret", db, now: () => NOW, sleep: async () => {},
       fetch: async (url, init) => {
         calls.push({ url, init });
-        if (url.endsWith("/image-to-video")) return Response.json({ request_id: "r-1", status: "queued" }, { status: submit });
-        if (url.includes("/status")) return Response.json(statuses.shift());
-        return new Response(new Uint8Array(mp4));
+        if (url.endsWith("/interactions")) return reply();
+        return url.includes(":download") ? new Response(new Uint8Array(mp4)) : Response.json({ state: states.shift() });
       },
     });
     return { calls, clips };
   };
-  const args = { imageUrl: "https://r2/x.jpg", prompt: "p" };
-  it("submits a silent 5s 720p clip, polls and downloads without the key", async () => {
-    const { calls, clips } = make([{ status: "in_progress" }, { status: "completed", video: { url: "https://cdn/x.mp4" } }]);
-    expect(await clips.generate(args)).toEqual(mp4);
-    expect(JSON.parse(String(calls[0]!.init!.body))).toEqual({ image_url: args.imageUrl, prompt: "p", duration: 5, resolution: "720p", generate_audio: false });
-    expect((calls[0]!.init!.headers as Record<string, string>).authorization).toBe("Key kid:ksec");
-    expect(calls.at(-1)!.init?.headers).toBeUndefined();
+  it("is off until a provider and its own key are set: the references' Gemini key does not count", () => {
+    expect(createAdClips({ GEMINI_API_KEY: "k" }, { db })).toBeNull();
+    expect(createAdClips({ AD_CLIP_PROVIDER: "gemini-omni" }, { db })).toBeNull();
+    expect(createAdClips({ AD_CLIP_PROVIDER: "gemini-omni", AD_CLIP_API_KEY: "k" }, { db })).not.toBeNull();
   });
-  it("an empty balance, a failed job and the daily cap are errors", async () => {
-    await expect(make([], 402).clips.generate(args)).rejects.toMatchObject({ status: 402 });
-    await expect(make([{ status: "nsfw" }]).clips.generate(args)).rejects.toMatchObject({ status: 422 });
-    await db.insert(apiUsage).values(Array.from({ length: CLIP_DAILY_LIMIT }, () => ({ provider: "higgsfield", endpoint: "image-to-video", status: "sent", calledAt: NOW })));
-    const { calls, clips } = make([]);
-    await expect(clips.generate(args)).rejects.toMatchObject({ name: "DailyLimitError" });
+  it("orders an upright 5-second clip, hands out its id, waits and downloads", async () => {
+    const { clips, calls } = make(() => Response.json(answer({ uri })), ["PROCESSING", "ACTIVE"]);
+    const ids: string[] = [];
+    expect(await clips.generate({ prompt: "p", onSubmitted: async (id) => void ids.push(id) })).toEqual(mp4);
+    expect(ids).toEqual(["abc123"]);
+    expect(JSON.parse(String(calls[0]!.init!.body))).toMatchObject({ input: "p", response_format: { type: "video", aspect_ratio: "9:16", duration: "5s", resolution: "720p" } });
+    expect(calls.every((c) => !c.url.includes("gk-secret"))).toBe(true);
+  });
+  it("also takes a clip sent inline, and fetches a known one without ordering again", async () => {
+    expect(await make(() => Response.json(answer({ data: mp4.toString("base64") }))).clips.generate({ prompt: "p" })).toEqual(mp4);
+    const again = make(() => { throw new Error("ordered"); });
+    expect(await again.clips.generate({ prompt: "p", requestId: "abc123" })).toEqual(mp4);
+    expect(again.calls.some((c) => c.init?.method === "POST")).toBe(false);
+  });
+  it("only a 4xx counts as refused; the daily cap stops before sending", async () => {
+    await expect(make(() => new Response("", { status: 403 })).clips.generate({ prompt: "p" })).rejects.toMatchObject({ status: 403, rejected: true });
+    await expect(make(() => new Response("", { status: 408 })).clips.generate({ prompt: "p" })).rejects.toMatchObject({ status: 408, rejected: false });
+    await expect(make(() => Response.json({ steps: [] })).clips.generate({ prompt: "p" })).rejects.toMatchObject({ status: 502, rejected: false });
+    expect(await db.select().from(apiUsage)).toHaveLength(CLIP_DAILY_LIMIT);
+    const { clips, calls } = make(() => Response.json(answer({ uri })));
+    await expect(clips.generate({ prompt: "p" })).rejects.toMatchObject({ name: "DailyLimitError" });
     expect(calls).toHaveLength(0);
   });
-  it("hands out the paid request id before polling and resumes it without paying again", async () => {
-    const seen: string[] = [];
-    const a = make([{ status: "failed" }]);
-    await expect(a.clips.generate({ ...args, onSubmitted: async (id) => { seen.push(id); expect(a.calls).toHaveLength(1); } })).rejects.toMatchObject({ status: 422, rejected: false });
-    expect(seen).toEqual(["r-1"]);
-    const b = make([{ status: "completed", video: { url: "https://cdn/x.mp4" } }]);
-    expect(await b.clips.generate({ ...args, requestId: "r-1" })).toEqual(mp4);
-    expect(b.calls.some((c) => c.init?.method === "POST")).toBe(false);
+});
+
+describe("Pixabay and Coverr together", () => {
+  const file = (n: number, over = {}) => ({ url: `https://cdn.pixabay.com/video/2017/02/26/${n}-205_large.mp4`, width: 1920, height: 1080, size: 17e6, thumbnail: `https://cdn.pixabay.com/video/2017/02/26/${n}-205_small.jpg`, ...over });
+  const hit = (id: number, over = {}) => ({ id, pageURL: `https://pixabay.com/videos/id-${id}/`, tags: "table, cloth, wiping", description: "A cloth on a table.", duration: 12, isAiGenerated: false, isLowQuality: false, videos: { large: file(id), small: file(id) }, ...over });
+  const usage = () => {
+    const rows: unknown[] = [];
+    const q = () => Object.assign(Promise.resolve([{ n: rows.length }]), { limit: async () => [] });
+    const db = { select: () => ({ from: () => ({ where: q }) }), insert: () => ({ values: (v: { endpoint?: string }) => { if (v.endpoint) rows.push(v); return Object.assign(Promise.resolve(), { onConflictDoUpdate: async () => undefined }); } }) } as unknown as ContentDb;
+    return { rows, db };
+  };
+  it("keeps real, sharp clips only, records the call first and never tells the key", async () => {
+    const { rows, db } = usage();
+    const asked: string[] = [];
+    const lib = createPixabayFootage({ apiKey: "sec-ret", db, fetch: async (u) => { asked.push(u); expect(rows).toHaveLength(1); return Response.json({ hits: [hit(1), hit(2, { isAiGenerated: true }), hit(3, { videos: { large: file(3, { height: 720 }) } }), hit(4, { videos: { large: file(4, { url: "https://evil.kr/a.mp4" }), small: file(4) } })] }); } });
+    expect(await lib.search("Wiping Table")).toEqual([expect.objectContaining({ id: "p1", title: "A cloth on a table.", page: "https://pixabay.com/videos/id-1/" })]);
+    expect(asked[0]).toContain("video_type=film");
+    const down = createPixabayFootage({ apiKey: "sec-ret", db: usage().db, fetch: async () => Promise.reject(new Error("https://pixabay.com/api/?key=sec-ret")) });
+    await expect(down.search("x")).rejects.toSatisfy((e) => !String(e).includes("sec-ret"));
+    const refused = createPixabayFootage({ apiKey: "sec-ret", db: usage().db, fetch: async () => new Response("[ERROR 400] Invalid or missing API key", { status: 400 }) });
+    await expect(refused.search("x")).rejects.toMatchObject({ status: 401 });
   });
-  it("keeps asking after a momentary status error; only a 4xx answer to the order counts as refused", async () => {
-    let n = 0;
-    const clips = createHiggsfieldClips({
-      keyId: "kid", keySecret: "ksec", db, now: () => NOW, sleep: async () => {},
-      fetch: async (url) => {
-        if (url.endsWith("/image-to-video")) return Response.json({ request_id: "r-1" });
-        if (!url.includes("/status")) return new Response(new Uint8Array(mp4));
-        n++;
-        if (n === 1) throw new TypeError("network");
-        return n === 2 ? Response.json({}, { status: 503 }) : Response.json({ status: "completed", video: { url: "https://cdn/x.mp4" } });
-      },
-    });
-    expect(await clips.generate(args)).toEqual(mp4);
-    await expect(make([], 402).clips.generate(args)).rejects.toMatchObject({ rejected: true });
-    await expect(make([], 502).clips.generate(args)).rejects.toMatchObject({ rejected: false });
+  it("one library at its limit does not stop the other, and is not asked again", async () => {
+    let asked = 0;
+    const clip = (id: string) => ({ id }) as StockClip;
+    const picture = async () => Buffer.from("");
+    const full = { picture, search: async () => { asked++; throw new FootageError(429, "limit"); } };
+    const joined = joinFootage([full, { picture, search: async () => [clip("a"), clip("b")] }])!;
+    expect(await joined.search("x")).toHaveLength(2);
+    await joined.search("y");
+    expect(asked).toBe(1);
+    expect(joined.problems!()).toHaveLength(1);
+    await expect(joinFootage([full])!.search("x")).rejects.toMatchObject({ status: 429 });
+    expect((await joinFootage([{ picture, search: async () => [clip("a"), clip("c")] }, { picture, search: async () => [clip("b")] }])!.search("x")).map((c) => c.id)).toEqual(["a", "b", "c"]);
+    expect(joinFootage([])).toBeNull();
   });
 });
 
@@ -192,11 +292,8 @@ describe("generateAdScript", () => {
       reveal: line("그럴 땐, 모나리자 키친타올!", "모델이 쓴 이름"),
       feature: line("넉넉해서 든든해요."),
     },
-    person: "man_30s",
-    place: "kitchen",
-    cover: plan.cover,
-    frames: Object.fromEntries(AD_FRAMES.map((f, i) => [f, moment(i)])),
-    useLoop: true,
+    shots: Object.fromEntries(AD_SHOT_STEPS.map((k) => [k, shot])),
+    clipAction: "Two hands wipe a wooden table with a plain paper towel until it is clean",
   };
   const llm = (outputs: unknown[]) => {
     const users: string[] = [];
@@ -211,7 +308,7 @@ describe("generateAdScript", () => {
     const { script } = await generateAdScript({ llm: client, input, productId: 1 });
     expect(script.scenes.map((s) => s.kind)).toEqual(["intro", "compare", "compare", "compare", "compare", "product", "summary"]);
     expect(script.scenes[5]).toMatchObject({ productId: 1, caption: "모나리자 키친타올" });
-    expect(script.ad?.frames).toEqual(plan.frames);
+    expect(script.ad).toEqual({ shots: AD_SHOT_STEPS.map(() => shot), clipAction: good.clipAction });
     expect(users).toHaveLength(2);
   });
   it("reads the draft once more for its flow; an edit that breaks a rule or fails keeps the draft", async () => {
@@ -279,5 +376,18 @@ describe("pickAdProduct", () => {
     expect(await pickAdProduct(list, serve({ 3: asJpg(190) }))).toEqual({ productId: 3, clean: false });
     expect(await pickAdProduct(list, serve({}))).toBeNull();
     expect(await pickAdProduct([], serve({}))).toBeNull();
+  });
+  it("the last screen gets up to three other products with a clean photo, in the guide's order", async () => {
+    const all = [1, 2, 3, 4, 5, 6].map((n) => ({ productId: n, name: `키친타올 ${n}호 3롤`, url: url(n) }));
+    const photos = serve({ 1: asJpg(255), 2: asJpg(190), 3: asJpg(255), 4: asJpg(255), 5: asJpg(255), 6: asJpg(255) });
+    expect(await pickOtherProducts(all, { except: 1, fetch: photos, readText: async () => "" })).toEqual([url(3), url(4), url(5)]);
+    const texts = ["6롤", "9,900원", "3롤 도톰한", "NONE"];
+    expect(await pickOtherProducts(all, { except: 1, fetch: photos, readText: async () => texts.shift()! })).toEqual([url(5), url(6)]);
+    expect(await pickOtherProducts(all, { except: 1, fetch: photos, readText: async () => { throw new Error("quota"); } })).toEqual([]);
+  });
+  it("another pack size on the photo is a conflict; a size the name does not mention is not", () => {
+    expect(quantityConflict("도톰한 6개", "키친타올 3개")).toBe(true);
+    expect(quantityConflict("250매", "키친타올 250매 12롤")).toBe(false);
+    expect(quantityConflict("150매", "키친타올 대용량")).toBe(false);
   });
 });
