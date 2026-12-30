@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import jpeg from "jpeg-js";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
-import { AD_IMAGE_DAILY_LIMIT, CLIP_DAILY_LIMIT, createAdImages, createHiggsfieldClips, generateAdFrames, photoQuality, pickAdProduct, shrinkJpeg, type AdImages } from ".";
+import { AD_IMAGE_DAILY_LIMIT, CLIP_DAILY_LIMIT, createAdImages, createHiggsfieldClips, faceCloseUp, generateAdFrames, photoQuality, pickAdProduct, shrinkJpeg, type AdImages } from ".";
 import { z } from "zod";
 import { LlmAdScriptSchema, generateAdScript } from "../script/ad";
 
@@ -83,6 +83,19 @@ describe("generateAdFrames", () => {
     expect(r.prompts[0]).toBe(adFramePrompt(plan, moment(0), 0));
     expect(r.refs.slice(0, 4)).toEqual([[], ["picture 1"], ["picture 1", "picture 2"], ["picture 1", "picture 3"]]);
     expect(r.refs.at(-1)).toEqual(["picture 1"]);
+  });
+  it("sends a close-up of the first face with every picture drawn from two moments", async () => {
+    const first = jpg(864, 1536);
+    const seen: Buffer[][] = [];
+    const prompts: string[] = [];
+    const images: AdImages = { generate: async (prompt, references) => { prompts.push(prompt); seen.push(references); return seen.length === 1 ? first : Buffer.from("later"); } };
+    await generateAdFrames(images, { plan, productNames: [], onFrame: async () => {} });
+    const face = faceCloseUp(first);
+    const size = jpeg.decode(face);
+    expect([size.width, size.height]).toEqual([483, 614]);
+    expect(seen.map((r) => r.length)).toEqual([0, 1, 3, 3, 3, 3, 3, 1]);
+    expect(seen.map((r) => Boolean(r.at(-1)?.equals(face)))).toEqual(seen.map((r) => r.length === 3));
+    expect(prompts.map((p) => p.includes("close-up of this person's face"))).toEqual(seen.map((r) => r.length === 3));
   });
   it("the first picture is required; after a later failure the story goes on from the last one drawn", async () => {
     await expect(run((n) => n === 1 && new Error("down")).result).rejects.toThrow("down");

@@ -57,7 +57,7 @@ export const AD_HERO_SCENE = 4;
 /** How long the use should stay on screen: a short line is followed by a longer pause. */
 export const AD_USE_MS = 2_000;
 
-const ActionSchema = z.string().trim().min(12).max(220);
+const ActionSchema = z.string().trim().min(12).max(300);
 
 export const AdPlanSchema = z.strictObject({
   person: z.enum(keys(AD_PEOPLE)),
@@ -191,7 +191,11 @@ export function adFrameSpecs(plan: AdPlan): AdFrameSpec[] {
 }
 
 export const AD_IMAGE_RULES =
-  "Exactly one person with two natural hands of five fingers. At most one object is held, in one piece, never a copy in each hand. Every object is plain, generic and unbranded. No text, no letters, no logos, no packaging print, no watermark.";
+  "Exactly one person with two natural hands of five fingers. At most one object is held, in one piece, never a copy in each hand. Every object is plain, generic and unbranded. No text, no letters, no logos, no packaging print, no watermark. One single photo filling the frame, never a collage or a split screen.";
+
+/** Only when the action has such a thing in it: a rule that names a paper towel puts one in the picture. */
+const SOFT = /\b(towels?|tissues?|cloths?|wet wipes?|paper sheets?|sheets? of paper)\b/i;
+const SOFT_RULE = "The paper or cloth is thin and soft, slightly wrinkled and drooping, never flat or stiff like office paper or card.";
 
 const SAME = "the same person, face, hair, clothes, room, camera angle, framing and lighting";
 const LINKS = [
@@ -200,9 +204,16 @@ const LINKS = [
   `The next moment of the same photo series, about a second later. Image 1 shows the person, clothes and room; image 2 is the moment just before. Keep ${SAME} exactly. Things on the surface keep the place, colour and size they have in image 2 unless the action changes them. Things held in image 2 are gone unless the action names them. The pose, the hands and the expression follow the action.`,
 ] as const;
 
-/** The full prompt. Person and place are fixed sentences; the action has passed adActionIssue. `references`: how many pictures are sent along. */
-export function adFramePrompt(plan: Pick<AdPlan, "person" | "place">, action: string, references: number): string {
-  return [LINKS[Math.min(references, 2)], `The person is ${AD_PEOPLE[plan.person]}, in ${AD_PLACES[plan.place]}.`, `Action: ${action.replace(/[.\s]*$/, "")}.`, AD_IMAGE_RULES].join(" ");
+/** A close-up of the first picture's face goes last: at full size the face is too small to stay the same person. */
+const FACE =
+  "The last image is a close-up of this person's face: keep exactly these features, the same eyes, eyebrows, nose, mouth shape, jaw, skin and hairline, so it is clearly the same individual. Take only the features from it, not the expression.";
+
+/**
+ * The full prompt. Person and place are fixed sentences; the action has passed adActionIssue.
+ * `references`: how many moments are sent along; `face`: a close-up of the face follows them.
+ */
+export function adFramePrompt(plan: Pick<AdPlan, "person" | "place">, action: string, references: number, face = false): string {
+  return [LINKS[Math.min(references, 2)], ...(face ? [FACE] : []), `The person is ${AD_PEOPLE[plan.person]}, in ${AD_PLACES[plan.place]}.`, `Action: ${action.replace(/[.\s]*$/, "")}.`, ...(SOFT.test(action) ? [SOFT_RULE] : []), AD_IMAGE_RULES].join(" ");
 }
 
 /** The picture the plan B clip starts from, best first. */

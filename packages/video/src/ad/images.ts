@@ -23,7 +23,7 @@ const REFERENCE_MAX = 504;
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface AdImages {
-  /** A JPEG for the prompt; `references` (at most two) keep the same person, room and moment. */
+  /** A JPEG for the prompt; `references` (at most three) keep the same person, room, moment and face. */
   generate(prompt: string, references: Buffer[]): Promise<Buffer>;
 }
 
@@ -52,6 +52,23 @@ export function shrinkJpeg(input: Buffer, max = REFERENCE_MAX): Buffer {
     }
   }
   return jpeg.encode({ data, width, height }, 90).data;
+}
+
+/** The part of a picture the face is in (waist-up framing, face in the upper middle), as shares of its size. */
+const FACE_BOX = { x: 0.22, y: 0.08, width: 0.56, height: 0.4 };
+
+/** The face of the first picture on its own, so the model sees its features at a useful size. */
+export function faceCloseUp(input: Buffer): Buffer {
+  const src = jpeg.decode(input, { useTArray: true, formatAsRGBA: true, maxResolutionInMP: 20, maxMemoryUsageInMB: 128 });
+  const [x0, y0] = [Math.floor(src.width * FACE_BOX.x), Math.floor(src.height * FACE_BOX.y)];
+  const width = Math.max(1, Math.floor(src.width * FACE_BOX.width));
+  const height = Math.max(1, Math.floor(src.height * FACE_BOX.height));
+  const data = Buffer.alloc(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const from = ((y0 + y) * src.width + x0) * 4;
+    data.set(src.data.subarray(from, from + width * 4), y * width * 4);
+  }
+  return jpeg.encode({ data, width, height }, 92).data;
 }
 
 export function createAdImages({
@@ -91,8 +108,17 @@ export function createAdImages({
   };
 }
 
+/** Without a close-up the pictures are still drawn, only the face is held less tightly. */
+function closeUp(jpg: Buffer): Buffer | null {
+  try {
+    return faceCloseUp(jpg);
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Draws the moments in order, each from the first picture and the moment before it. The first (the
+ * Draws the moments in order, each from the first picture, the moment before it and a close-up of the face. The first (the
  * face and the room) is required; any other that fails is left out, and the video then stays on the
  * moment before.
  */
@@ -102,6 +128,7 @@ export async function generateAdFrames(
 ): Promise<AdAssets["frames"]> {
   const done = new Map<AdAssets["frames"][number], Buffer>();
   const specs = adFrameSpecs(plan);
+  let face: Buffer | null = null;
   for (const spec of specs) {
     const issue = adActionIssue(spec.action, productNames);
     if (issue) throw new Error(`ad frame ${spec.id}: ${issue}`);
@@ -111,10 +138,13 @@ export async function generateAdFrames(
     const [first, ...before] = spec.from;
     const latest = before.length ? [...done.keys()].at(-1) : undefined;
     const from = [...new Set([first, latest])].flatMap((id) => (id && done.has(id) ? [done.get(id)!] : []));
+    // Next to the first picture alone (which shows the same face) a close-up only invites a split screen.
+    const close = from.length > 1 ? face : null;
     try {
-      const jpg = await images.generate(adFramePrompt(plan, spec.action, from.length), from);
+      const jpg = await images.generate(adFramePrompt(plan, spec.action, from.length, Boolean(close)), close ? [...from, close] : from);
       await onFrame(spec.id, jpg);
       done.set(spec.id, jpg);
+      if (spec.from.length === 0) face = closeUp(jpg);
     } catch (e) {
       if (spec.from.length === 0) throw e;
       onSkip?.(spec.id, e);
