@@ -103,7 +103,12 @@ describe("the unbroken take", () => {
     ]);
   });
   it("every prompt carries the no-brand, no-text rules", () => {
-    for (const n of [0, 1, 2]) expect(adFramePrompt(plan(), moment, n)).toContain(AD_IMAGE_RULES);
+    for (const n of [0, 1, 2]) for (const face of [false, true]) expect(adFramePrompt(plan(), moment, n, face)).toContain(AD_IMAGE_RULES);
+  });
+  it("the soft-paper rule is sent only when the action has such a thing in it", () => {
+    expect(adFramePrompt(plan(), moment, 2)).toMatch(/thin and soft/);
+    expect(adFramePrompt(plan(), "She stares at the counter with both hands raised", 0)).not.toMatch(/thin and soft|towel/);
+    expect(adFramePrompt(plan(), "She wipes the counter with a yellow sponge", 2)).not.toMatch(/thin and soft/);
   });
   it("the hash changes with the shot list", () => expect(adPlanHash(plan())).not.toBe(adPlanHash({ ...plan(), person: "man_50s" })));
 });

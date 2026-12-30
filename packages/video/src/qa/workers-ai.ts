@@ -27,7 +27,7 @@ export class WorkersAiQaError extends Error {
 }
 
 /** Shown in the QA report when Cloudflare refuses with HTTP 429 (free neurons used up for the day). */
-export const WORKERS_AI_QUOTA_MESSAGE = "Cloudflare 무료 한도 소진(매일 오전 9시 재설정)";
+export const WORKERS_AI_QUOTA_MESSAGE = "Cloudflare 무료 한도 소진(24시간 안에 다시 풀림)";
 
 /** The daily free allocation is used up: further calls today will be refused too. */
 export function isWorkersAiQuotaError(e: unknown): e is WorkersAiQaError {

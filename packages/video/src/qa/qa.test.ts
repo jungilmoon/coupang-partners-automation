@@ -69,7 +69,7 @@ describe("QA clients on Workers AI", () => {
     const qa = createWorkersAiQa({ accountId: "a".repeat(32), token: TOKEN, db, fetch, now: () => NOW });
     const err = (await qa.transcribe(buildWav(Buffer.alloc(3200), 16000)).catch((e: Error) => e)) as Error;
     expect(isWorkersAiQuotaError(err)).toBe(true);
-    expect(err.message).toMatch(/무료 한도.*9시/);
+    expect(err.message).toMatch(/무료 한도.*24시간/);
     expect(isWorkersAiQuotaError(new Error("x"))).toBe(false);
   });
 

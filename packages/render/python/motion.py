@@ -76,6 +76,9 @@ def cutout(photo):
 # --- Movement ------------------------------------------------------------------------------------
 
 
+SWITCH = 0.3  # share of a movement in which the two pictures are seen on top of each other
+
+
 def ease(t):
     t = float(np.clip(t, 0, 1))
     return t * t * (3 - 2 * t)
@@ -94,17 +97,28 @@ class Morph:
         self.ba = dis.calc(gray(b), gray(a), None)
         self.cache = {}
 
-    def at(self, t):
+    def at(self, t, gradual=False):
+        """`gradual`: the surface in front (what is being wiped away) changes over the whole movement."""
         if t <= 0:
             return self.a
         if t >= 1:
             return self.b
-        key = round(t, 3)
+        # The shapes move all the way, but one picture takes over from the other quickly in the middle:
+        # a slow blend shows two faces at once.
+        mix = ease((t - 0.5) / SWITCH + 0.5)
+        key = (round(t, 3), gradual)
         if key not in self.cache:
             warp = lambda im, f, k: cv2.remap(
                 im, self.x - f[..., 0] * k, self.y - f[..., 1] * k, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
             )
-            self.cache[key] = cv2.addWeighted(warp(self.a, self.ab, t), 1 - t, warp(self.b, self.ba, 1 - t), t, 0)
+            a, b = warp(self.a, self.ab, t), warp(self.b, self.ba, 1 - t)
+            out = cv2.addWeighted(a, 1 - mix, b, mix, 0)
+            if gradual:
+                top = int(len(a) * 0.7)
+                low = np.clip((self.y[top:] - top) / (len(a) * 0.08), 0, 1)
+                slow = cv2.addWeighted(a[top:], 1 - ease(t), b[top:], ease(t), 0)
+                out[top:] = cv2.blendLinear(slow, out[top:], low, 1 - low)
+            self.cache[key] = out
         return self.cache[key]
 
 
@@ -124,6 +138,14 @@ def same_outfit(a, b):
     cloth = np.median(la[84:118, 34:74].reshape(-1, 3), axis=0)
     share = lambda im: float(np.mean(np.linalg.norm((im - cloth)[70:140, 8:100] * (0.5, 1, 1), axis=2) < 16))
     return share(lb) >= 0.35 * share(la)
+
+
+def split_screen(first, image):
+    """True when a straight line runs down the whole picture that the first one does not have: two photos side by side."""
+    jump = lambda im: np.abs(np.diff(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY).astype(np.float32), axis=1)) > 25
+    # A door frame drawn a few pixels off is still the same line.
+    known = cv2.dilate(jump(first).astype(np.uint8), np.ones((1, 25), np.uint8)) > 0
+    return float((jump(image) & ~known).mean(axis=0).max()) > 0.6
 
 
 def sway(image, frame, grid):
@@ -163,8 +185,12 @@ def load_pictures(folder, names):
         image = read(f"{folder}/ad-{name}.jpg")
         if image is not None and image.shape != first.shape:
             image = cv2.resize(image, (first.shape[1], first.shape[0]))
-        if image is None or not same_outfit(first, image):
-            print(f"picture {name}: {'missing' if image is None else 'other clothes'}, staying on the one before")
+        wrong = "missing" if image is None else "split screen" if split_screen(first, image) else None if same_outfit(first, image) else "other clothes"
+        if wrong:
+            print(f"picture {name}: {wrong}, staying on the one before")
+            # The template takes the thumbnail and the stills from these files too.
+            if os.path.exists(f"{folder}/ad-{name}.jpg"):
+                os.remove(f"{folder}/ad-{name}.jpg")
             image = last if name != "cover" else first
         out[name] = image
         if name != "cover":
@@ -191,7 +217,7 @@ def scene(folder, index, spec, pictures, grid):
             pair = (min(p, q), max(p, q))
             if pair not in morphs:
                 morphs[pair] = Morph(pictures[names[pair[0]]], pictures[names[pair[1]]])
-            image = morphs[pair].at(t if p < q else 1 - t)
+            image = morphs[pair].at(t if p < q else 1 - t, spec["loop"] and q == len(names) - 1)
         write(f"{out}/{i:03d}.jpg", sway(image, spec["from"] + i, grid), (cv2.IMWRITE_JPEG_QUALITY, 90))
     return spec["frames"]
 

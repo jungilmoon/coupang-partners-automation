@@ -134,7 +134,7 @@ describe("runQaVideo", () => {
     await runQaVideo({ db, now: () => NOW, storage, ai, fetch: async () => jpeg(), requeueRender: async () => undefined }, { videoId });
     expect(ai.photos).toBe(0);
     const report = (await qaState()).report!;
-    expect(report.items.find((i) => i.key === "voice")!.detail).toMatch(/무료 한도.*9시/);
+    expect(report.items.find((i) => i.key === "voice")!.detail).toMatch(/무료 한도.*24시간/);
     expect(report.items.find((i) => i.key === "screen")!.detail).toMatch(/무료 한도/);
     expect(report.verdict).toBe("pass");
   });
