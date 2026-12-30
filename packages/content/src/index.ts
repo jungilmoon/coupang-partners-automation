@@ -219,6 +219,7 @@ export {
   isStockPageUrl,
   isStockPictureUrl,
   isStockVideoUrl,
+  answersLogo,
   isUnsuitable,
   shownIn,
   hasPeople,

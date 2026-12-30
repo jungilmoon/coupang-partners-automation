@@ -1,7 +1,7 @@
 // Stock footage: allowed addresses and whether a clip shows what a scene needs (pure).
 import { describe, expect, it } from "vitest";
 import { adClipConfig } from "./video-clip-config";
-import { footageFits, hasPeople, isScenePicturePrompt, isStockPageUrl, isStockPictureUrl, isStockVideoUrl, isUnsuitable, saysAsian, scenePicturePrompt, shownIn, showsSomeone } from "./video-footage";
+import { answersLogo, footageFits, hasPeople, isScenePicturePrompt, isStockPageUrl, isStockPictureUrl, isStockVideoUrl, isUnsuitable, saysAsian, scenePicturePrompt, shownIn, showsSomeone } from "./video-footage";
 
 describe("stock addresses", () => {
   it("clips, pages and pictures come from Coverr over https only", () => {
@@ -51,6 +51,15 @@ describe("what a picture shows", () => {
     const bad = ["Tiny hands playing with dough", "Little hands wash a cup", "A pupil's hand draws", "Logo: Mona Lisa. A table.", "The bottle says Coca-Cola.", "Hands typing on a Samsung laptop", "A glass of whiskey"];
     expect(bad.filter((t) => !isUnsuitable(t))).toEqual([]);
     expect(isUnsuitable("Empty. Logo: none. A wooden table in a kitchen.")).toBe(false);
+  });
+  it("a no in one line does not hide the next line or the logo answer", () => {
+    const bad = ["Only hands, no face visible\n\nLogo: Bounty\n\nA kitchen table.", "Empty, no people\nLogo: Dawn\nA sink with a bottle.", "Empty, no people\nA child sits at the table. Logo: none.", "Empty, no people Logo: Dawn", "Logo: None, but the bottle reads Dawn.", "Logo: No name brand Dawn", "Logo: none (Dawn)", "**Logo:** Dawn", "Small hands hold a cloth. Logo: none", "A young person's hands. Logo: none"];
+    expect(bad.filter((t) => !isUnsuitable(t))).toEqual([]);
+    const fine = ["Only hands, no face visible\n\nLogo: none\n\nA kitchen table.", "Empty.\n**Logo:** none\nA sink.", "Empty. Logo: None visible. A sink.", "Empty. Logo: No logo visible. A sink.", "Empty. Logo: No brand name visible.", "Empty. Logo: none (no visible brand). A sink.", "Empty. Logo: None are visible.", "Empty. Logo: none. A small hand towel on a waist-high counter."];
+    expect(fine.filter((t) => isUnsuitable(t) || showsSomeone(t))).toEqual([]);
+    expect(["A lap with a blanket", "Bare skin and a wrist", "Toes on a rug"].filter((t) => !showsSomeone(t))).toEqual([]);
+    expect(["Only hands and wrists over a sink.", "A potato skin on a board."].filter(showsSomeone)).toEqual([]);
+    expect(answersLogo("Only hands wipe a table with a Bounty paper towel.")).toBe(false);
   });
   it("what is said to be missing is not seen, also as a list", () => expect(["An empty table. There are no people, hands or logos.", "A sink, no people, no hands.", "A bare desk without anyone or any child."].map(hasPeople)).toEqual([false, false, false]));
   it("people are fine only where the library itself says they are Asian", () => {

@@ -1,7 +1,7 @@
 // Step 11-3b: hands a voiced video to GitHub Actions. Builds the render input, makes the AI mood
 // backgrounds (optional, free tier), uploads a manifest to R2 and starts render.yml. The run calls
 // the site back when the MP4 and thumbnails are in R2. Runs only when an admin asks.
-// Ad styles: the worker first looks for stock footage of each scene (Pixabay, Coverr, free), then in our own library, and, for plan B with
+// Ad styles: the worker looks for footage of each scene on Pixabay and Coverr (free) and in our own library together, and, for plan B with
 // a video API connected, orders one paid clip. Plan B falls back to plan A, a scene without footage
 // shows the product, and with too little footage the classic look is used; the operator is told.
 import {
@@ -135,7 +135,9 @@ async function prepareAdAssets(
     const problems = online?.problems?.() ?? [];
     for (const e of problems) console.warn(`[worker] render ${video.code}: footage search (${sanitizeError(e)})`);
     const refused = problems.find((e) => [401, 403].includes((e as { status?: number }).status ?? 0));
-    if (refused && found.some(Boolean)) await tell("영상 사이트 확인 필요", `${sanitizeError(refused)} ${describeFootageError(refused)}`);
+    if (refused && footage.some(Boolean)) await tell("영상 사이트 확인 필요", `${sanitizeError(refused)} ${describeFootageError(refused)}`);
+    // Nothing found: the reason must reach the operator, not only the log.
+    if (!footage.some(Boolean)) failure ??= refused ?? problems[0] ?? null;
     // "Other pictures, please", but there is no other for this scene: it keeps the one it had.
     if (fresh && video.adAssets?.planHash === planHash) openScenes().forEach((i) => (footage[i] = video.adAssets!.footage[i] ?? null));
     await markLibraryClipsUsed(deps.db, footage, deps.now());

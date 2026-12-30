@@ -11,6 +11,7 @@ import {
   isStockPictureUrl,
   isStockVideoUrl,
   isScenePicturePrompt,
+  answersLogo,
   isUnsuitable,
   hasPeople,
   saysAsian,
@@ -355,7 +356,7 @@ export async function pickFootage({
         blind = isFinal(e);
         continue;
       }
-      if (isUnsuitable(seen) || (!people && showsSomeone(seen))) continue;
+      if (!answersLogo(seen) || isUnsuitable(seen) || (!people && showsSomeone(seen))) continue;
       // By words alone, the picture itself must show at least one of the things too.
       if (!chosen && (!footageFits(shot, `${text}. ${seen}`, { people }) || shownIn(shot, seen) === 0)) continue;
       const start = Math.max(0, Math.min(clip.durationSec * 0.15, clip.durationSec - seconds - 0.2));

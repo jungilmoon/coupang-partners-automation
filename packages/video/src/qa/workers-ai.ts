@@ -14,7 +14,7 @@ const PROVIDER = "cf-ai";
 const WHISPER = "@cf/openai/whisper-large-v3-turbo";
 const VISION = "@cf/meta/llama-3.2-11b-vision-instruct";
 /** One transcript per video and a few photos each: well inside the free neurons. "footage-check":
- *  up to 30 pictures per ad video (about 10 neurons each). */
+ *  up to 18 pictures per ad video (about 10 neurons each). */
 export const QA_DAILY_LIMITS = Object.freeze({ whisper: 30, "llama-vision": 100, "footage-check": 180 });
 
 export class WorkersAiQaError extends Error {

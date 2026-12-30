@@ -90,7 +90,7 @@ describe("createCoverrFootage", () => {
   });
 });
 
-const SEEN = "A brown spill on a wooden table.";
+const SEEN = "Empty.\nLogo: none\nA brown spill on a wooden table.";
 
 describe("pickFootage", () => {
   const clip = (id: number, title: string, durationSec = 10): StockClip => ({ id: String(id), page: `https://coverr.co/videos/a-${id}`, title, about: "", durationSec, link: `https://cdn.coverr.co/videos/a-${id}/1080p.mp4`, picture: `https://cdn.coverr.co/videos/${id}./thumbnail` });
@@ -120,6 +120,11 @@ describe("pickFootage", () => {
     expect(ids(await pickFootage({ library: lib, describe: async (p) => (String(p).includes("/1.") ? "A dog runs on grass." : SEEN), scenes: at([shot, { ...shot, queries: ["lint remover"], show: ["lint remover"] }], [3, 3]) }))).toEqual([2, null]);
     expect(asked).toEqual(["wooden table", "kitchen table", "lint remover"]);
   });
+  it("skips a clip whose brand is named, or when the answer does not say", async () => {
+    const lib = library({ "wooden table": [clip(1, "a table"), clip(2, "a table"), clip(3, "a table")] });
+    const see = async (p: Buffer) => (String(p).includes("/1.") ? "Only hands, no face\nLogo: Bounty\nA spill on a table." : String(p).includes("/2.") ? "Only hands wipe a spill on a table with a Bounty towel." : SEEN);
+    expect(ids(await pickFootage({ library: lib, describe: see, scenes: at([shot], [3]) }))).toEqual([3]);
+  });
   it("skips clips that are too short, unsuitable or already refused by the operator", async () => {
     const lib = library({ "wooden table": [clip(1, "a table", 2), clip(2, "beer on a table"), clip(3, "a table"), clip(4, "a table")] });
     expect(ids(await pickFootage({ library: lib, describe, scenes: at([shot], [3]), avoid: ["https://coverr.co/videos/a-3"] }))).toEqual([4]);
@@ -129,7 +134,7 @@ describe("pickFootage", () => {
     const own = [{ id: "L7", file: "library/7.mp4", page: "https://pixabay.com/videos/id-7/", title: "Room", shows: "Empty room", durationSec: 9, startSec: 2 }];
     let told: unknown[] = [];
     const choose = async (...a: unknown[]) => { told = a; return [["2"], ["2", "3", "L7"], []]; };
-    const see = async (p: Buffer) => (String(p).includes("/3.") ? "A man at a window." : "A curtain.");
+    const see = async (p: Buffer) => (String(p).includes("/3.") ? "A man at a window. Logo: none" : "Empty. Logo: none. A curtain.");
     const r = await pickFootage({ library: lib, own, choose, describe: see, scenes: at([shot, shot, shot], [3, 3, 3]) });
     expect(r.map((f) => f?.id ?? null)).toEqual(["2", "L7", null]);
     expect(r[1]).toMatchObject({ file: "library/7.mp4", startSec: 2 });

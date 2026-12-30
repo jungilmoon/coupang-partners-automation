@@ -1,5 +1,5 @@
 // Step 11-3b: render-video job (PGlite + seed, memory storage, fake images and dispatcher).
-import { addLibraryClip, usableLibraryClips, RenderManifestSchema, assembleVideoScript, loadVideoScriptInput, saveVideoScript, setVideoStyle } from "@repo/content";
+import { addLibraryClip, completeVideoRender, usableLibraryClips, RenderManifestSchema, assembleVideoScript, loadVideoScriptInput, saveVideoScript, setVideoStyle } from "@repo/content";
 import { schema } from "@repo/db";
 import { GithubDispatchError, createMemoryStorage, silence, type BackdropImages, type FootageLibrary, type RenderDispatcher, type Tts } from "@repo/video";
 import { eq } from "drizzle-orm";
@@ -134,7 +134,7 @@ describe("runRenderVideo", () => {
     let storage: ReturnType<typeof createMemoryStorage>;
     const notes: string[] = [];
     let photos: Awaited<ReturnType<typeof withProductPhotos>>;
-    const base = () => ({ db, now: () => NOW, storage, images: fakeImages(), drawScenes: true, dispatcher: fakeDispatcher(), newId: () => "r", fetch: photos, footage: library() as FootageLibrary, vision: { describePicture: async () => "A clean wooden table.", readPhotoText: async () => "" }, notify: async (t: string) => void notes.push(t) });
+    const base = () => ({ db, now: () => NOW, storage, images: fakeImages(), drawScenes: true, dispatcher: fakeDispatcher(), newId: () => "r", fetch: photos, footage: library() as FootageLibrary, vision: { describePicture: async () => "Empty. Logo: none. A clean wooden table.", readPhotoText: async () => "" }, notify: async (t: string) => void notes.push(t) });
 
     beforeEach(async () => {
       storage = createMemoryStorage();
@@ -225,6 +225,32 @@ describe("runRenderVideo", () => {
         expect([m.ad, m.props.ad]).toEqual([undefined, undefined]);
       }
       expect(notes).toEqual(Array(4).fill("광고형 대신 기존 방식으로 제작"));
+    });
+
+    it("a refused key is named when nothing was found at all", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const details: string[] = [];
+      const footage = { ...library(0), problems: () => [Object.assign(new Error("Pixabay search failed: HTTP 403"), { name: "FootageError", status: 403 })] };
+      await runRenderVideo({ ...base(), footage, drawScenes: false, notify: async (_t: string, d: string) => void details.push(d) }, { videoId });
+      expect(details).toHaveLength(1);
+      expect(details[0]).toMatch(/키/);
+    });
+
+    it("the clips of the public MP4 stay on record until a new one is done", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const shown = ["pixabay:1", "pixabay:2"];
+      const adAssets = { planHash: "0".repeat(16), footage: Array(6).fill(null), clipScene: null, shown };
+      await db.update(schema.videos).set({ adAssets, videoUrl: "videos/x/video.mp4" }).where(eq(schema.videos.id, videoId));
+      await runRenderVideo(base(), { videoId });
+      const kept = async () => ((await row()).adAssets as { shown?: string[] }).shown;
+      expect(await kept()).toEqual(shown);
+      const callback = { code, renderId: "r" };
+      await completeVideoRender(db, { payload: { ...callback, ok: false, error: "x" }, now: NOW });
+      expect(await kept()).toEqual(shown);
+      await runRenderVideo({ ...base(), footage: library() }, { videoId, freshImages: true });
+      expect(await kept()).toEqual(shown);
+      await completeVideoRender(db, { payload: { ...callback, ok: true }, now: NOW });
+      expect(await kept()).toBeUndefined();
     });
 
     it("plan B: makes one clip on top of the footage, and pays only once across re-renders", async () => {

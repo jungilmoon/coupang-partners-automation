@@ -9,6 +9,7 @@ import type { ContentDb } from "./db";
 import { RenderPropsSchema, isCoupangImageUrl } from "./video-render";
 import { AD_SHOTS, AdAssetsSchema, type AdAssets } from "./video-ad";
 import { FootageCreditSchema } from "./video-footage";
+import { shownFootage } from "./stock-library";
 import { isVideoStyle } from "./video-style";
 import { QA_MAX_AUTO_RETRIES, QaMeasurementsSchema, QaReportSchema, QaStateSchema, type QaReport } from "./video-qa";
 
@@ -127,10 +128,12 @@ export async function getVideoForRender(db: ContentDb, videoId: number) {
 /** Remembers the chosen footage and the paid clip, so a re-render does not search (or pay) again. */
 export async function saveAdAssets(db: ContentDb, { videoId, renderId, assets }: { videoId: number; renderId: string; assets: AdAssets }): Promise<void> {
   const where = and(eq(v.id, videoId), eq(v.renderId, renderId));
-  const [row] = await db.select({ adAssets: v.adAssets }).from(v).where(where);
-  // The older MP4 stays public until the new one is done: so do its credits.
-  const credits = AdAssetsSchema.safeParse(row?.adAssets).data?.credits;
-  const saved = await db.update(v).set({ adAssets: AdAssetsSchema.parse({ ...assets, ...(credits ? { credits } : {}) }) }).where(where).returning({ id: v.id });
+  const [row] = await db.select({ adAssets: v.adAssets, videoUrl: v.videoUrl }).from(v).where(where);
+  // The older MP4 stays public until the new one is done: so do its credits and the clips it shows.
+  const before = AdAssetsSchema.safeParse(row?.adAssets).data;
+  const credits = before?.credits;
+  const shown = before?.shown ?? (row?.videoUrl ? shownFootage(before).slice(0, AD_SHOTS) : undefined);
+  const saved = await db.update(v).set({ adAssets: AdAssetsSchema.parse({ ...assets, ...(credits ? { credits } : {}), ...(shown ? { shown } : {}) }) }).where(where).returning({ id: v.id });
   // Not saved = this run no longer owns the video: stop before anything is paid for.
   if (saved.length === 0) throw new Error("the render run is no longer current");
 }
@@ -211,7 +214,7 @@ export async function completeVideoRender(
         error: null,
         updatedAt: now,
         qaJson,
-        ...(assets ? { adAssets: { ...assets, credits: payload.footage ?? [] } } : {}),
+        ...(assets ? { adAssets: { ...assets, credits: payload.footage ?? [], shown: undefined } } : {}),
         ...(payload.durationSec ? { durationSec: payload.durationSec } : {}),
       })
       .where(where);

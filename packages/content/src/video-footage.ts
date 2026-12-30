@@ -79,7 +79,7 @@ export interface StockClip {
 
 /** People and things that must not be in an ad's footage. */
 const UNSUITABLE =
-  /\b(child\w*|kids?|bab(?:y|ies)|toddlers?|infants?|newborns?|teen\w*|boys?|girls?|logos?|brand(?:s|ed)?|celebrit\w*|nude|naked|topless|shirtless|underwear|lingerie|bikini|sexy|kiss\w*|blood\w*|wound\w*|injur\w*|weapons?|guns?|cigarettes?|smoking|smokers?|vaping|alcohol\w*|beers?|wines?|liquor|cocktails?|pills?|medicines?|medication|doctors?|nurses?|hospital|surg\w*|green screens?|chroma|whisk(?:e)?y|vodka|champagne|rum|soju|sake|cigars?|tobacco|vapes?|(?:tiny|little) (?:hands?|fingers?|feet)|(?:school)?pupils?|schoolchild\w*|pregnan\w*|coca[- ]?cola|coke|pepsi|starbucks|mcdonald'?s|nike|adidas|samsung|iphones?|ipads?|macbooks?|imacs?|sony|lego|disney|ikea|tefal|nutella|nescafe|nespresso|heineken)\b/i;
+  /\b(child\w*|kids?|bab(?:y|ies)|toddlers?|infants?|newborns?|teen\w*|boys?|girls?|logos?|brand(?:s|ed)?|celebrit\w*|nude|naked|topless|shirtless|underwear|lingerie|bikini|sexy|kiss\w*|blood\w*|wound\w*|injur\w*|weapons?|guns?|cigarettes?|smoking|smokers?|vaping|alcohol\w*|beers?|wines?|liquor|cocktails?|pills?|medicines?|medication|doctors?|nurses?|hospital|surg\w*|green screens?|chroma|whisk(?:e)?y|vodka|champagne|rum|soju|sake|cigars?|tobacco|vapes?|(?:tiny|little|small|young) (?:\w+ )?(?:hands?|fingers?|feet)|young (?:person|people|ones?)|youngsters?|(?:school)?pupils?|schoolchild\w*|pregnan\w*|coca[- ]?cola|coke|pepsi|starbucks|mcdonald'?s|nike|adidas|samsung|iphones?|ipads?|macbooks?|imacs?|sony|lego|disney|ikea|tefal|nutella|nescafe|nespresso|heineken)\b/i;
 
 /** "wiping" / "wipes" / "wipe" → "wip": enough to compare plain English words. */
 const stem = (w: string) => {
@@ -95,21 +95,24 @@ const ABSENT = new RegExp(
   `\\b(?:no|not|without|nor|neither|absen\\w+)\\b(?:(?!,|\\s+(?:although|however|and\\s+${CLAUSE}|but\\b|while\\b|with\\b))[^.;!?])*(?:,\\s*(?:(?:or|and|nor)\\s+)?(?!${CLAUSE})[a-z-]+(?:\\s+(?!or\\b|and\\b)[a-z-]+)?(?:\\s+(?:or|and|nor)\\s+(?!${CLAUSE})[a-z-]+)?(?:\\s+(?:visible|seen|shown|present|in view|at all))?(?=\\s*(?:[,.;!?]|$)))*`,
   "gi",
 );
-const present = (text: string) => text.replace(ABSENT, " ");
+/** What is absent ends with its line, and never reaches into the "Logo:" answer. */
+const present = (text: string) => text.split(/[\r\n]+|(?=\blogos?\s*:)/i).map((line) => line.replace(ABSENT, " ")).join("\n");
 
-/** The vision model's answer has a "Logo:" line: a name there refuses the clip, "none" does not. */
-const NO_LOGO = /\blogos?\s*:\s*(?:none|no|n\/a|nothing|unbranded)\b[^.\n]*/gi;
+/** The vision model's answer has a "Logo:" line: a name there refuses the clip, a bare "none" does not. */
+const NO_LOGO = /\blogos?\s*:\s*["']?(?:none|n\/a|nothing|unbranded|no(?: (?:visible|readable|brand|name|logo|text|or)s?)*)(?: (?:is|are))?(?: (?:visible|seen|shown|present))?["']?(?: ?\(no(?: (?:visible|readable|brand|name|logo|text|or)s?)+\))?(?=\s*(?:[.;\r\n]|$))/gi;
+/** Without that line the model did not say whether a brand is in the picture (a cut-off answer, for one). */
+export const answersLogo = (seen: string) => /\blogos?\s*:/i.test(seen.replace(/\*/g, ""));
 
-export const isUnsuitable = (text: string) => UNSUITABLE.test(present(text.replace(NO_LOGO, " ")));
+export const isUnsuitable = (text: string) => UNSUITABLE.test(present(text.replace(/\*/g, "").replace(NO_LOGO, " ")).replace(NOT_PEOPLE, " "));
 
 const PEOPLE =
-  /\b(persons?|people|humans?|someone|somebody|m[ae]n|wom[ae]n|males?|females?|guys?|lad(?:y|ies)|gentlem[ae]n|boys?|girls?|child(?:ren)?|kids?|toddlers?|bab(?:y|ies)|infants?|teen\w*|adults?|couples?|famil(?:y|ies)|friends?|mothers?|fathers?|moms?|dads?|parents?|daughters?|sons?|grand(?:ma|pa|mother|father)s?|individuals?|figures?|(?:a|the|line|home) cooks?|cooks?(?= (?:is|are|in|at|with|who)\b)|chefs?|baristas?|bakers?|waiters?|waitress\w*|workers?|assistants?|attendants?|housewi\w*|he|she|his|her|him|faces?|hands?|fingers?|arms?|palms?|foot|feet|barefoot|heads?|hair|shoulders?|necks?|chest(?! (?:of|freezer))|bell(?:y|ies)|backs? turned|bod(?:y|ies)|legs?|knees?|silhouettes?|maids?|cleaners?|customers?|shoppers?|students?|pupils?|bartenders?|farmers?|travell?ers?|tourists?|passengers?|torsos?|selfies?|crowds?)\b/i;
+  /\b(persons?|people|humans?|someone|somebody|m[ae]n|wom[ae]n|males?|females?|guys?|lad(?:y|ies)|gentlem[ae]n|boys?|girls?|child(?:ren)?|kids?|toddlers?|bab(?:y|ies)|infants?|teen\w*|adults?|couples?|famil(?:y|ies)|friends?|mothers?|fathers?|moms?|dads?|parents?|daughters?|sons?|grand(?:ma|pa|mother|father)s?|individuals?|figures?|(?:a|the|line|home) cooks?|cooks?(?= (?:is|are|in|at|with|who)\b)|chefs?|baristas?|bakers?|waiters?|waitress\w*|workers?|assistants?|attendants?|housewi\w*|he|she|his|her|him|faces?|hands?|fingers?|arms?|palms?|foot|feet|barefoot|heads?|hair|shoulders?|necks?|chest(?! (?:of|freezer))|bell(?:y|ies)|backs? turned|bod(?:y|ies)|legs?|knees?|silhouettes?|maids?|cleaners?|customers?|shoppers?|students?|pupils?|bartenders?|farmers?|travell?ers?|tourists?|passengers?|torsos?|laps?|skin|wrists?|elbows?|toes?|thighs?|ankles?|waists?|selfies?|crowds?)\b/i;
 /** Things whose names only sound like people. */
-const NOT_PEOPLE = /\bhand[ -]?(?:towels?|soaps?|mixers?|blenders?|wash|sanitizers?|made)\b|\bhand-held\b|\b(?:left|right)[ -]hand (?:side|corner)\b|\b(?:shower|sprinkler|print|mop|brush|nail|cabbage|lettuce|garlic|broccoli|faucet)[ -]?heads?\b|\bheads? of (?:garlic|cabbage|lettuce|broccoli)\b|\b(?:table|chair|desk|stool|sofa|bed|wooden|metal|chicken|turkey|lamb)(?:'s)? legs?\b|\b(?:spray|vacuum|window|glass|steam|toilet|floor|carpet|robot(?:ic)?|surface|kitchen|bathroom|oven|drain|pipe|purpose|air)[ -]cleaners?\b|\b(?:pet|dog|cat|animal)(?:'s)? hair\b|\bhair ?(?:dryers?|brush(?:es)?)\b|\bbod(?:y|ies) of water\b|\bbottle'?s? necks?\b/gi;
+const NOT_PEOPLE = /\bhand[ -]?(?:towels?|soaps?|mixers?|blenders?|wash|sanitizers?|made)\b|\bhand-held\b|\b(?:left|right)[ -]hand (?:side|corner)\b|\b(?:shower|sprinkler|print|mop|brush|nail|cabbage|lettuce|garlic|broccoli|faucet)[ -]?heads?\b|\bheads? of (?:garlic|cabbage|lettuce|broccoli)\b|\b(?:table|chair|desk|stool|sofa|bed|wooden|metal|chicken|turkey|lamb)(?:'s)? legs?\b|\b(?:spray|vacuum|window|glass|steam|toilet|floor|carpet|robot(?:ic)?|surface|kitchen|bathroom|oven|drain|pipe|purpose|air)[ -]cleaners?\b|\b(?:pet|dog|cat|animal)(?:'s)? hair\b|\bhair ?(?:dryers?|brush(?:es)?)\b|\bbod(?:y|ies) of water\b|\bbottle'?s? necks?\b|\b(?:potato|onion|fruit|banana|orange|lemon|tomato|garlic|apple)(?:'s)? skin\b|\b(?:fuzzy|fruit) skin\b|\bskin ?(?:care|creams?|lotions?)\b|\bwaist[ -]high\b|\btoe socks?\b/gi;
 /** Someone, or a part of someone, is named in the text. */
 export const hasPeople = (text: string) => PEOPLE.test(present(text).replace(NOT_PEOPLE, " "));
 /** Hands at work, whoever they belong to; "a man's hand" still counts as a man. */
-const HANDS = /\b(?:(?:person|someone|human|individual)(?:'s|s')? )?(?:hands?|fingers?|arms?|palms?)\b/gi;
+const HANDS = /\b(?:(?:person|someone|human|individual)(?:'s|s')? )?(?:hands?|fingers?|arms?|palms?|wrists?|elbows?)\b/gi;
 /** Someone is seen, more than a pair of hands: real footage of housework nearly always shows hands. */
 export const showsSomeone = (text: string) => hasPeople(text.replace(/\u2019/g, "'").replace(HANDS, " "));
 
