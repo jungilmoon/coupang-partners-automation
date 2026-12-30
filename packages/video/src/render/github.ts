@@ -1,9 +1,10 @@
 // Step 11-3b: starts the GitHub Actions render (workflow_dispatch on render.yml). The token is a
 // fine-grained token limited to this repository's Actions; it goes in a header only. Production
 // without R2 or the token refuses to run, so a render never silently goes nowhere.
-import { presignR2Url, r2CredentialsFromEnv, type ContentDb } from "@repo/content";
-import { createAdImages, createHiggsfieldClips, type AdClips, type AdImages } from "../ad";
+import { r2CredentialsFromEnv, type ContentDb } from "@repo/content";
+import { createAdClips, createCoverrFootage, createPixabayFootage, joinFootage, type AdClips, type FootageLibrary } from "../ad";
 import { createWorkersAiImages, type BackdropImages } from "../backdrops/workers-ai";
+import { createWorkersAiQa, type QaAi } from "../qa/workers-ai";
 import { reserveDailyCall } from "../references/usage";
 import { createMemoryStorage, createR2Storage, type ObjectStorage } from "../voice/clients";
 
@@ -76,10 +77,14 @@ export interface RenderClients {
   storage: ObjectStorage;
   /** null when CLOUDFLARE_AI_TOKEN is not set: the video renders without AI backgrounds. */
   images: BackdropImages | null;
-  /** Ad-style pictures (same free token) and the paid plan B clip (null without its keys). */
-  adImages: AdImages | null;
+  /** Stock footage for the ad styles (null without PIXABAY_API_KEY and COVERR_API_KEY) and the free model that looks at it. */
+  footage: FootageLibrary | null;
+  vision: Pick<QaAi, "describePicture" | "readPhotoText"> | null;
+  /** AD_DRAW_SCENES=true: scenes without footage are drawn. */
+  drawScenes: boolean;
+  /** The paid plan B clip: null until a video API is connected. */
   clips: AdClips | null;
-  presign: (key: string) => string;
+  fetch: Fetch;
   dispatcher: RenderDispatcher;
   mock: boolean;
 }
@@ -88,8 +93,8 @@ export function createRenderClients(db: ContentDb, env: Env, { fetch = globalThi
   const r2 = r2CredentialsFromEnv(env);
   const token = env.GITHUB_RENDER_TOKEN?.trim();
   const aiToken = env.CLOUDFLARE_AI_TOKEN?.trim();
-  const clipId = env.HIGGSFIELD_API_KEY_ID?.trim();
-  const clipSecret = env.HIGGSFIELD_API_KEY_SECRET?.trim();
+  const coverrKey = env.COVERR_API_KEY?.trim();
+  const pixabayKey = env.PIXABAY_API_KEY?.trim();
   if (env.NODE_ENV === "production" && (!r2 || !token)) {
     const missing = [!token && "GITHUB_RENDER_TOKEN", !r2 && "R2_ACCOUNT_ID/R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY/R2_BUCKET"].filter(Boolean);
     throw new Error(`Rendering is not configured in production: set ${missing.join(", ")}`);
@@ -99,9 +104,11 @@ export function createRenderClients(db: ContentDb, env: Env, { fetch = globalThi
     return {
       storage: createMemoryStorage(),
       images: null,
-      adImages: null,
+      footage: null,
+      vision: null,
+      drawScenes: false,
       clips: null,
-      presign: (key) => `https://mock-r2.invalid/${key}`,
+      fetch,
       dispatcher: { dispatch: async () => undefined },
       mock: true,
     };
@@ -109,9 +116,11 @@ export function createRenderClients(db: ContentDb, env: Env, { fetch = globalThi
   return {
     storage: createR2Storage(r2, { fetch }),
     images,
-    adImages: aiToken ? createAdImages({ accountId: r2.accountId, token: aiToken, db, fetch }) : null,
-    clips: clipId && clipSecret ? createHiggsfieldClips({ keyId: clipId, keySecret: clipSecret, db, fetch }) : null,
-    presign: (key) => presignR2Url(r2, { key, expiresSec: 3600 }),
+    footage: joinFootage([...(pixabayKey ? [createPixabayFootage({ apiKey: pixabayKey, db, fetch })] : []), ...(coverrKey ? [createCoverrFootage({ apiKey: coverrKey, db, fetch })] : [])]),
+    vision: aiToken ? createWorkersAiQa({ accountId: r2.accountId, token: aiToken, db, fetch }) : null,
+    drawScenes: env.AD_DRAW_SCENES?.trim() === "true",
+    clips: createAdClips(env, { db, fetch }),
+    fetch,
     dispatcher: withRenderDailyLimit(createGithubDispatcher({ token, repo: env.GITHUB_RENDER_REPO?.trim() || DEFAULT_RENDER_REPO, fetch }), db),
     mock: false,
   };

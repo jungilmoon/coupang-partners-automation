@@ -94,6 +94,23 @@ export default async function VideoLandingPage({ params }: PageProps<"/v/[code]"
         </Link>
       </section>
 
+      {video.footage.length > 0 && (
+        <p className="text-xs text-neutral-500">
+          영상 속 자료 화면:{" "}
+          <a href="https://coverr.co" target="_blank" rel="noopener" className="underline">
+            Videos by Coverr
+          </a>
+          {video.footage.map((f) => (
+            <span key={f.page}>
+              {" · "}
+              <a href={f.page} target="_blank" rel="noopener" className="underline">
+                {f.title}
+              </a>
+            </span>
+          ))}
+        </p>
+      )}
+
       <p className="text-sm">
         <Link href="/links" className="underline">
           다른 영상 보기

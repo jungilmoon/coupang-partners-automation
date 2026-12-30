@@ -126,8 +126,7 @@ describe("synthesizeVoice", () => {
 
   it("an ad script gets the fixed comparison line after its last scene", async () => {
     const tts = fakeTts(1000);
-    const moment = "She looks at the counter with both hands on it";
-    const ad = { person: "woman_30s" as const, place: "kitchen" as const, cover: moment, frames: Array<string>(7).fill(moment), useLoop: false };
+    const ad = {};
     const { wav, voice } = await synthesizeVoice({ db, tts, script: { ...script, ad }, now: NOW });
     expect(tts.texts.at(-1)).toBe(AD_OUTRO_TEXT);
     expect(voice.scenes).toHaveLength(5);
@@ -141,8 +140,7 @@ describe("synthesizeVoice", () => {
     [1500, 500],
     [2500, SCENE_PAUSE_MS],
   ])("an ad's use scene of %i ms is followed by a pause of %i ms", async (ms, pause) => {
-    const moment = "She looks at the counter with both hands on it";
-    const ad = { person: "woman_30s" as const, place: "kitchen" as const, cover: moment, frames: Array<string>(7).fill(moment), useLoop: true };
+    const ad = {};
     const long = { ...script, scenes: [...script.scenes, script.scenes[4]!, script.scenes[4]!] };
     const { wav, voice } = await synthesizeVoice({ db, tts: fakeTts(ms), script: { ...long, ad }, now: NOW });
     const gaps = voice.scenes.slice(1).map((s, i) => s.startMs - voice.scenes[i]!.startMs - ms);

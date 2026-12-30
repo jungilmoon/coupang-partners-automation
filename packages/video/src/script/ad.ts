@@ -1,16 +1,14 @@
 // Ad-style script (2026-12-29): one product, one short story. Claude writes the narration, the big
-// screen text and the shot list in one call; the scene order is fixed here. The result
+// screen text and what each scene shows in one call; the scene order is fixed here. The result
 // must pass the same checks as every script (no prices, invented numbers or forbidden words) plus the
 // ad rules; a rejected answer is sent back once with the reasons.
 import {
   AD_CAPTION_MAX,
-  AD_FRAMES,
   AD_HOOK_MAX,
   AD_HOOK_NARRATION_MAX,
   AD_NARRATION_MAX,
-  AD_PEOPLE,
-  AD_PLACES,
   AD_SCENES,
+  AD_SHOT_STEPS,
   VideoScriptError,
   adScriptIssues,
   sayableName,
@@ -25,12 +23,13 @@ import { z } from "zod";
 const ATTEMPTS = 2;
 
 export const AD_SCRIPT_SYSTEM_PROMPT = [
-  "당신은 약 20초 세로형 광고 영상의 대본과 촬영 콘티를 쓰는 카피라이터입니다. 상품 하나로 짧은 이야기 한 편을 만듭니다.",
+  "당신은 약 20초 세로형 광고 영상의 대본을 쓰고 화면을 정하는 카피라이터입니다. 상품 하나로 짧은 이야기 한 편을 만듭니다.",
   "입력 JSON의 글 요약, 고르는 기준, 상품 이름, 추천 대상, 장점만 근거로 씁니다.",
   "",
   "## 먼저 이야기를 정합니다 (story)",
   "- 한 사람이 한 자리에서 겪는 일 하나를 한 문장으로 씁니다. 무슨 일이 터졌고, 하던 방법은 왜 불편하고, 그래서 무엇을 써서 어떻게 끝났는지입니다.",
   "- 이 상품이 바로 풀어 주는 일이어야 합니다. 처음에 터진 그 일이 마지막에 해결되어야 합니다. 중간에 다른 문제로 바꾸지 않습니다.",
+  "- 화면에는 사람이 나오지 않습니다. 벌어진 일의 흔적, 물건, 장소만으로 이야기가 보여야 합니다. 집에서 흔히 볼 수 있는 상황으로 정합니다.",
   "",
   "## 대본 (순서 고정, scenes의 키)",
   "1. hook(후킹): 누구나 겪는 그 순간을 말을 걸듯 던집니다. 예) \"요리하다 보면 꼭 이런 순간 있죠?\"",
@@ -54,27 +53,22 @@ export const AD_SCRIPT_SYSTEM_PROMPT = [
   `- hook 장면 narration은 공백을 빼고 ${AD_HOOK_NARRATION_MAX}자 이내, 전체 narration은 공백을 빼고 90~110자(최대 ${AD_NARRATION_MAX}자)입니다.`,
   "- reveal의 narration에는 입력의 sayName을 글자 그대로 넣고, caption에는 shortName을 그대로 씁니다.",
   "",
-  "## 촬영 콘티 (frames)",
-  "카메라를 한 번도 옮기지 않고 찍은 연속 사진 일곱 장입니다. 같은 사람, 같은 자리, 같은 옷입니다. 각 사진은 바로 앞 사진에서 1초 뒤이고, 앞 사진을 보고 이어 그립니다.",
-  "- shock: 일이 막 터진 순간. 깜짝 놀란 얼굴. 쏟거나 튄 것은 자국만 그리고, 쏟아진 그릇·냄비·컵은 그리지 않습니다(\"nothing else on the counter\"). 해결할 물건도 아직 보이지 않습니다.",
-  "- worse: 벌어진 일이 조금 더 번진 모습을 내려다보며 난감한 얼굴. 쏟아진 것의 색은 shock과 같게 씁니다(\"the same orange soup spill\").",
-  "- oldWay: 하던 방법의 물건 하나를 한 손에만 들고 찌푸린 얼굴. 다른 손은 비워서 앞에 내려놓습니다. 물건은 회색·베이지·크림색·남색 옷과 헷갈리지 않게 노랑, 초록, 빨강 같은 또렷한 색으로 씁니다. 벌어진 일은 그대로 있습니다.",
-  "- pick: 그 물건을 놓고, 새 물건을 손에 들어 보이는 밝은 얼굴. 벌어진 일은 그대로 있습니다. 휴지·키친타올·천처럼 부드러운 물건은 윗모서리를 한 손으로 집어 부드럽게 늘어뜨리고, 얇고 폭신하고 살짝 구겨진 모습을 씁니다.",
-  "- use: 새 물건으로 벌어진 일을 절반쯤 해결한 순간. 손이 지나간 쪽은 말끔하고 다른 쪽 절반은 아직 그대로입니다. 어느 쪽이 말끔하고 어느 쪽에 남았는지 씁니다.",
-  "- useMore: 같은 동작이 끝난 순간. 벌어진 일이 자국 하나 없이 사라졌습니다.",
-  "- done: 말끔해진 자리에서 두 손을 모으거나 내려놓고 카메라를 보며 활짝 웃는 얼굴. 손에 아무것도 없습니다.",
-  "- 각 문장은 영어 한 문장이고 숫자 없이, 띄어쓰기를 포함해 220자 이내로 짧게 씁니다. 얼굴 표정, 두 손의 위치, 손에 든 물건, 눈앞에 놓인 것을 매번 다시 씁니다. 사라진 것은 \"the counter is clean\"처럼 씁니다.",
-  "  예) oldWay: \"She pinches one yellow dish cloth by its corner in her right hand and frowns at it, her left hand rests empty on the counter, the same orange soup spill still on the counter in front of her\"",
-  "  예) pick: \"She holds up one thin soft white paper towel by its corner in her right hand, drooping with light wrinkles, and smiles brightly, her left hand rests on the counter, the same orange soup spill still on the counter in front of her\"",
-  "  예) use: \"She wipes with a crumpled soft white paper towel under her right hand, her left hand rests empty, the left half of the counter is already clean, the right half still has the same orange soup spill\"",
-  "  예) useMore: \"She has wiped the counter with the folded white paper towel under her right hand and looks satisfied, her left hand rests empty, the whole counter in front of her is spotless and empty\"",
-  "- 손에 드는 물건은 사진마다 하나이고 손동작은 단순합니다(닦기, 붙이기, 들어 보이기, 펼치기). 대본의 그 줄에서 말하는 동작과 같아야 합니다.",
-  "- 사람의 나이, 머리, 입은 옷은 정해져 있으니 쓰지 않습니다(\"She\"나 \"He\"로 시작). 옷이나 이불에 쓰는 상품이면 입은 옷이 아니라 앞에 놓거나 손에 든 것에 씁니다.",
-  "- 몸 전체나 발, 멀리 있는 곳이 보여야 하는 동작은 쓰지 않습니다. 허리 위와 바로 앞에 놓인 것만 보입니다.",
-  "- useLoop: 닦기·젓기처럼 천천히 이어지는 동작이면 true, 붙이기·입기처럼 한 번에 끝나면 false.",
-  `- person: ${Object.keys(AD_PEOPLE).join(", ")} 중 하나. 상품 대상과 어긋나지 않으면 입력의 suggestedPerson을 씁니다. place: ${Object.keys(AD_PLACES).join(", ")} 중 상품을 실제로 쓰는 곳.`,
-  "- cover: 썸네일. shock과 같은 자리에서 카메라를 보는 큰 표정과 분명한 손동작 하나를 씁니다.",
-  "- 물건은 같은 종류의 상표 없는 평범한 것으로 씁니다. 상품의 포장, 무늬, 색을 흉내 내지 않습니다. 상품 이름, 상표, 글자, 어린이, 유명인을 쓰지 않습니다.",
+  "## 화면 (shots)",
+  "hook, worse, problem, useStart, use, reveal 여섯 장면의 화면을 정합니다. 모두 영어이고 숫자가 없습니다. 사람, 손, 얼굴, 몸은 절대 나오지 않습니다. hand, person, woman, someone 같은 낱말도 쓰지 않습니다.",
+  "- picture: 그 줄의 내용을 물건과 장소만으로 보여 주는 사진 한 장을 한 문장(200자 이내)으로 씁니다. 가까이에서 본 모습으로, 무엇이 어디에 어떤 상태로 있는지 재질과 색까지 구체적으로 씁니다. 화면에 큰 주인공은 하나만 둡니다. 상품은 그 종류의 평범한 물건(글자와 상표 없음)으로 씁니다.",
+  "  - hook 예) \"Close view of a frying pan on a gas stove with oil splatters all over the white stove top\"",
+  "  - worse 예) \"Brown soup spilled over the edge of a white kitchen counter next to a small pot\"",
+  "  - problem 예) \"A wet stained grey dishcloth hanging over a kitchen sink faucet\"",
+  "  - useStart 예) \"A plain white paper towel roll standing on a wooden kitchen counter with one sheet hanging loose\"",
+  "  - use 예) \"A white paper towel sheet soaking up a brown spill on a wooden table\"",
+  "  - reveal 예) \"A spotless empty kitchen counter in morning sunlight with a small green plant in the blurred background\"",
+  "- 쏟은 국물이나 얼룩은 갈색이나 옅은 주황색으로 씁니다. 빨간 액체는 피처럼 보이므로 쓰지 않습니다.",
+  "- hook과 worse는 일이 벌어진 모습, problem은 하던 방법의 물건이 지저분하거나 번거로워 보이는 모습, useStart는 그 종류의 물건이 준비된 모습, use는 그 물건이 일을 해결하고 있는 모습입니다. reveal은 일이 끝나고 깨끗해진 자리이고, 상품 사진을 올려놓으므로 앞쪽이 비어 있는 탁자나 바닥입니다.",
+  "- queries: 이 장면을 실제로 찍은 영상을 무료 영상 사이트에서 찾을 검색어 3개. 낱말 1~3개로 짧게, 가장 딱 맞는 것부터 넓은 것 순서로 씁니다. 가만히 있는 물건보다 움직임이 보이는 말이 좋습니다. 예) [\"wiping table\", \"paper towel\", \"cleaning kitchen\"], [\"curtain wind\", \"window curtain\", \"cold window\"]",
+  "- show: 화면에 꼭 보여야 하는 것 1~2개. 같은 뜻으로 볼 수 있는 흔한 낱말만 \"/\"로 이어 씁니다. 예) [\"pan/skillet/wok\"], [\"curtain/curtains\"]. 다른 물건까지 들어오는 넓은 말은 쓰지 않습니다(종이 타월 장면에 \"towel\"만 쓰면 천 수건이 나옵니다: \"paper towel/tissue/napkin\"으로 씁니다). reveal은 [\"table/counter/desk/floor/wood/wooden\"]처럼 씁니다. 이 조건에 안 맞는 영상은 버립니다.",
+  "- 앞뒤 장면의 장소가 어긋나지 않게 합니다(식탁에서 시작하면 끝까지 식탁이나 주방).",
+  "- 상품 이름, 상표, 유명인, 술·담배·약은 쓰지 않습니다.",
+  "- clipAction: use 장면을 AI 영상으로 만들 때 쓸 영어 한 문장(220자 이내, 숫자 없음). 손이 그 종류의 평범한 물건으로 무엇을 어떻게 하고 어떻게 끝나는지 씁니다. 얼굴은 나오지 않습니다. 예) \"Two hands wipe an orange soup spill off a wooden table with a plain white paper towel until the table is spotless\"",
   "",
   "## 고정 규칙",
   "- 가격, 할인, 금액, 반값 같은 말을 쓰지 않습니다. 입력 상품 이름과 글 제목에 없는 숫자를 쓰지 않습니다. 수량을 한글로 풀어 쓰지 않습니다(\"한 장\"은 괜찮습니다).",
@@ -87,14 +81,13 @@ const EDIT_REQUEST = [
   "아래는 검사를 통과한 초안입니다. 이제 편집자가 되어 일곱 줄을 소리 내어 이어 읽고, 짜임새만 다듬어 같은 형식으로 전체를 다시 내 주세요.",
   "- 1번에서 터진 일이 5번에서 해결됩니까? 중간에 다른 이야기로 새지 않습니까?",
   "- 앞줄에서 뒷줄로 넘어가는 말이 자연스럽습니까? 뜬금없는 줄, 같은 말을 되풀이하는 줄, 광고 문구를 붙여 놓은 듯한 줄을 고칩니다.",
-  "- 각 줄에서 말하는 동작과 frames의 그림이 맞습니까? 앞 그림에 있던 것이 까닭 없이 사라지거나 생기지 않습니까?",
+  "- 각 줄에서 말하는 일과 shots의 장면이 맞습니까? picture만 차례로 봐도 이야기가 보입니까? 장소가 장면마다 바뀌지 않습니까? 사람이나 손이 나오지 않습니까?",
   "- caption만 이어 읽어도 이야기가 됩니까?",
   "이미 좋은 줄은 그대로 둡니다. 새로운 사실이나 숫자를 더하지 않습니다.",
 ].join("\n");
 
-const keys = <T extends object>(o: T) => Object.keys(o) as [keyof T & string, ...(keyof T & string)[]];
-
 const Line = z.strictObject({ narration: z.string(), caption: z.string() });
+const Shot = z.strictObject({ queries: z.array(z.string()), show: z.array(z.string()), picture: z.string() });
 /** The template lays the screen text out: line breaks (also written as " / ") from the model are dropped (not in the schema: the API takes no transforms). */
 const oneLine = (s: string) => s.replace(/\s+\/\s+/g, " ").replace(/\s+/g, " ").trim();
 
@@ -104,11 +97,8 @@ export const LlmAdScriptSchema = z.strictObject({
   story: z.string(),
   hook: z.string(),
   scenes: z.strictObject({ hook: Line, worse: Line, problem: Line, useStart: Line, use: Line, reveal: Line, feature: Line }),
-  person: z.enum(keys(AD_PEOPLE)),
-  place: z.enum(keys(AD_PLACES)),
-  cover: z.string(),
-  frames: z.strictObject({ shock: z.string(), worse: z.string(), oldWay: z.string(), pick: z.string(), use: z.string(), useMore: z.string(), done: z.string() }),
-  useLoop: z.boolean(),
+  shots: z.strictObject({ hook: Shot, worse: Shot, problem: Shot, useStart: Shot, use: Shot, reveal: Shot }),
+  clipAction: z.string(),
 });
 
 type LlmAdScript = z.infer<typeof LlmAdScriptSchema>;
@@ -116,16 +106,13 @@ type Product = VideoScriptInput["products"][number];
 
 export function buildAdScriptUserMessage(input: VideoScriptInput, product: Product, { issues = [], draft }: { issues?: string[]; draft?: LlmAdScript } = {}): string {
   const short = shortName(input, product);
-  const people = Object.keys(AD_PEOPLE);
   const facts = {
     kind: "ad-script",
-    // Rotates by post, so the channel does not show one face only.
-    suggestedPerson: people[input.post.id % people.length],
     post: { title: input.post.title, summary: input.post.summary, criteria: input.post.criteria },
     product: { productId: product.productId, name: product.name, shortName: short, sayName: sayableName(short), isRocket: product.isRocket, bestFor: product.bestFor, pros: product.pros },
   };
   return [
-    "아래 JSON의 값만 근거로 광고 대본과 콘티를 써 주세요.",
+    "아래 JSON의 값만 근거로 광고 대본과 화면을 써 주세요.",
     "```json",
     JSON.stringify(facts, null, 2),
     "```",
@@ -156,8 +143,8 @@ export async function generateAdScript({ llm, input, productId }: { llm: LlmClie
       ...(kind === "product" ? { productId, caption: short } : {}),
     }));
     try {
-      const { person, place, cover, useLoop } = raw;
-      const script = validateVideoScript({ hook: oneLine(raw.hook), scenes, ad: { person, place, cover, frames: AD_FRAMES.map((f) => raw.frames[f]), useLoop } }, only);
+      const shots = AD_SHOT_STEPS.map((step) => ({ queries: raw.shots[step].queries.map(oneLine).slice(0, 3), show: raw.shots[step].show.map(oneLine).slice(0, 3), picture: oneLine(raw.shots[step].picture) }));
+      const script = validateVideoScript({ hook: oneLine(raw.hook), scenes, ad: { shots, clipAction: oneLine(raw.clipAction) } }, only);
       const issues = adScriptIssues(script, { productNames: input.products.map((p) => p.name), spokenNames: { [productId]: sayableName(short) }, facts: [product.name, input.post.title] });
       return issues.length ? issues : script;
     } catch (e) {

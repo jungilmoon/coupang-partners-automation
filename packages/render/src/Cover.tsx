@@ -17,7 +17,7 @@ export function ShortCover({ props, coverFrames }: { props: ShortProps; coverFra
   const frame = useCurrentFrame();
   const { opacity, scale } = coverExit(frame, coverFrames);
   const ad = props.ad ? props.adFiles : undefined;
-  const backdrop = ad ? ad.cover : props.backdrops?.[0];
+  const backdrop = ad ? ad.cover?.src : props.backdrops?.[0];
   // The first product with a clean cut-out, else the first product photo.
   const cutout = ad?.cutouts.find(Boolean);
   const photo = props.productImages?.find(Boolean);

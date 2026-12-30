@@ -541,7 +541,19 @@ describe("videos DB helpers", () => {
         rendered: false,
         youtubeId: null,
         productIds: makeScript(fryerProducts).scenes.flatMap((s) => (s.productId === undefined ? [] : [s.productId])),
+        footage: [],
       });
+    });
+
+    it("credits the stock footage that is in the finished video, once per clip", async () => {
+      const credit = { page: "https://coverr.co/videos/table-7", title: "Table" };
+      const next = { ...credit, id: "8", link: "https://cdn.coverr.co/videos/o-8/1080p.mp4", page: "https://coverr.co/videos/other-8", startSec: 0 };
+      const adAssets = { planHash: "0".repeat(16), footage: [next, null, null, null, null, null], clipScene: null };
+      await setVideo(fryerId, { style: "classic", videoUrl: "videos/AAA/video.mp4", adAssets: { ...adAssets, credits: [credit, credit] } });
+      expect((await getPublicVideo(db, "AAA"))?.footage).toEqual([credit]);
+      expect((await getAdminVideo(db, fryerId))?.stock).toBe(true);
+      await setVideo(fryerId, { adAssets });
+      expect((await getPublicVideo(db, "AAA"))?.footage).toEqual([]);
     });
 
     it("getPublicVideo ignores case and surrounding spaces", async () => {
@@ -669,6 +681,7 @@ describe("videos DB helpers", () => {
         status: "script",
         error: null,
         llmModel: "test-model",
+        stock: false,
         postId: fryerId,
         postTitle: "에어프라이어 고르는 법과 추천 5선",
         postSlug: "air-fryer-guide",

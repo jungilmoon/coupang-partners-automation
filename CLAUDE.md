@@ -99,18 +99,23 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 영상 맨 앞 1.2초(`COVER_MS`)는 썸네일 전용 표지(`Cover.tsx`)이고 `cover.jpg`도 이 화면입니다. 음성은 표지 동안에도 시작하고, 대가성 문구는 표지 위에 그대로 있습니다.
 - `videos`는 글 하나에 영상 하나입니다. 코드는 3자리(`VIDEO_CODE_ALPHABET`, 0·O·1·I·L 없음)이고, `/v/[code]`는 대소문자를 가리지 않습니다.
 - 대본 스키마 `VideoScriptSchema`는 `@repo/content`에 있습니다. 상품은 `productId`로만 가리키고 가격 필드는 없습니다. `validateVideoScript`는 금액을 항상 거부합니다(영상은 남고 가격은 바뀜). 입력에 없는 숫자, 금지어, 예상 길이 50초 초과도 거부합니다.
-- **광고형 영상(2026-12-29 운영자 결정, `video-ad.ts`, `video-style.ts`, `@repo/video/src/ad`, `packages/render/src/AdScenes.tsx`, `packages/render/python/motion.py`)**
+- **광고형 영상(2026-12-29 운영자 결정, 2026-12-31 자료 영상 보관함으로 변경, `video-ad.ts`, `stock-library.ts`, `video-footage.ts`, `video-style.ts`, `@repo/video/src/ad`, `packages/render/src/AdScenes.tsx`, `packages/render/python/motion.py`)**
   - 방식은 `ad_a`(A안, 기본), `ad_b`(B안), `classic`(기존 모션 그래픽) 셋입니다. 기본값은 `settings.video_style`(영상 화면에서 고르면 유지, 자동 생성도 따름), 영상별 값은 `videos.style`입니다.
-  - 영상 하나는 **상품 하나**만 다룹니다(`ad-single-product`). 워커가 `pickAdProduct`로 글의 상품 사진(블라인드 제외)을 메모리로만 받아 흰 배경·윤곽·크기·선명도를 점수 매기고, 비슷하면 글의 순서를 따릅니다. 쓸 사진이 없으면 `classic`으로 만듭니다.
+  - AI로 그린 인물 그림은 조잡해서 없앴습니다(2026-12-30 운영자 결정). **대본을 먼저 쓰고**, 장면마다 **Pixabay·Coverr 검색과 자료 영상 보관함**을 함께 보고 맞는 실사 영상을 고르며, 없으면 상품 화면입니다. 다른 영상에 최근 30일 안에 쓴 것은 쓰지 않습니다(`recentFootageKeys`, `FOOTAGE_REST_DAYS`, 같은 영상인지는 원본 페이지 `footageKey`로 봅니다). 그린 화면(Cloudflare FLUX)은 `AD_DRAW_SCENES=true`일 때만 상품 화면 앞에 넣고 기본은 끕니다(2026-12-31 운영자 결정: 실제로 찍은 움직이는 화면). 돈이 드는 방법은 쓰지 않습니다.
+  - **자료 영상 보관함**(`stock_clips`, R2 `library/{id}.mp4`, `/admin/videos/library`): 사람이 보고 고른 실사 영상입니다. 온라인 후보와 함께 설명과 영어 태그(`shows`)로 고릅니다. 다시 렌더링하면 빈 장면만 다시 찾습니다.
+  - 보관함 업로드는 `/api/library-upload`(operator, 90MB, 메모리에 두지 않고 R2로 흘려 보냄)입니다. 출처는 Coverr·Pexels·Pixabay 페이지 주소만 받습니다. **Pexels는 약관이 자동 수집을 금지하므로 코드나 Claude가 내려받지 않고** 사람이 사이트에서 받아 올립니다. Coverr·Pixabay는 공식 API로 골라 몇 편씩만 받습니다.
+  - **화면에 사람이 나오지 않습니다**(`showsSomeone`). 얼굴 없이 일하는 손은 괜찮고, 그린 화면은 손도 넣지 않습니다(`hasPeople`). 운영자는 한국 사람이나 동양인만 원하는데 집안일하는 한국인의 무료 영상이 없습니다. 예외는 라이브러리의 제목·태그가 동양인이라고 적은 영상(`saysAsian`)뿐이고, 얼굴을 보고 추측하지 않습니다.
+  - 영상 하나는 **상품 하나**만 다룹니다. 워커가 `pickAdProduct`로 글의 상품 사진(블라인드 제외)을 메모리로만 받아 흰 배경·윤곽·크기·선명도를 점수 매기고, 비슷하면 글의 순서를 따릅니다. 쓸 사진이 없으면 `classic`으로 만듭니다.
   - 장면은 `AD_SCENES` 7개로 고정입니다: 후킹 → 상황 → 하던 방법의 불편 → 집기 → 쓰기 → 상품 공개 → 특징(그 뒤 템플릿의 프로필 링크). 상품 이름은 상품 공개 전에 말하지 않습니다. 글자는 읽는 자막 대신 `caption`을 크고 짧은 두 줄로 넣습니다(`ad-text.ts`).
-  - 화면은 **한 자리에서 끊지 않고 찍은 것처럼** 이어집니다. 연속된 순간 7장(`AD_FRAMES`)을 첫 그림과 바로 앞 그림을 보고 이어 그리고(`generateAdFrames`), 장면은 앞 장면이 끝난 그림에서 시작합니다(`motion.py`의 `timeline`). 못 그린 그림은 앞 그림으로 대신합니다. 얼굴이 바뀌지 않게 앞 그림 두 장을 보는 순간에는 첫 얼굴을 잘라(`faceCloseUp`) 함께 보냅니다(한 장만 볼 때 보내면 화면이 갈라짐). 두 화면으로 갈라진 그림은 `motion.py`의 `split_screen`이 버립니다. 장면 사이에 화면 전환 효과를 넣지 않습니다. 쓰는 장면은 2초 안팎(`AD_USE_MS`)이고 전부 → 절반 → 말끔함으로 보이며, 해결된 모습이 되돌아가는 동작은 넣지 않습니다. 상품은 웃는 인물 앞에 나타나 특징 장면으로 이어집니다.
-  - 마지막 화면의 "다른 제품과 비교는 프로필 링크에서 확인하세요!"(`AD_OUTRO_TEXT`)는 음성(`voice.outro`)과 글자로 반드시 들어가는 고정 문구입니다(2026-12-29 운영자 요청). 없으면 렌더링 입력이 거부됩니다. 표지와 코드 화면 배치는 기존 방식과 같습니다.
-  - 대본은 Claude가 씁니다(`generateAdScript`, 초안 최대 2번 + 흐름 다듬기 1번. 다듬은 대본이 검사에 걸리면 초안을 씁니다). `script.ad`에 인물·장소(고정 목록)와 순간별 영어 동작이 들어가고 화면에는 나오지 않습니다. 첫 장면은 3초 안의 후킹이고, 써 본 척하는 표현은 거부합니다(`adScriptIssues`). 실패하면 `classic` 조립 대본으로 만들고 알립니다.
-  - AI 인물 그림은 Cloudflare FLUX.2 klein(`createAdImages`, 하루 45장, 영상당 최대 8장)입니다. 동작 문장은 `adActionIssue`(영어만, 숫자·상표·글자·어린이·상품 이름 금지)를 통과해야 합니다. 하루 4편이 자동 중지 기준(80%) 아래여야 하고 워커 테스트가 확인합니다.
-  - 그림과 유료 영상은 R2에 두고 `videos.ad_assets`(장면 지시의 해시)로 다시 렌더링할 때 재사용합니다. 새로 그리려면 "AI 장면 새로 그려서 렌더링"을 누릅니다.
-  - B안은 쓰기 장면(`AD_HERO_SCENE`) 하나를 Higgsfield API(Seedance 2.5, 5초, 소리 없음, 하루 3회)로 만듭니다. **구독 크레딧과 별도인 달러 선불이고** 키(`HIGGSFIELD_API_KEY_ID`, `HIGGSFIELD_API_KEY_SECRET`)가 없거나 실패하면 A안으로 만들고 알립니다. 접수 번호를 `ad_assets.clipRequest`에 먼저 저장하고 다음 렌더링은 그 접수를 이어서 확인합니다. 응답을 모르는 요청(`CLIP_UNCONFIRMED`)은 자동으로 다시 보내지 않습니다(중복 결제 방지). AI 그림을 못 만들면 `classic`으로 만듭니다.
-  - 누끼와 동작 프레임은 GitHub Actions에서 OpenCV(`motion.py`)로 렌더링할 때만 만들고 저장하지 않습니다. 흰 배경이 아니거나 윤곽이 불확실하면 원본 사진 카드를 씁니다. 상품 사진 편집(누끼) 사용은 2026-12-29에 운영자가 확인했습니다.
-  - AI 그림이 보이는 모든 구간(표지, 코드 화면, 공유 이미지 포함)에 `AD_SCENE_LABEL`("연출된 장면 · AI 생성")을 표시합니다. 상품 자체는 AI로 그리지 않습니다.
+  - 대본은 Claude가 씁니다(`generateAdScript`, 초안 최대 2번 + 흐름 다듬기 1번). `script.ad.shots`에 앞 여섯 장면의 영어 검색어(`queries`), 꼭 보여야 하는 것(`show`, "table/counter"처럼 같은 뜻은 `/`), 물건과 장소만 적은 그림 설명(`picture`)이 들어갑니다. 빨간 액체는 피처럼 보여서 거부합니다. 써 본 척하는 표현은 거부합니다(`adScriptIssues`). 실패하면 `classic` 조립 대본으로 만들고 알립니다. AI 인물 시절 대본은 `shots`가 없어서 광고형으로 렌더링하려면 대본을 다시 만듭니다.
+  - 실사 영상 고르기(`pickFootage`, `joinFootage`로 두 곳을 함께 검색): **공식 API만** 씁니다(`api_usage` 선기록, 24시간 캐시, AI·유료 영상 제외). Pixabay(`PIXABAY_API_KEY`, 하루 200회, 키가 주소에 들어가므로 오류에 주소를 남기지 않음, 출처 표시 의무 없음)가 주력이고, Coverr(`COVERR_API_KEY`, 시간당 50회, 하루 150회)를 더합니다. 시간당 한도 초과도 HTTP 403("Exceeded query limit")으로 옵니다. 영상이 대부분 가로라 가운데를 잘라 씁니다. 찾은 후보와 보관함 영상의 설명을 Claude가 대본 줄의 뜻과 맞춰 고르고(`createFootageChooser`, 글자만 보내는 요청 1번. 낱말로만 고르면 "tape"에 녹음기가 나옴), 고른 영상의 미리보기를 Cloudflare 비전(`footage-check`, 하루 180회)이 보고 사람이 없을 때만 씁니다. Claude가 답하지 못하면 `show`의 낱말이 모두 맞는 것만 쓰고(`footageFits`), 어린이·상표·술·담배·약·노출은 뺍니다.
+  - 장면 그리기(`drawScene`, `AD_DRAW_SCENES=true`일 때만): 맞는 영상이 없으면 `picture`를 FLUX로 그려 R2 `videos/{코드}/ad-scene-{i}.jpg`에 두고, `motion.py`의 `still()`이 천천히 움직이는 화면으로 만듭니다. 사람이 보이거나 필요한 물건이 없으면 한 번 다시 그리고, 그래도 안 되면 상품 화면(`AdStandIn`)입니다.
+  - 비전 모델에게 맞는지 묻지 않고 **보이는 것만 적게 한 뒤** 코드가 판정합니다. 확인하지 못한 화면은 쓰지 않습니다. 두 장면(`AD_MIN_FOOTAGE`)도 안 되면 `classic`으로 만들고 알립니다. 상품 화면으로 둔 장면은 텔레그램으로 알립니다.
+  - 고른 영상의 주소와 시작 시각, 그린 장면 번호만 `videos.ad_assets`에 두고 다시 렌더링할 때 재사용합니다. 자동으로 찾은 영상은 GitHub Actions가 `cdn.pixabay.com`과 `cdn.coverr.co`에서만 받고 저장하지 않으며, 보관함 영상은 R2에서 읽습니다. "다른 화면으로 렌더링"은 지금 쓴 영상을 빼고 다시 찾고 그림도 새로 그립니다. 다른 영상이 없는 장면은 쓰던 영상을 그대로 둡니다.
+  - 표시: 자료 영상이 보이는 구간은 `STOCK_SCENE_LABEL`("이해를 돕기 위한 자료 영상"), B안의 AI 영상 장면은 `AD_SCENE_LABEL`("연출된 장면 · AI 생성", 그린 화면도 같음)입니다. Coverr 영상이 들어간 영상은 `/v/코드` 아래 Coverr 링크와 게시글마다 `STOCK_CREDIT` 한 줄을 넣습니다(무료 이용 조건이라 "URL 없음"의 예외, `stock`). 출처는 렌더링이 끝났을 때 실제로 들어간 영상만 `ad_assets.credits`에 저장한 것입니다.
+  - 마지막 화면의 "다른 제품과 비교는 프로필 링크에서 확인하세요!"(`AD_OUTRO_TEXT`)는 음성(`voice.outro`)과 글자로 반드시 들어가는 고정 문구입니다. 같은 글의 다른 상품 최대 3개(`pickOtherProducts`)를 누끼로 함께 보여 주고, 가격·이름·순위·별점은 넣지 않습니다. 사진에 가격·할인 글자가 있거나 사진 속 개수가 상품 이름과 다르면 빼고, 글자를 읽지 못한 사진도 뺍니다. 광고형에는 캐릭터가 나오지 않습니다.
+  - **B안은 특정 회사에 묶지 않습니다**(2026-12-30 운영자 결정, Higgsfield 제거). `AD_CLIP_PROVIDER`와 `AD_CLIP_API_KEY`를 둘 다 넣었을 때만 쓰기 장면(`AD_HERO_SCENE`) 하나를 유료 AI 영상(5초, 하루 3회)으로 만들고, 없으면 A안과 같습니다. `GEMINI_API_KEY`로 저절로 켜지지 않습니다. 새 회사는 `AD_CLIP_PROVIDERS`(`video-clip-config.ts`)와 `clip.ts`의 `CLIENTS`에 더합니다. 지금은 `gemini-omni`가 있고, 문서와 가짜 응답으로만 확인했으므로 첫 실제 호출은 운영자와 함께 봅니다. 접수 번호를 `ad_assets.clipRequest`에 먼저 저장하고, 응답을 모르는 요청(`CLIP_UNCONFIRMED`)은 자동으로 다시 보내지 않습니다(중복 결제 방지).
+  - 누끼와 프레임은 GitHub Actions에서 OpenCV(`motion.py`)로 렌더링할 때만 만들고 저장하지 않습니다. 흰 배경이 아니거나 윤곽이 불확실하면 원본 사진 카드를 씁니다. 상품 사진 편집(누끼) 사용은 2026-12-29에 운영자가 확인했습니다. 상품 자체는 AI로 그리지 않습니다.
 - **그 밖의 영상 제작은 무료로 합니다(운영자 결정).**
   - 기존 방식(`classic`)의 대본은 가이드 글을 조립합니다(`assembleVideoScript`, LLM 호출 없음). Claude 대본은 `VIDEO_SCRIPT_MODE=llm`일 때만 씁니다.
   - 대본은 사람이 말하듯 씁니다(운영자 요청).
@@ -144,7 +149,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 시네마틱 연출(`Cinematic.tsx`): 카메라 이동, 빛 번짐, 그레인, 비네팅. 효과음은 `sfx.ts`가 코드로 합성합니다.
   - AI 분위기 배경
     - Cloudflare Workers AI(FLUX.1 schnell)로 만듭니다. `createWorkersAiImages`가 호출 전에 `api_usage`(cf-ai)에 기록하고, 하루 상한은 60장입니다.
-    - 프롬프트는 `backdropPrompt`의 고정 영어 문장만 씁니다. **상품, 사람, 글자, 로고는 그리지 않습니다**(기존 방식 배경. 사람은 광고형에서만). 업로드할 때 AI 표시를 켭니다.
+    - 프롬프트는 `backdropPrompt`의 고정 영어 문장만 씁니다. **상품, 사람, 글자, 로고는 그리지 않습니다**(기존 방식 배경). 광고형의 장면 그림은 `scenePicturePrompt`로만 만들고(`isScenePicturePrompt`가 확인) 하루 72장입니다. 업로드할 때 AI 표시를 켭니다.
 - QA(12단계, `@repo/content/src/video-qa.ts`, `apps/worker/src/jobs/video-qa.ts`)
   - 무료로 합니다. 영상은 대본·DB·템플릿으로 만들어지므로 대부분 계산으로 확인하고, AI는 두 곳(Whisper 받아쓰기, 상품 사진 비전 확인)에만 씁니다.
   - 측정: GitHub Actions가 렌더링 직후 Remotion에 든 ffmpeg으로 잽니다(`packages/render/src/measure.ts`). 대상은 규격, 무음, 평균 음량, 검은 화면, 멈춘 화면입니다. 줄인 빌드라 필터가 적어서, 작은 회색조 프레임과 16kHz PCM을 뽑아 `analyzeAudio`/`analyzeFrames`로 계산합니다. 결과는 완료 알림에 담겨 `videos.qa_json.measurements`에 저장됩니다.
@@ -287,7 +292,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 자동 리다이렉트, 팝업, 페이지 진입 시 쿠팡 이동, 클릭 유도 가림막을 만들지 않습니다. 쿠팡 측의 "납치광고" 제재 대상입니다. `/go`는 독자가 클릭했을 때만 302로 보냅니다.
 - 상품 링크에는 `rel="sponsored nofollow"`를 붙이고 새 창으로 엽니다. 가격 옆에는 기준일을 표시합니다.
 - 가격과 스펙은 DB 값만 씁니다. LLM이 숫자를 만들어 내지 않게 합니다.
-- 다른 사람의 영상이나 이미지를 다운로드하거나 크롤링하는 코드를 쓰지 않습니다. 레퍼런스는 구조 분석(텍스트)에만 씁니다. 예외는 쿠팡 API가 준 상품 이미지를 파트너스 영상에 넣는 것 하나입니다(쿠팡 서면 답변, 블라인드 요청 시 제거).
+- 다른 사람의 영상이나 이미지를 다운로드하거나 크롤링하는 코드를 쓰지 않습니다. 레퍼런스는 구조 분석(텍스트)에만 씁니다. 예외는 둘입니다: 쿠팡 API가 준 상품 이미지를 파트너스 영상에 넣는 것(쿠팡 서면 답변, 블라인드 요청 시 제거), 광고 이용이 허용된 무료 자료 영상을 공식 API(Coverr, Pixabay)로 찾거나 사람이 직접 받아 보관함에 올려 영상에 넣는 것(2026-12-30, 2026-12-31 운영자 결정).
 - 대량 발행 모드는 만들지 않습니다. 하루 발행 상한(시작값 3)을 둡니다.
 - 비밀값은 `.env.local`에만 둡니다. 새 환경변수는 `.env.example`에 추가합니다.
 

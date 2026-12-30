@@ -1,6 +1,6 @@
 // Which product an ad is built around: the one whose Coupang photo will look best with its background
 // removed. Photos are read into memory for this check only and are never stored.
-import { fetchCoupangImage } from "@repo/content";
+import { fetchCoupangImage, photoFindingFromText } from "@repo/content";
 import sharp from "sharp";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -104,4 +104,37 @@ export async function pickAdProduct(candidates: { productId: number; url: string
     if (!best || q.score > best.score + TIE) best = { productId, ...q };
   }
   return best && { productId: best.productId, clean: best.clean };
+}
+
+const PACK = /(\d+)\s*(개입|개|매|롤|팩|장|입|켤레|병|봉|p|ea)(?![a-z가-힣])/gi;
+const packs = (text: string) => [...text.matchAll(PACK)].map((m) => ({ n: Number(m[1]), unit: m[2]!.toLowerCase().replace("개입", "개").replace("입", "개").replace("ea", "개") }));
+
+/** The photo shows another pack size than the product's name ("6개" on a set of 3): it would mislead. */
+export function quantityConflict(photoText: string, name: string): boolean {
+  const named = packs(name);
+  return packs(photoText).some((p) => named.some((x) => x.unit === p.unit) && !named.some((x) => x.unit === p.unit && x.n === p.n));
+}
+
+/**
+ * Other products of the guide for the last screen: clean photos only (they are cut out), in the
+ * guide's order. A photo with a price, sale text or another pack size is left out, and so is one that
+ * could not be read: nobody checks these again later.
+ */
+export async function pickOtherProducts(
+  candidates: { productId: number; name: string; url: string }[],
+  { except, max = 3, fetch, readText }: { except: number | undefined; max?: number; fetch: Fetch; readText: ((photo: Buffer) => Promise<string>) | null },
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const { productId, name, url } of candidates) {
+    if (out.length >= max || !readText) break;
+    if (productId === except) continue;
+    const file = await fetchCoupangImage(url, fetch);
+    if (!file || !(await photoQuality(file))?.clean) continue;
+    const text = await readText(file).catch(() => null);
+    if (text === null) continue;
+    const finding = photoFindingFromText(0, text);
+    if ("error" in finding || finding.price || finding.discount || quantityConflict(text, name)) continue;
+    out.push(url);
+  }
+  return out;
 }

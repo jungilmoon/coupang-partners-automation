@@ -28,7 +28,7 @@ function mockVideoScript(products: { productId: number; isRocket?: boolean }[]) 
 
 /** An ad script: one line per step, no digits, the product said as given. */
 function mockAdScript(product: { sayName: string; shortName: string }) {
-  const moment = "She stands at the counter with both hands resting on it and smiles gently";
+  const shot = { queries: ["cleaning kitchen table"], show: ["table/counter"], picture: "A wooden kitchen table with a pile of crumpled cloths in soft light" };
   return {
     story: "고르다 지친 사람이 하나를 골라 편해진다",
     hook: "고르기 전에 이것부터",
@@ -41,11 +41,8 @@ function mockAdScript(product: { sayName: string; shortName: string }) {
       reveal: { narration: `바로, ${product.sayName}!`, caption: product.shortName },
       feature: { narration: "기본 구성에 충실해요.", caption: "기본에 충실한 구성" },
     },
-    person: "woman_30s",
-    place: "kitchen",
-    cover: "She looks at the camera with wide surprised eyes and raises one hand",
-    frames: { shock: moment, worse: moment, oldWay: moment, pick: moment, use: moment, useMore: moment, done: moment },
-    useLoop: true,
+    shots: { hook: shot, worse: shot, problem: shot, useStart: shot, use: shot, reveal: shot },
+    clipAction: "Two hands wipe a wooden table with a plain white cloth until it is clean",
   };
 }
 

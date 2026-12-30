@@ -59,6 +59,7 @@ import {
   TopicKeywordInputError,
   addTopicKeyword,
   deleteTopicKeyword,
+  setLibraryClipEnabled,
   setTopicKeywordEnabled,
   setTriedByMe,
   updateDraft,
@@ -123,6 +124,13 @@ export async function addTopicKeywordAction(_prev: ActionResult, formData: FormD
 export async function setTopicKeywordEnabledAction(id: number, enabled: boolean): Promise<ActionResult> {
   await requireAdmin("operator");
   await setTopicKeywordEnabled(getDb(), id, enabled);
+  refresh();
+  return { ok: true };
+}
+
+export async function setLibraryClipEnabledAction(id: number, enabled: boolean): Promise<ActionResult> {
+  await requireAdmin("operator");
+  await setLibraryClipEnabled(getDb(), id, enabled);
   refresh();
   return { ok: true };
 }
@@ -620,7 +628,7 @@ export async function uploadYoutubeAction(videoId: number, visibility: "private"
   if (await hasActiveSocialPost(db, videoId, "youtube")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
   // Already up (private included): a private test video is made public in YouTube Studio (2026-12-20).
   if (await hasPublishedSocialPost(db, videoId, "youtube")) return { error: "이 영상은 이미 유튜브에 올라가 있습니다. 비공개 영상은 유튜브 스튜디오에서 공개로 바꾸세요." };
-  const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: new URL(siteUrl()).host });
+  const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, stock: video.stock, siteHost: new URL(siteUrl()).host });
   const socialPostId = await createSocialPost(db, { videoId, platform: "youtube", visibility, title, caption: description, tags, now: new Date() });
   try {
     await enqueueVideo("upload-youtube", { socialPostId });
@@ -645,7 +653,7 @@ export async function updateYoutubeAction(socialPostId: number): Promise<ActionR
   if (post.status === "queued" || post.status === "uploading") return { error: "이미 처리 중입니다. 잠시 뒤 새로고침하세요." };
   const video = await getAdminVideo(db, post.videoId);
   if (!video?.script) return { error: "대본이 없습니다." };
-  const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: new URL(siteUrl()).host });
+  const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, stock: video.stock, siteHost: new URL(siteUrl()).host });
   const previous = post.status;
   await updateSocialPost(db, socialPostId, { status: "queued", title, caption: description, tags, error: null });
   try {
@@ -685,7 +693,7 @@ export async function uploadThreadsAction(videoId: number): Promise<ActionResult
   if (!(await listSocialAccounts(db)).some((a) => a.platform === "threads")) return { error: "채널 연결에서 스레드를 먼저 연결하세요." };
   if (await hasActiveSocialPost(db, videoId, "threads")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
   if (await hasPublishedSocialPost(db, videoId, "threads")) return { error: "이 영상은 이미 스레드에 올라가 있습니다." };
-  const caption = buildThreadsText({ script: video.script, code: video.code });
+  const caption = buildThreadsText({ script: video.script, code: video.code, stock: video.stock });
   const socialPostId = await createSocialPost(db, { videoId, platform: "threads", visibility: "public", title: null, caption, tags: [], now: new Date() });
   try {
     await enqueueVideo("upload-threads", { socialPostId });
@@ -738,7 +746,7 @@ export async function uploadInstagramAction(videoId: number): Promise<ActionResu
   if (!(await listSocialAccounts(db)).some((a) => a.platform === "instagram")) return { error: "채널 연결에서 인스타그램을 먼저 연결하세요." };
   if (await hasActiveSocialPost(db, videoId, "instagram")) return { error: "이미 올리는 중입니다. 잠시 뒤 새로고침하세요." };
   if (await hasPublishedSocialPost(db, videoId, "instagram")) return { error: "이 영상은 이미 인스타그램에 올라가 있습니다." };
-  const caption = buildInstagramCaption({ script: video.script, code: video.code });
+  const caption = buildInstagramCaption({ script: video.script, code: video.code, stock: video.stock });
   const socialPostId = await createSocialPost(db, { videoId, platform: "instagram", visibility: "public", title: null, caption, tags: [], now: new Date() });
   try {
     await enqueueVideo("upload-instagram", { socialPostId });
@@ -792,7 +800,7 @@ export async function recordManualPostAction(videoId: number, platform: "tiktok"
   const db = getDb();
   const video = await getAdminVideo(db, videoId);
   if (!video?.script || !video.videoKey) return { error: "렌더링이 끝난 영상만 기록할 수 있습니다." };
-  const caption = (platform === "tiktok" ? buildTiktokCaption : buildNaverClipText)({ script: video.script, code: video.code });
+  const caption = (platform === "tiktok" ? buildTiktokCaption : buildNaverClipText)({ script: video.script, code: video.code, stock: video.stock });
   try {
     await recordManualPost(db, { videoId, platform, url, caption, now: new Date() });
   } catch (e) {

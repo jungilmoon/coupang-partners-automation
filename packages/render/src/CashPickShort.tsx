@@ -32,7 +32,7 @@ import {
 } from "lucide-react";
 import { AbsoluteFill, Audio, Easing, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import type { AdFiles } from "./ad-files";
-import { AD_FEATURE_FADE, AdFeature, AdLabel, AdReveal, AdShot, AdText } from "./AdScenes";
+import { AD_FEATURE_FADE, AdFeature, AdLabel, AdOthers, AdReveal, AdShot, AdStandIn, AdText, adView, stillView } from "./AdScenes";
 import { revealLead } from "./ad-text";
 import { Backdrop, CameraMove, FilmGrain, LightLeak, Vignette } from "./Cinematic";
 import { ShortCover } from "./Cover";
@@ -464,7 +464,7 @@ function Subtitle({ text, durationInFrames }: { text: string; durationInFrames: 
   );
 }
 
-function EndCard({ code, siteHost, note }: { code: string; siteHost: string; note?: string }) {
+function EndCard({ code, siteHost, note, presenter = true }: { code: string; siteHost: string; note?: string; presenter?: boolean }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const s = spring({ frame, fps, config: { damping: 10, stiffness: 120 } });
@@ -509,7 +509,7 @@ function EndCard({ code, siteHost, note }: { code: string; siteHost: string; not
       <div style={{ color: COLORS.muted, fontSize: 44, fontWeight: 700, marginTop: 30, letterSpacing: 1 }}>
         {siteHost}/v/{code}
       </div>
-      <Arrow x1={HAND.x} y1={HAND.y} x2={420} y2={900} delay={8} motion="shoot" head="double" />
+      {presenter ? <Arrow x1={HAND.x} y1={HAND.y} x2={420} y2={900} delay={8} motion="shoot" head="double" /> : null}
     </AbsoluteFill>
   );
 }
@@ -525,10 +525,19 @@ export function CashPickShort(props: ShortProps) {
   const windows = sceneWindows(props.scenes, props.voiceMs, fps);
   const voiceFrames = msToFrames(props.voiceMs, fps);
   const ad = props.ad ? props.adFiles : undefined;
-  const endBackdrop = ad ? ad.last : props.backdrops?.at(-1);
-  /** The staged scenes: one unbroken take. */
-  const staged = props.ad ? props.ad.moves.filter((m) => m.frames.length > 0).length : 0;
-  const takeFrames = staged ? windows[staged]?.from ?? voiceFrames : 0;
+  const endBackdrop = props.backdrops?.at(-1);
+  /** The scenes played over footage (or the product, where none was found). */
+  const staged = props.ad?.staged ?? 0;
+  const stagedFrames = staged ? windows[staged]?.from ?? voiceFrames : 0;
+  /** What is behind everything at this frame: the label says what kind of picture it is. */
+  const viewOf = (i: number) => (ad ? adView(ad, i, props.ad!.clipScene) : ("product" as const));
+  /** What is behind everything at this frame: the label says what kind of picture it is. */
+  const labelView = () => {
+    if (!ad) return "product" as const;
+    if (frame < msToFrames(COVER_MS, fps) && ad.cover) return stillView(ad.cover);
+    if (frame < stagedFrames) return viewOf(Math.max(0, windows.findIndex((w) => frame >= w.from && frame < w.from + w.durationInFrames)));
+    return ad.last && (frame >= voiceFrames || frame < stagedFrames + AD_FEATURE_FADE) ? stillView(ad.last) : ("product" as const);
+  };
   // An ad is about one product: both product scenes use its picture.
   const adCutout = ad?.cutouts.find(Boolean);
   const adPhoto = props.productImages?.find(Boolean);
@@ -556,24 +565,25 @@ export function CashPickShort(props: ShortProps) {
       {props.scenes.map((s, i) => (
         <Sequence key={i} from={windows[i]!.from} durationInFrames={windows[i]!.durationInFrames} name={`Scene ${i + 1}`}>
           {props.backdrops?.[i] ? <Backdrop src={props.backdrops[i]!} index={i} durationInFrames={windows[i]!.durationInFrames} /> : null}
-          {ad && i <= staged ? (
-            // The feature scene fades in over the last picture of the take.
-            <AdShot
-              files={i < staged ? ad : { ...ad, scenes: ad.scenes.map((x) => ({ ...x, frames: 0, still: ad.last })) }}
-              index={i}
-              durationInFrames={windows[i]!.durationInFrames}
-              isClip={i < staged && props.ad!.clipScene === i}
-              take={{ from: Math.min(windows[i]!.from, takeFrames), total: takeFrames }}
-            />
+          {ad ? (
+            // The feature scene fades in over the reveal's picture.
+            i < staged ? (
+              <AdShot files={ad} index={i} durationInFrames={windows[i]!.durationInFrames} view={viewOf(i)} />
+            ) : ad.last ? (
+              <Img src={staticFile(ad.last.src)} style={{ position: "absolute", width: "100%", height: "100%", objectFit: "cover" }} />
+            ) : null
           ) : null}
           <Moving index={i} durationInFrames={windows[i]!.durationInFrames}>
             {ad ? (
               s.kind === "product" ? (
-                <AdReveal lead={revealLead(s.narration, s.caption)} name={s.caption} cutout={adCutout} photo={adPhoto} />
+                <AdReveal lead={revealLead(s.narration, s.caption)} name={s.caption} cutout={adCutout} photo={adPhoto} stock={viewOf(i) === "footage" || viewOf(i) === "drawn"} />
               ) : s.kind === "summary" ? (
                 <AdFeature text={s.caption} cutout={adCutout} photo={adPhoto} durationInFrames={windows[i]!.durationInFrames} />
               ) : (
-                <AdText text={s.caption} top={AD_TEXT_TOP} />
+                <>
+                  {viewOf(i) === "product" ? <AdStandIn cutout={adCutout} photo={adPhoto} durationInFrames={windows[i]!.durationInFrames} /> : null}
+                  <AdText text={s.caption} top={AD_TEXT_TOP} />
+                </>
               )
             ) : i === 0 || s.kind === "intro" ? (
               <IntroScene hook={props.hook} icon={s.icon} />
@@ -608,15 +618,15 @@ export function CashPickShort(props: ShortProps) {
         </Sequence>
       ))}
       <Sequence from={voiceFrames} durationInFrames={msToFrames(props.endCardMs, fps)} name="End card">
-        {endBackdrop ? <Backdrop src={endBackdrop} index={props.scenes.length} durationInFrames={msToFrames(props.endCardMs, fps)} /> : null}
+        {ad ? <AdOthers files={ad} /> : endBackdrop ? <Backdrop src={endBackdrop} index={props.scenes.length} durationInFrames={msToFrames(props.endCardMs, fps)} /> : null}
         <CameraMove index={props.scenes.length} durationInFrames={msToFrames(props.endCardMs, fps)}>
-          <EndCard code={props.code} siteHost={props.siteHost} note={props.outro?.text} />
+          <EndCard code={props.code} siteHost={props.siteHost} note={props.outro?.text} presenter={!ad} />
         </CameraMove>
         <LightLeak />
         {props.sfx ? <Audio src={staticFile("ding.wav")} volume={0.45} /> : null}
       </Sequence>
-      {/* In an ad the person is the presenter; the character comes back for the code screen. */}
-      {ad && !onEndCard ? null : props.audioSrc ? <PresenterWithAudio audioSrc={props.audioSrc} {...presenter} /> : <PresenterSilent {...presenter} />}
+      {/* The character belongs to the classic look only. */}
+      {ad ? null : props.audioSrc ? <PresenterWithAudio audioSrc={props.audioSrc} {...presenter} /> : <PresenterSilent {...presenter} />}
       {/* The big text of an ad scene takes the place of the running subtitles. */}
       {(ad ? [] : props.scenes).flatMap((s, i) =>
         s.subtitles.map((sub, j) => {
@@ -641,7 +651,8 @@ export function CashPickShort(props: ShortProps) {
         <Vignette />
       </AbsoluteFill>
       <FilmGrain />
-      {ad && (onEndCard || current < staged || frame < takeFrames + AD_FEATURE_FADE) ? <AdLabel /> : null}
+{/* On the cover, over footage and the clip, and on the last screen when the footage is behind it. */}
+      {ad ? <AdLabel view={labelView()} /> : null}
       <ProgressBar total={props.durationInFrames} />
       {/* Last, so it sits above everything else: the mandatory disclosure. */}
       <Sequence from={0} durationInFrames={msToFrames(props.disclosureMs, fps)} name="Disclosure">

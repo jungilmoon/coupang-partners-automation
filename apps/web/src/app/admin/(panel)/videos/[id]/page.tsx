@@ -193,7 +193,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
               <span>
                 영상 방식: <b>{VIDEO_STYLE_LABELS[video.style]}</b>
               </span>
-              {script?.ad ? (
+              {script?.ad?.shots ? (
                 VIDEO_STYLES.filter((s) => s !== video.style).map((s) => (
                   <ActionButton key={s} action={setVideoStyleAction.bind(null, video.id, s)} label={`${VIDEO_STYLE_LABELS[s]}(으)로 바꾸기`} />
                 ))
@@ -203,11 +203,11 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
             </div>
             <div className="flex flex-wrap gap-2">
               <ActionButton action={renderVideoAction.bind(null, video.id, false)} label={video.videoKey ? "다시 렌더링" : "영상 만들기(렌더링)"} />
-              {script?.ad && video.videoKey && video.style !== "classic" && (
+              {script?.ad?.shots && video.videoKey && video.style !== "classic" && (
                 <ActionButton
                   action={renderVideoAction.bind(null, video.id, true)}
-                  label="AI 장면 새로 그려서 렌더링"
-                  title="인물 그림이 어색할 때 씁니다. 하루 이미지 한도를 쓰고, B안은 AI 영상 비용이 다시 듭니다."
+                  label="다른 화면으로 렌더링"
+                  title="화면이 대본과 안 맞을 때 씁니다. 지금 쓴 영상을 빼고 다시 찾고, 그림도 새로 그립니다. B안은 AI 영상 비용이 다시 듭니다."
                 />
               )}
             </div>

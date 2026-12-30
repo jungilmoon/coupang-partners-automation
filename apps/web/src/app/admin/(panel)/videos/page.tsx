@@ -1,4 +1,4 @@
-import { VIDEO_STYLES, VIDEO_STYLE_LABELS, agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
+import { AD_CLIP_PROVIDERS, VIDEO_STYLES, VIDEO_STYLE_LABELS, adClipConfig, agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
 import { VIDEO_STATUS_LABELS, getAutomation, getVideoStyleSetting, uploadAutomationState } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -51,7 +51,8 @@ export default async function VideosPage() {
     disabled: p.videoStatus !== null && !isScriptRewritable(p.videoStatus),
   }));
 
-  const clipReady = Boolean(process.env.HIGGSFIELD_API_KEY_ID?.trim() && process.env.HIGGSFIELD_API_KEY_SECRET?.trim());
+  const clip = adClipConfig(process.env);
+  const footageReady = Boolean(process.env.PIXABAY_API_KEY?.trim() || process.env.COVERR_API_KEY?.trim());
 
   return (
     <div className="flex flex-col gap-4">
@@ -66,10 +67,20 @@ export default async function VideosPage() {
           영상 방식: <span className="text-green-700 dark:text-green-400">{VIDEO_STYLE_LABELS[style]}</span>
         </p>
         <p className="text-xs text-neutral-500">
-          골라 두면 자동 생성도 계속 이 방식으로 만듭니다. A안은 배경을 지운 상품 사진과 움직이는 AI 인물로 만들고(이미지는 Cloudflare 무료 한도), B안은 핵심 사용
-          장면 하나를 유료 AI 영상으로 바꿉니다. B안을 만들 수 없으면 A안으로, AI 이미지를 만들 수 없으면 기존 방식으로 만들고 텔레그램으로 알립니다.
+          골라 두면 자동 생성도 계속 이 방식으로 만듭니다. A안은 배경을 지운 상품 사진과 대본에 맞는 상황 화면으로 만듭니다. 대본을 먼저 쓰고 장면마다 맞는 무료 실사 영상을
+          Pixabay·Coverr와 보관함에서 찾습니다. 다른 영상에 최근 30일 안에 쓴 것은 다시 쓰지 않고, 맞는 것이 없으면 상품 화면을 넣습니다. B안은 핵심 사용 장면 하나를 유료 AI 영상으로 바꿉니다. B안을 만들 수 없으면 A안으로, 상황 화면을 거의 못 만들면 기존 방식으로 만들고 텔레그램으로 알립니다.
         </p>
-        {!clipReady && <p className="text-xs text-amber-700 dark:text-amber-400">Higgsfield API 키가 아직 없어서 B안을 골라도 A안으로 만들어집니다.</p>}
+        <Link href="/admin/videos/library" className="w-fit underline">
+          자료 영상 보관함
+        </Link>
+        {!footageReady && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">무료 영상 사이트 키(PIXABAY_API_KEY, COVERR_API_KEY)가 없어서 보관함의 영상만 씁니다.</p>
+        )}
+        <p className="text-xs text-neutral-500">
+          {clip
+            ? `B안에 연결된 영상 API: ${AD_CLIP_PROVIDERS[clip.provider]}(유료, 하루 3회까지)`
+            : "B안에 연결된 영상 API가 없습니다. 골라도 A안으로 만들어집니다(AD_CLIP_PROVIDER와 AD_CLIP_API_KEY를 넣으면 켜집니다)."}
+        </p>
         <div className="flex flex-wrap gap-2">
           {VIDEO_STYLES.map((s) => (
             <ActionButton key={s} action={setDefaultVideoStyleAction.bind(null, s)} label={s === style ? `✓ ${VIDEO_STYLE_LABELS[s]}` : VIDEO_STYLE_LABELS[s]} disabled={s === style} />

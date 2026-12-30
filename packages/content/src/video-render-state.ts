@@ -7,7 +7,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { ContentDb } from "./db";
 import { RenderPropsSchema, isCoupangImageUrl } from "./video-render";
-import { AdAssetsSchema, type AdAssets } from "./video-ad";
+import { AD_SHOTS, AdAssetsSchema, type AdAssets } from "./video-ad";
+import { FootageCreditSchema } from "./video-footage";
 import { isVideoStyle } from "./video-style";
 import { QA_MAX_AUTO_RETRIES, QaMeasurementsSchema, QaReportSchema, QaStateSchema, type QaReport } from "./video-qa";
 
@@ -27,8 +28,8 @@ export function videoRenderKeys(code: string) {
     cover: `${dir}/cover.jpg`,
     og: `${dir}/og.jpg`,
     backdrop: (i: number) => `${dir}/backdrop-${i}.jpg`,
-    adFrame: (id: string) => `${dir}/ad-${id}.jpg`,
     adClip: `${dir}/ad-clip.mp4`,
+    adScene: (i: number) => `${dir}/ad-scene-${i}.jpg`,
   };
 }
 
@@ -40,8 +41,16 @@ export const RenderManifestSchema = z.strictObject({
   voiceKey: z.string().min(1),
   /** One entry per scene plus the end card; null where no background was made. */
   backdropKeys: z.array(z.string().min(1).nullable()),
-  /** Ad-style videos: the AI pictures that exist (ids like "shock", "cover") and whether there is a clip. */
-  ad: z.strictObject({ frames: AdAssetsSchema.shape.frames.min(1), clip: z.boolean() }).optional(),
+  /** Ad-style videos: the stock clip of each staged scene, whether there is a plan B clip, and the
+   *  photos of other products of the guide for the last screen. */
+  ad: z
+    .strictObject({
+      footage: AdAssetsSchema.shape.footage,
+      pictures: AdAssetsSchema.shape.pictures,
+      clip: z.boolean(),
+      others: z.array(z.string().refine(isCoupangImageUrl, { message: "product images must be Coupang API image URLs" })).max(3),
+    })
+    .optional(),
 });
 export type RenderManifest = z.infer<typeof RenderManifestSchema>;
 
@@ -51,6 +60,8 @@ export const RenderCallbackSchema = z.strictObject({
   ok: z.boolean(),
   durationSec: z.number().int().positive().max(120).optional(),
   error: z.string().max(500).optional(),
+  /** The stock clips that are in the MP4. */
+  footage: z.array(FootageCreditSchema).max(AD_SHOTS).optional(),
   /** Step 12: measured on GitHub Actions right after the render (spec, silences, black/frozen frames). */
   measurements: QaMeasurementsSchema.optional(),
 });
@@ -77,12 +88,12 @@ async function postProductImages(db: ContentDb, postId: number) {
     .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
     .where(eq(schema.postProducts.postId, postId))
     .orderBy(asc(schema.postProducts.rank));
-  const usable = products.flatMap((p) => (p.imageUrl && !p.optOut && isCoupangImageUrl(p.imageUrl) ? [{ productId: p.id, url: p.imageUrl }] : []));
-  return { names: products.map((p) => p.name), usable };
+  const usable = products.flatMap((p) => (p.imageUrl && !p.optOut && isCoupangImageUrl(p.imageUrl) ? [{ productId: p.id, name: p.name, url: p.imageUrl }] : []));
+  return { usable };
 }
 
 /** The photos an ad may be built around, best rank first. */
-export const listAdPhotoCandidates = async (db: ContentDb, postId: number): Promise<{ productId: number; url: string }[]> => (await postProductImages(db, postId)).usable;
+export const listAdPhotoCandidates = async (db: ContentDb, postId: number): Promise<{ productId: number; name: string; url: string }[]> => (await postProductImages(db, postId)).usable;
 
 export async function getVideoForRender(db: ContentDb, videoId: number) {
   if (!Number.isInteger(videoId)) return null;
@@ -97,7 +108,8 @@ export async function getVideoForRender(db: ContentDb, videoId: number) {
   const productImages: Record<number, string> = Object.fromEntries(images.usable.map((p) => [p.productId, p.url]));
   return {
     productImages,
-    productNames: images.names,
+    /** Products whose photo may be shown, best rank first. */
+    photoProducts: images.usable,
     id: x.id,
     code: x.code,
     postId: x.postId,
@@ -112,9 +124,15 @@ export async function getVideoForRender(db: ContentDb, videoId: number) {
     updatedAt: x.updatedAt,
   };
 }
-/** Remembers which AI pictures are in R2, so a re-render does not draw (or pay for) them again. */
+/** Remembers the chosen footage and the paid clip, so a re-render does not search (or pay) again. */
 export async function saveAdAssets(db: ContentDb, { videoId, renderId, assets }: { videoId: number; renderId: string; assets: AdAssets }): Promise<void> {
-  await db.update(v).set({ adAssets: AdAssetsSchema.parse(assets) }).where(and(eq(v.id, videoId), eq(v.renderId, renderId)));
+  const where = and(eq(v.id, videoId), eq(v.renderId, renderId));
+  const [row] = await db.select({ adAssets: v.adAssets }).from(v).where(where);
+  // The older MP4 stays public until the new one is done: so do its credits.
+  const credits = AdAssetsSchema.safeParse(row?.adAssets).data?.credits;
+  const saved = await db.update(v).set({ adAssets: AdAssetsSchema.parse({ ...assets, ...(credits ? { credits } : {}) }) }).where(where).returning({ id: v.id });
+  // Not saved = this run no longer owns the video: stop before anything is paid for.
+  if (saved.length === 0) throw new Error("the render run is no longer current");
 }
 
 type RenderableVideo = NonNullable<Awaited<ReturnType<typeof getVideoForRender>>>;
@@ -181,6 +199,7 @@ export async function completeVideoRender(
   if (payload.ok) {
     // New files, new measurements: the old QA report no longer applies (the retry count stays).
     const autoRetries = QaStateSchema.safeParse(row.qaJson).data?.autoRetries ?? 0;
+    const assets = AdAssetsSchema.safeParse(row.adAssets).data;
     const qaJson = { ...(payload.measurements ? { measurements: payload.measurements } : {}), autoRetries };
     await db
       .update(v)
@@ -192,6 +211,7 @@ export async function completeVideoRender(
         error: null,
         updatedAt: now,
         qaJson,
+        ...(assets ? { adAssets: { ...assets, credits: payload.footage ?? [] } } : {}),
         ...(payload.durationSec ? { durationSec: payload.durationSec } : {}),
       })
       .where(where);

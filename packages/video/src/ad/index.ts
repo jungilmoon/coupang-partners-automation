@@ -1,3 +1,4 @@
-export { AD_IMAGE_DAILY_LIMIT, AD_IMAGE_ENDPOINT, createAdImages, faceCloseUp, generateAdFrames, shrinkJpeg, type AdImages } from "./images";
-export { photoQuality, pickAdProduct, type PhotoQuality } from "./photo";
-export { AdClipError, CLIP_DAILY_LIMIT, CLIP_PROVIDER, createHiggsfieldClips, describeClipError, type AdClips } from "./clip";
+export { photoQuality, pickAdProduct, pickOtherProducts, quantityConflict, type PhotoQuality } from "./photo";
+export { FOOTAGE_CHECKS, FOOTAGE_DAILY_SEARCHES, FOOTAGE_PROVIDER, FootageError, createCoverrFootage, createPixabayFootage, joinFootage, PIXABAY_DAILY_SEARCHES, PIXABAY_PROVIDER, SCENE_PICTURE_TRIES, describeFootageError, drawScene, isFinal as isFinalFootageError, pickFootage, type FootageLibrary, type OwnClip } from "./footage";
+export { AdClipError, CLIP_DAILY_LIMIT, CLIP_SECONDS, createAdClips, createGeminiOmniClips, describeClipError, type AdClips } from "./clip";
+export { createFootageChooser, type ChooseFootage } from "./choose";

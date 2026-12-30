@@ -91,15 +91,15 @@ export async function autoUploadAfterQa(
   if (await automationBudgetPaused(deps)) return some("budget-paused");
   for (const platform of eligible) {
     if (platform === "youtube") {
-      const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, siteHost: deps.siteHost });
+      const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, stock: video.stock, siteHost: deps.siteHost });
       const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title, caption: description, tags, now: deps.now() });
       await deps.enqueueVideo("upload-youtube", { socialPostId });
     } else if (platform === "threads") {
-      const caption = buildThreadsText({ script: video.script, code: video.code });
+      const caption = buildThreadsText({ script: video.script, code: video.code, stock: video.stock });
       const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title: null, caption, tags: [], now: deps.now() });
       await deps.enqueueVideo("upload-threads", { socialPostId });
     } else {
-      const caption = buildInstagramCaption({ script: video.script, code: video.code });
+      const caption = buildInstagramCaption({ script: video.script, code: video.code, stock: video.stock });
       const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title: null, caption, tags: [], now: deps.now() });
       await deps.enqueueVideo("upload-instagram", { socialPostId });
     }
