@@ -74,6 +74,7 @@ export const AUTOMATION_CAPS = Object.freeze([
   { key: "render", label: "GitHub 렌더링", provider: "github-actions", endpoint: "render", limit: 10, period: "day" },
   { key: "backdrops", label: "AI 배경(Cloudflare)", provider: "cf-ai", endpoint: "flux-1-schnell", limit: 60, period: "day" },
   { key: "pixabay-search", label: "자료 영상 검색(Pixabay)", provider: "pixabay", endpoint: "video-search", limit: 200, period: "day" },
+  { key: "photo-search", label: "자료 사진 검색(Pixabay)", provider: "pixabay", endpoint: "photo-search", limit: 200, period: "day" },
   { key: "footage-search", label: "자료 영상 검색(Coverr)", provider: "coverr", endpoint: "video-search", limit: 150, period: "day" },
   { key: "footage-check", label: "장면 화면 확인(Cloudflare)", provider: "cf-ai", endpoint: "footage-check", limit: 180, period: "day" },
   { key: "scene-pictures", label: "장면 그림(Cloudflare)", provider: "cf-ai", endpoint: "scene-picture", limit: 72, period: "day" },

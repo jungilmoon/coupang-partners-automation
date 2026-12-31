@@ -17,7 +17,8 @@ export interface JobDeps {
   /** Step 12d: queues a video job (the video switch starts the chain on publication). */
   enqueueVideo?: (
     name: "generate-video-script" | "generate-video-voice" | "render-video" | "upload-youtube" | "upload-threads" | "upload-instagram",
-    payload: { postId: number } | { videoId: number } | { socialPostId: number },
+    payload: { postId: number } | { videoId: number } | { socialPostId: number } | { videoId: number; waits: number; waitId: string },
+    options?: { delayMs: number },
   ) => Promise<void>;
   /** Step 14: platform clients for the daily view counts (built per run; missing keys skip the job). */
   social?: () => StatsClients;

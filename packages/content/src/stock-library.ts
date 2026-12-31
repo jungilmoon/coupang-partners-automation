@@ -94,13 +94,13 @@ export async function markLibraryClipsUsed(db: ContentDb, footage: (Footage | nu
   if (ids.length) await db.update(c).set({ lastUsedAt: now }).where(inArray(c.id, ids));
 }
 
-/** A clip rests this long before another video may use it: viewers should not see the same scenes again. */
+/** A clip used within this time comes after one that fits as well and was not: it may still be used again. */
 export const FOOTAGE_REST_DAYS = 30;
 
 /** The clips of one video, by name. */
 export const shownFootage = (adAssets: unknown): string[] => {
   const a = AdAssetsSchema.safeParse(adAssets).data;
-  return [...new Set([...(a?.shown ?? []), ...(a?.footage ?? []).flatMap((f) => (f ? [footageKey(f.page)] : []))])];
+  return [...new Set([...(a?.shown ?? []), ...(a?.footage ?? []).flatMap((f) => (f ? [footageKey(f.page)] : [])), ...(a?.photos ?? []).map((p) => footageKey(p.page))])];
 };
 
 /** The clips (`footageKey`, found online or from the library) in the other videos made lately. */

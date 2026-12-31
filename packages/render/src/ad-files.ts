@@ -1,5 +1,5 @@
 // Ad-style videos: which prepared files exist, copied into the bundle's public folder. Each scene
-// uses the best thing it has: the plan B clip → footage or a drawn scene → the product on a plain background.
+// uses the best thing it has: the plan B clip → footage, a photo or a drawn scene → the product on a plain background.
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,6 +8,9 @@ export interface AdStill {
   src: string;
   drawn: boolean;
 }
+
+/** Next to still-{i}.jpg: it is a real photo, not a drawn one. */
+export const photoMark = (i: number) => `still-${i}.photo`;
 
 export interface AdFiles {
   /** Per staged scene: numbered frames "ad-{i}/000.jpg" (0 = none: the product is shown); drawn = an AI picture. */
@@ -24,8 +27,8 @@ export interface AdFiles {
   others: string[];
 }
 
-/** undefined when no scene has a picture or clip (the template then uses the classic look). */
-export function collectAdFiles({ imagesDir, publicDir, staged, scenes }: { imagesDir: string; publicDir: string; staged: number; scenes: number }): AdFiles | undefined {
+/** Always a set of files, even with no picture at all: every scene then shows the product, never the old look. */
+export function collectAdFiles({ imagesDir, publicDir, staged, scenes }: { imagesDir: string; publicDir: string; staged: number; scenes: number }): AdFiles {
   const take = (name: string, as = name): string | null => {
     if (!existsSync(join(imagesDir, name))) return null;
     copyFileSync(join(imagesDir, name), join(publicDir, as));
@@ -39,9 +42,8 @@ export function collectAdFiles({ imagesDir, publicDir, staged, scenes }: { image
     return files;
   });
   const clip = take("ad-clip.mp4");
-  if (!clip && frames.every((f) => f.length === 0)) return undefined;
   /** A frame of scene i, `share` of the way through it. */
-  const drawn = (i: number) => existsSync(join(imagesDir, `still-${i}.jpg`));
+  const drawn = (i: number) => existsSync(join(imagesDir, `still-${i}.jpg`)) && !existsSync(join(imagesDir, photoMark(i)));
   const still = (i: number, share: number, as: string): AdStill | null => {
     const files = frames[i] ?? [];
     const src = files.length ? take(join(`ad-${i}`, files[Math.floor((files.length - 1) * share)]!), as) : null;

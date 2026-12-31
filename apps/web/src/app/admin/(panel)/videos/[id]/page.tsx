@@ -1,5 +1,5 @@
 import {
-  VIDEO_STYLES,
+  NEW_VIDEO_STYLES,
   VIDEO_STYLE_LABELS,
   ASSEMBLED_SCRIPT_MODEL,
   DISCLOSURE_TEXT,
@@ -194,7 +194,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
                 영상 방식: <b>{VIDEO_STYLE_LABELS[video.style]}</b>
               </span>
               {script?.ad?.shots ? (
-                VIDEO_STYLES.filter((s) => s !== video.style).map((s) => (
+                NEW_VIDEO_STYLES.filter((s) => s !== video.style).map((s) => (
                   <ActionButton key={s} action={setVideoStyleAction.bind(null, video.id, s)} label={`${VIDEO_STYLE_LABELS[s]}(으)로 바꾸기`} />
                 ))
               ) : (

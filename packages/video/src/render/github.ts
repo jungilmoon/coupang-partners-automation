@@ -2,7 +2,7 @@
 // fine-grained token limited to this repository's Actions; it goes in a header only. Production
 // without R2 or the token refuses to run, so a render never silently goes nowhere.
 import { r2CredentialsFromEnv, type ContentDb } from "@repo/content";
-import { createAdClips, createCoverrFootage, createPixabayFootage, joinFootage, type AdClips, type FootageLibrary } from "../ad";
+import { createAdClips, createCoverrFootage, createPixabayFootage, createPixabayPhotos, joinFootage, type AdClips, type FootageLibrary } from "../ad";
 import { createWorkersAiImages, type BackdropImages } from "../backdrops/workers-ai";
 import { createWorkersAiQa, type QaAi } from "../qa/workers-ai";
 import { reserveDailyCall } from "../references/usage";
@@ -116,7 +116,7 @@ export function createRenderClients(db: ContentDb, env: Env, { fetch = globalThi
   return {
     storage: createR2Storage(r2, { fetch }),
     images,
-    footage: joinFootage([...(pixabayKey ? [createPixabayFootage({ apiKey: pixabayKey, db, fetch })] : []), ...(coverrKey ? [createCoverrFootage({ apiKey: coverrKey, db, fetch })] : [])]),
+    footage: joinFootage([...(pixabayKey ? [createPixabayFootage({ apiKey: pixabayKey, db, fetch }), createPixabayPhotos({ apiKey: pixabayKey, db, fetch })] : []), ...(coverrKey ? [createCoverrFootage({ apiKey: coverrKey, db, fetch })] : [])]),
     vision: aiToken ? createWorkersAiQa({ accountId: r2.accountId, token: aiToken, db, fetch }) : null,
     drawScenes: env.AD_DRAW_SCENES?.trim() === "true",
     clips: createAdClips(env, { db, fetch }),

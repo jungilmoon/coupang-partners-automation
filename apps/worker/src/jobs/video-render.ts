@@ -1,12 +1,12 @@
 // Step 11-3b: hands a voiced video to GitHub Actions. Builds the render input, makes the AI mood
 // backgrounds (optional, free tier), uploads a manifest to R2 and starts render.yml. The run calls
 // the site back when the MP4 and thumbnails are in R2. Runs only when an admin asks.
-// Ad styles: the worker looks for footage of each scene on Pixabay and Coverr (free) and in our own library together, and, for plan B with
-// a video API connected, orders one paid clip. Plan B falls back to plan A, a scene without footage
-// shows the product, and with too little footage the classic look is used; the operator is told.
+// Ad styles: the worker looks for real footage of each scene on Pixabay and Coverr (free) and in our own library together,
+// then for real photos, and, for plan B with a video API connected, orders one paid clip. Plan B falls back to plan A and a
+// scene without footage shows the product; the operator is told. It never falls back to the old look (2026-12-31).
+// When a free limit keeps pictures from being checked, the render waits and is tried again by itself.
 import {
   AD_HERO_SCENE,
-  AD_MIN_FOOTAGE,
   AD_SHOTS,
   CLIP_UNCONFIRMED,
   RenderManifestSchema,
@@ -16,11 +16,13 @@ import {
   getVideoForRender,
   isAdStyle,
   markLibraryClipsUsed,
-  footageKey,
   ownFootage,
   recentFootageKeys,
   revertVideoRender,
   saveAdAssets,
+  footageKey,
+  shownFootage,
+  VideoStateError,
   startVideoRender,
   videoRenderKeys,
   type AdAssets,
@@ -30,6 +32,8 @@ import {
   describeClipError,
   describeFootageError,
   drawScene,
+  isPickedPhoto,
+  readStockPhoto,
   isFinalFootageError,
   generateBackdrops,
   pickFootage,
@@ -68,6 +72,19 @@ export interface RenderDeps {
   newId?: () => string;
 }
 
+/** A free limit is used up: nothing is wrong with the video, it is made once the limit is back. */
+export class FootageWaitError extends Error {
+  constructor(
+    reason: string,
+    readonly waitId: string,
+  ) {
+    super(`${RENDER_WAITING} (${reason})`);
+    this.name = "FootageWaitError";
+  }
+}
+export const RENDER_WAITING = "무료 한도가 풀리면 저절로 다시 만듭니다";
+const isUsedUp = (e: unknown) => (e as { name?: string } | null)?.name === "DailyLimitError" || (e as { status?: number } | null)?.status === 429;
+
 /** Korean reason shown on the video row, in jobs and in alerts. */
 export function describeRenderError(e: unknown): string {
   const err = e as { name?: string; status?: number; message?: string };
@@ -77,29 +94,25 @@ export function describeRenderError(e: unknown): string {
     if (err.status === 422) return "GitHub가 렌더링 실행 요청을 거부했습니다(워크플로 입력이나 브랜치 확인).";
     return `GitHub 실행 요청 오류입니다: ${sanitizeError(e)}`;
   }
-  if (err?.name === "VideoStateError") return err.message ?? "영상 상태가 맞지 않습니다.";
+  if (err?.name === "VideoStateError" || err?.name === "FootageWaitError") return err.message ?? "영상 상태가 맞지 않습니다.";
   if (err?.name === "DailyLimitError") return "오늘 렌더링 한도(하루 10회, GitHub Actions 무료 시간 보호)를 다 썼습니다. 내일(KST) 다시 렌더링하세요.";
   if (/R2 upload failed/.test(err?.message ?? "")) return `렌더링 파일 저장(R2)에 실패했습니다: ${sanitizeError(e)}`;
   return sanitizeError(e);
 }
 
-/** Footage, drawn scenes (and the plan B clip) for an ad-style video, or null when it must use the classic look. */
+/** Footage, photos (and the plan B clip) for an ad-style video; null for a video made with the old look. */
 async function prepareAdAssets(
   deps: RenderDeps,
   video: NonNullable<Awaited<ReturnType<typeof getVideoForRender>>>,
-  { renderId, fresh }: { renderId: string; fresh: boolean },
+  { renderId, fresh, wait }: { renderId: string; fresh: boolean; wait: boolean },
 ): Promise<AdAssets | null> {
   const plan = video.script?.ad;
-  if (!plan || !isAdStyle(video.style)) return null;
+  if (!isAdStyle(video.style)) return null;
+  if (!plan?.shots) throw new VideoStateError("예전 대본이라 장면 화면 지시가 없습니다. 대본을 다시 만드세요.");
   const keys = videoRenderKeys(video.code);
   const tell = async (title: string, detail: string) => {
     await deps.notify?.(title, `영상 ${video.code}: ${detail}`).catch(() => undefined);
   };
-  const classic = async (reason: string) => {
-    await tell("광고형 대신 기존 방식으로 제작", `이유: ${reason}`);
-    return null;
-  };
-  if (!plan.shots) return classic("예전 대본이라 장면 화면 지시가 없습니다. 대본을 다시 만드세요.");
   const planHash = adPlanHash(plan);
   const before = !fresh && video.adAssets?.planHash === planHash ? video.adAssets : null;
   let assets: AdAssets = before ?? { planHash, footage: plan.shots.map(() => null), pictures: [], clipScene: null };
@@ -108,15 +121,19 @@ async function prepareAdAssets(
   const note = (scene: number, e: unknown) => console.warn(`[worker] render ${video.code}: scene ${scene + 1} (${sanitizeError(e)})`);
   const describe = (picture: Buffer) => vision!.describePicture(picture);
   let failure: unknown = null;
+  /** Scenes left open because a free limit is used up. */
+  const waiting = new Set<number>();
   // A re-render keeps the clips it has and looks again only for the scenes that are still open.
   const footage = [...assets.footage];
-  const openScenes = () => plan.shots!.flatMap((_, i) => (footage[i] || assets.pictures?.includes(i) || assets.clipScene === i ? [] : [i]));
+  const photos = [...(assets.photos ?? [])];
+  const samePlan = video.adAssets?.planHash === planHash ? video.adAssets : null;
+  const old = fresh && samePlan ? { footage: samePlan.footage.map((f, i) => f ?? samePlan.old?.footage[i] ?? null), photos: samePlan.photos ?? [] } : before?.old;
+  const openScenes = () => plan.shots!.flatMap((_, i) => (footage[i] || assets.pictures?.includes(i) || photos.some((p) => p.scene === i) || assets.clipScene === i ? [] : [i]));
   if (openScenes().length) {
     const starts = video.voice!.scenes.map((s) => s.startMs);
     const seconds = plan.shots.map((_, i) => (starts[i + 1]! - starts[i]!) / 1000);
-    // Clips already in this video; for "other pictures, please" those of the last version.
-    // Nor clips other videos have shown lately.
-    const avoid = [...(video.adAssets?.footage ?? []).flatMap((f) => (f ? [footageKey(f.page)] : [])), ...(await recentFootageKeys(deps.db, { now: deps.now(), exceptVideoId: video.id }))];
+    // "Other pictures, please": not those of the last version.
+    const avoid = [...(fresh ? shownFootage(video.adAssets) : []), ...(old?.footage ?? []).flatMap((f) => (f ? [footageKey(f.page)] : [])), ...(old?.photos ?? []).map((p) => footageKey(p.page))];
     const open = openScenes();
     const found = await pickFootage({
       library: online ?? null,
@@ -125,12 +142,30 @@ async function prepareAdAssets(
       choose: deps.choose,
       scenes: open.map((i) => ({ says: video.script!.scenes[i]!.narration, shot: plan.shots![i]!, seconds: seconds[i]! })),
       avoid,
+      settle: !wait,
+      recent: await recentFootageKeys(deps.db, { now: deps.now(), exceptVideoId: video.id }),
+      taken: [...footage.flatMap((f, i) => (f ? [{ page: f.page, startSec: f.startSec, seconds: seconds[i]! }] : [])), ...photos.map((p) => ({ page: p.page, startSec: 0, seconds: 1 }))],
       onNote: (n, e) => {
         failure = e;
+        if (isUsedUp(e)) waiting.add(open[n]!);
         note(open[n]!, e);
       },
     }).catch(() => []);
-    open.forEach((i, n) => (footage[i] = found[n] ?? null));
+    for (const [n, i] of open.entries()) {
+      const pick = found[n] ?? null;
+      if (!isPickedPhoto(pick)) {
+        footage[i] = pick;
+        continue;
+      }
+      try {
+        // Its address stops working within a day, so the photo itself is kept with this one video.
+        await deps.storage.put(keys.adScene(i), await readStockPhoto(pick.photo, deps.fetch), "image/jpeg");
+        photos.push({ scene: i, page: pick.page });
+      } catch (e) {
+        failure = e;
+        note(i, e);
+      }
+    }
     // One site failing is easy to miss while the other still answers.
     const problems = online?.problems?.() ?? [];
     for (const e of problems) console.warn(`[worker] render ${video.code}: footage search (${sanitizeError(e)})`);
@@ -139,12 +174,17 @@ async function prepareAdAssets(
     // Nothing found: the reason must reach the operator, not only the log.
     if (!footage.some(Boolean)) failure ??= refused ?? problems[0] ?? null;
     // "Other pictures, please", but there is no other for this scene: it keeps the one it had.
-    if (fresh && video.adAssets?.planHash === planHash) openScenes().forEach((i) => (footage[i] = video.adAssets!.footage[i] ?? null));
+    for (const i of old ? openScenes() : []) {
+      if (wait && waiting.has(i)) continue;
+      footage[i] = old!.footage[i] ?? null;
+      const photo = footage[i] ? undefined : old!.photos.find((p) => p.scene === i);
+      if (photo) photos.push(photo);
+    }
     await markLibraryClipsUsed(deps.db, footage, deps.now());
   }
   // A scene without a fitting clip is drawn to match its line: things and places only. A re-render
   // fills in what a used-up quota left open, and keeps the rest (the paid clip too).
-  const pictures = [...(assets.pictures ?? [])];
+  const pictures = [...new Set([...(assets.pictures ?? []), ...photos.map((p) => p.scene)])];
   for (const [i, shot] of plan.shots.entries()) {
     if (footage[i] || pictures.includes(i) || !images || !vision) continue;
     try {
@@ -160,15 +200,17 @@ async function prepareAdAssets(
     }
   }
   const found = footage.filter(Boolean).length + pictures.length;
-  if (found < AD_MIN_FOOTAGE) return classic(`${describeFootageError(failure)} (${found}/${AD_SHOTS}장면)`);
   const had = before ? before.footage.filter(Boolean).length + (before.pictures?.length ?? 0) : -1;
-  if (found !== had) {
-    assets = { ...assets, footage, pictures: pictures.sort((a, b) => a - b) };
+  const waits = wait && openScenes().some((i) => waiting.has(i) && !pictures.includes(i));
+  if (found !== had || waits) {
+    assets = { ...assets, footage, pictures: pictures.sort((a, b) => a - b), ...(photos.length ? { photos } : {}), ...(old ? { old } : {}), ...(waits ? { waitId: renderId } : {}) };
     await saveAdAssets(deps.db, { videoId: video.id, renderId, assets });
   }
+  // What was found is kept above; the open scenes are looked for again once the limit is back.
+  if (waits) throw new FootageWaitError(describeFootageError(failure), renderId);
   if (found < AD_SHOTS && found !== had) {
     const missing = plan.shots.flatMap((shot, i) => (footage[i] || pictures.includes(i) ? [] : [`${i + 1}번(${shot.queries[0]})`]));
-    await tell("일부 장면을 상품 화면으로 제작", `맞는 실사 영상이 없는 장면: ${missing.join(", ")}.${failure ? ` ${describeFootageError(failure)}` : ""} "자료 영상 보관함"에 넣고 다시 렌더링하면 빈 장면만 채웁니다.`);
+    await tell("일부 장면을 상품 화면으로 제작", `맞는 영상과 사진이 없는 장면: ${missing.join(", ")}.${failure ? ` ${describeFootageError(failure)}` : ""}`);
   }
   if (video.style !== "ad_b") return { ...assets, clipScene: null };
   if (assets.clipScene !== null) return assets;
@@ -210,7 +252,7 @@ async function prepareAdAssets(
   return assets;
 }
 
-export async function runRenderVideo(deps: RenderDeps, { videoId, freshImages = false }: { videoId: number; freshImages?: boolean }): Promise<JobDetail> {
+export async function runRenderVideo(deps: RenderDeps, { videoId, freshImages = false, wait = true }: { videoId: number; freshImages?: boolean; wait?: boolean }): Promise<JobDetail> {
   const { db, storage } = deps;
   const video = await getVideoForRender(db, videoId);
   if (!video) throw new Error(`영상 #${videoId}을 찾을 수 없습니다.`);
@@ -224,7 +266,7 @@ export async function runRenderVideo(deps: RenderDeps, { videoId, freshImages = 
   const { previousStatus } = await startVideoRender(db, { videoId, renderId, now: deps.now() });
   try {
     const keys = videoRenderKeys(video.code);
-    const ad = await prepareAdAssets(deps, video, { renderId, fresh: freshImages });
+    const ad = await prepareAdAssets(deps, video, { renderId, fresh: freshImages, wait });
     const props = buildRenderProps(ad ? { ...base, style: video.style, clipScene: ad.clipScene } : base);
     // Backgrounds are a nice-to-have: without a token or within the daily cap, render without them.
     let images: Buffer[] = [];
@@ -251,11 +293,11 @@ export async function runRenderVideo(deps: RenderDeps, { videoId, freshImages = 
     // The last screen of an ad stands for the comparison: up to three other products of the guide.
     const shown = video.script.scenes.find((s) => s.productId !== undefined)?.productId;
     const others = ad ? await pickOtherProducts(video.photoProducts, { except: shown, fetch: deps.fetch ?? globalThis.fetch, readText: deps.vision ? (photo) => deps.vision!.readPhotoText(photo) : null }) : [];
-    const manifest = RenderManifestSchema.parse({ renderId, code: video.code, props, voiceKey: video.voiceKey, backdropKeys, ...(ad ? { ad: { footage: ad.footage, pictures: ad.pictures ?? [], clip: ad.clipScene !== null, others } } : {}) });
+    const manifest = RenderManifestSchema.parse({ renderId, code: video.code, props, voiceKey: video.voiceKey, backdropKeys, ...(ad ? { ad: { footage: ad.footage, pictures: ad.pictures ?? [], photos: (ad.photos ?? []).map((p) => p.scene), clip: ad.clipScene !== null, others } } : {}) });
     await storage.put(keys.manifest, Buffer.from(JSON.stringify(manifest)), "application/json");
     await deps.dispatcher.dispatch({ code: video.code, render_id: renderId });
     // jobs.detail holds numbers only; the code and run id are on the video row.
-    return { videoId, scenes: props.scenes.length, backdrops: backdropKeys.filter(Boolean).length, backdropFailed, ...(ad ? { footage: ad.footage.filter(Boolean).length, pictures: ad.pictures?.length ?? 0, adClip: ad.clipScene === null ? 0 : 1, others: others.length } : {}) };
+    return { videoId, scenes: props.scenes.length, backdrops: backdropKeys.filter(Boolean).length, backdropFailed, ...(ad ? { footage: ad.footage.filter(Boolean).length, pictures: ad.pictures?.length ?? 0, photos: ad.photos?.length ?? 0, adClip: ad.clipScene === null ? 0 : 1, others: others.length } : {}) };
   } catch (e) {
     await revertVideoRender(db, { videoId, renderId, previousStatus, error: describeRenderError(e), now: deps.now() });
     throw e;

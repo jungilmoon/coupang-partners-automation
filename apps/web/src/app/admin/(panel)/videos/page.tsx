@@ -1,4 +1,4 @@
-import { AD_CLIP_PROVIDERS, VIDEO_STYLES, VIDEO_STYLE_LABELS, adClipConfig, agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
+import { AD_CLIP_PROVIDERS, NEW_VIDEO_STYLES, VIDEO_STYLE_LABELS, adClipConfig, agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
 import { VIDEO_STATUS_LABELS, getAutomation, getVideoStyleSetting, uploadAutomationState } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -59,7 +59,7 @@ export default async function VideosPage() {
       <h1 className="text-xl font-semibold">숏폼 영상</h1>
       <p className="text-sm text-neutral-500">
         A안·B안은 사진이 가장 좋은 상품 하나를 골라 후킹 → 문제 → 사용 → 상품 공개 → 특징 → 비교 안내 순서의 짧은 광고로 만들고 대본은 Claude가
-        씁니다(소액). 기존 방식은 글의 기준과 상품별 장점을 이어 붙입니다(무료). 대본에는 가격과 입력에 없는 숫자를 넣지 않습니다. 대가성 문구(첫 3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상
+        씁니다(소액). 대본에는 가격과 입력에 없는 숫자를 넣지 않습니다. 대가성 문구(첫 3초)와 마지막 &ldquo;프로필 링크 → 코드&rdquo; 장면은 영상
         템플릿이 넣습니다. 음성은 Google TTS, 렌더링은 GitHub Actions, 검사는 QA(무료 한도)로 합니다.
       </p>
       <section className="flex flex-col gap-2 rounded border border-neutral-300 p-3 text-sm dark:border-neutral-700">
@@ -68,7 +68,7 @@ export default async function VideosPage() {
         </p>
         <p className="text-xs text-neutral-500">
           골라 두면 자동 생성도 계속 이 방식으로 만듭니다. A안은 배경을 지운 상품 사진과 대본에 맞는 상황 화면으로 만듭니다. 대본을 먼저 쓰고 장면마다 맞는 무료 실사 영상을
-          Pixabay·Coverr와 보관함에서 찾습니다. 다른 영상에 최근 30일 안에 쓴 것은 다시 쓰지 않고, 맞는 것이 없으면 상품 화면을 넣습니다. B안은 핵심 사용 장면 하나를 유료 AI 영상으로 바꿉니다. B안을 만들 수 없으면 A안으로, 상황 화면을 거의 못 만들면 기존 방식으로 만들고 텔레그램으로 알립니다.
+          Pixabay·Coverr와 보관함에서 찾습니다. 맞는 영상이 없으면 Pixabay의 실제 사진을 움직이는 화면으로 만들고, 그것도 없으면 상품 화면을 넣습니다. 한 번 쓴 영상도 대본에 잘 맞으면 다시 씁니다. B안은 핵심 사용 장면 하나를 유료 AI 영상으로 바꿉니다. B안을 만들 수 없으면 A안으로 만듭니다. 예전 모션 그래픽 방식으로는 만들지 않습니다. 무료 한도가 차면 3시간마다 저절로 다시 시도합니다.
         </p>
         <Link href="/admin/videos/library" className="w-fit underline">
           자료 영상 보관함
@@ -82,7 +82,7 @@ export default async function VideosPage() {
             : "B안에 연결된 영상 API가 없습니다. 골라도 A안으로 만들어집니다(AD_CLIP_PROVIDER와 AD_CLIP_API_KEY를 넣으면 켜집니다)."}
         </p>
         <div className="flex flex-wrap gap-2">
-          {VIDEO_STYLES.map((s) => (
+          {NEW_VIDEO_STYLES.map((s) => (
             <ActionButton key={s} action={setDefaultVideoStyleAction.bind(null, s)} label={s === style ? `✓ ${VIDEO_STYLE_LABELS[s]}` : VIDEO_STYLE_LABELS[s]} disabled={s === style} />
           ))}
         </div>

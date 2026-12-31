@@ -6,7 +6,8 @@ import { createMemoryStorage, silence, type Tts } from "@repo/video";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runVideoJob } from "../runner";
-import { createSeededDb, makeDeps, postById, postBySlug, schedulePost, type TestDb } from "../test-helpers";
+import { createMockLlm } from "../llm";
+import { createSeededDb, makeDeps, postById, postBySlug, schedulePost, withProductPhotos, type TestDb } from "../test-helpers";
 import { runPublishScheduled } from "./index";
 
 const SLOT = new Date("2026-11-27T01:00:00Z"); // 10:00 KST
@@ -68,7 +69,7 @@ describe("video auto-creation switch", () => {
     const airFryer = (await postBySlug(db, "air-fryer-guide")).id;
     const enqueueVideo = vi.fn(async (_name: string, _payload: { videoId?: number; postId?: number; socialPostId?: number }) => {});
     const tts: Tts = { voice: "ko-KR-Chirp3-HD-Orus", sampleRate: 24_000, synthesize: async () => silence(2000, 24_000) };
-    const base = { ...makeDeps(db), enqueueVideo, voice: () => ({ tts, storage: createMemoryStorage() }) };
+    const base = { ...makeDeps(db), llm: createMockLlm(), fetch: await withProductPhotos(db, airFryer), enqueueVideo, voice: () => ({ tts, storage: createMemoryStorage() }) };
 
     const script = await runVideoJob({ name: "generate-video-script", payload: { postId: airFryer, trigger: "manual" }, attempt: 1 }, base);
     expect(enqueueVideo).toHaveBeenLastCalledWith("generate-video-voice", { videoId: script.videoId });
@@ -80,7 +81,7 @@ describe("video auto-creation switch", () => {
   it("when off, a finished script stops there (manual steps as before)", async () => {
     const airFryer = (await postBySlug(db, "air-fryer-guide")).id;
     const enqueueVideo = vi.fn(async () => {});
-    await runVideoJob({ name: "generate-video-script", payload: { postId: airFryer, trigger: "manual" }, attempt: 1 }, { ...makeDeps(db), enqueueVideo });
+    await runVideoJob({ name: "generate-video-script", payload: { postId: airFryer, trigger: "manual" }, attempt: 1 }, { ...makeDeps(db), llm: createMockLlm(), fetch: await withProductPhotos(db, airFryer), enqueueVideo });
     expect(enqueueVideo).not.toHaveBeenCalled();
     const [video] = await db.select().from(schema.videos).where(eq(schema.videos.postId, airFryer));
     expect(video?.status).toBe("script");
@@ -113,7 +114,7 @@ describe("budget guard on the automatic steps (step 15)", () => {
     const airFryer = (await postBySlug(db, "air-fryer-guide")).id;
     const script = await runVideoJob(
       { name: "generate-video-script", payload: { postId: airFryer, trigger: "manual" }, attempt: 1 },
-      { ...makeDeps(db, { now: AFTER_SLOT }), enqueueVideo, notify },
+      { ...makeDeps(db, { now: AFTER_SLOT }), llm: createMockLlm(), fetch: await withProductPhotos(db, airFryer), enqueueVideo, notify },
     );
     expect(script.videoId).toBeTypeOf("number");
     expect(enqueueVideo).not.toHaveBeenCalled();

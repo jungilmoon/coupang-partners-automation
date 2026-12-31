@@ -245,13 +245,10 @@ describe("ad-style scripts (2026-12-29)", () => {
     expect((await video()).style).toBe("ad_a");
   });
 
-  it("falls back to the free classic script and tells the operator when the ad script fails", async () => {
-    const notify = vi.fn(async () => {});
+  it("never falls back to the old look when the ad script fails", async () => {
     const llm: LlmClient = { model: "broken", complete: vi.fn(async () => Promise.reject(new Error("LLM down"))) };
-    const detail = await runGenerateVideoScript({ db, llm, now: () => NOW, notify, fetch: photos }, { postId });
-    expect(detail).toMatchObject({ adFallback: 1 });
-    expect(await video()).toMatchObject({ style: "classic", llmModel: "guide-assembly", status: "script" });
-    expect(notify).toHaveBeenCalledWith("광고형 대본 실패", expect.stringContaining("LLM down"));
+    await expect(runGenerateVideoScript({ db, llm, now: () => NOW, fetch: photos }, { postId })).rejects.toThrow("LLM down");
+    expect(await video()).toBeUndefined();
   });
 
   it("is about one product, never one whose photo was blinded", async () => {
@@ -262,13 +259,11 @@ describe("ad-style scripts (2026-12-29)", () => {
     expect(used).toEqual([second]);
   });
 
-  it("without a usable photo it makes the classic video, before any LLM call", async () => {
-    const notify = vi.fn(async () => {});
+  it("without a usable photo no video is made, before any LLM call", async () => {
     const llm: LlmClient = { model: "unused", complete: vi.fn() };
-    await runGenerateVideoScript({ db, llm, now: () => NOW, notify, fetch: async () => new Response("", { status: 404 }) }, { postId });
-    expect(await video()).toMatchObject({ style: "classic", status: "script" });
+    await expect(runGenerateVideoScript({ db, llm, now: () => NOW, fetch: async () => new Response("", { status: 404 }) }, { postId })).rejects.toThrow("상품 사진");
+    expect(await video()).toBeUndefined();
     expect(llm.complete).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledWith("광고형 대본 실패", expect.stringContaining("상품 사진"));
   });
 
   it("switches a video between plan A and B, but not a classic script to an ad", async () => {

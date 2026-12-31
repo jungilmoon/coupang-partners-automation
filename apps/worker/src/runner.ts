@@ -5,6 +5,8 @@ import {
   isJobName,
   isReferenceJobName,
   isVideoJobName,
+  RENDER_WAIT_MS,
+  RENDER_WAITS_MAX,
   type JobName,
   type JobPayload,
   type ReferenceJobName,
@@ -18,7 +20,7 @@ import { describeReferenceError } from "@repo/video";
 import { runReferenceAnalyze, runReferenceSearch, type ReferenceDeps } from "./jobs/references";
 import { runGenerateVideoScript, type VideoDeps } from "./jobs/video-script";
 import { describeVoiceError, runGenerateVideoVoice, type VoiceDeps } from "./jobs/video-voice";
-import { describeRenderError, runRenderVideo, type RenderDeps } from "./jobs/video-render";
+import { type FootageWaitError, RENDER_WAITING, describeRenderError, runRenderVideo, type RenderDeps } from "./jobs/video-render";
 import { runQaVideo, type QaDeps } from "./jobs/video-qa";
 import { automationBudgetPaused } from "./jobs/budget-guard";
 import { autoUploadAfterQa } from "./jobs/auto-upload";
@@ -154,7 +156,20 @@ export async function runVideoJob(
       detail = await runQaVideo({ db, now: deps.now, ...deps.qa() }, { videoId: payload.videoId! });
     } else if (name === "render-video") {
       if (!deps.render) throw new Error("render clients are not configured");
-      detail = await runRenderVideo({ db, now: deps.now, notify: deps.notify, ...deps.render() }, { videoId: payload.videoId!, freshImages: payload.freshImages });
+      // A render that was waiting for a free limit, but the video has been made or changed since: nothing to do.
+      const [row] = payload.waits ? await db.select({ error: schema.videos.error, assets: schema.videos.adAssets }).from(schema.videos).where(eq(schema.videos.id, payload.videoId!)) : [];
+      const current = row?.error?.includes(RENDER_WAITING) && (row.assets as { waitId?: string } | null)?.waitId === payload.waitId;
+      if (payload.waits && !current) detail = { videoId: payload.videoId!, skipped: 1 };
+      // An automatic step: near a cap it is put off. That uses up a try, so it never waits forever.
+      else if (payload.waits && payload.waits < RENDER_WAITS_MAX && deps.enqueueVideo && (await automationBudgetPaused({ db, now: deps.now, notify: deps.notify }))) {
+        await deps.enqueueVideo("render-video", { videoId: payload.videoId!, waits: payload.waits + 1, waitId: payload.waitId! }, { delayMs: RENDER_WAIT_MS });
+        detail = { videoId: payload.videoId!, waiting: payload.waits + 1 };
+      }
+      else {
+        // The last try no longer waits: scenes that could not be checked show the product.
+        const wait = Boolean(deps.enqueueVideo) && (payload.waits ?? 0) < RENDER_WAITS_MAX;
+        detail = await runRenderVideo({ db, now: deps.now, notify: deps.notify, ...deps.render() }, { videoId: payload.videoId!, freshImages: payload.freshImages, wait });
+      }
     } else {
       detail = await runGenerateVideoScript(deps, { postId: payload.postId!, style: payload.style });
     }
@@ -188,6 +203,21 @@ export async function runVideoJob(
     }
     return detail;
   } catch (e) {
+    if (name === "render-video" && (e as { name?: string }).name === "FootageWaitError" && deps.enqueueVideo) {
+      const waits = (payload.waits ?? 0) + 1;
+      try {
+        await deps.enqueueVideo("render-video", { videoId: payload.videoId!, waits, waitId: (e as FootageWaitError).waitId }, { delayMs: RENDER_WAIT_MS });
+      } catch (queueError) {
+        // No retry is coming, so the video must not say there is one.
+        const error = "무료 한도가 찼고 다시 시도할 작업을 예약하지 못했습니다. 나중에 다시 렌더링하세요.";
+        await db.update(schema.videos).set({ error }).where(eq(schema.videos.id, payload.videoId!));
+        await finish({ status: "failed", error });
+        throw queueError;
+      }
+      await finish({ status: "deferred", error: sanitizeError(describeVideoJobError(name, e)) });
+      if (waits === 1) await deps.notify?.("영상 제작 대기", `영상 #${payload.videoId}: ${sanitizeError(e)} 3시간마다 다시 시도합니다. 따로 하실 일은 없습니다.`).catch(() => undefined);
+      return { videoId: payload.videoId!, waiting: waits };
+    }
     await finish({ status: "failed", error: sanitizeError(describeVideoJobError(name, e)) });
     throw e;
   }

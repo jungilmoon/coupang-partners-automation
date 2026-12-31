@@ -150,7 +150,8 @@ const DEFAULT_VIDEO_STYLE: VideoStyleSetting = "ad_a";
 
 export async function getVideoStyleSetting<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>): Promise<VideoStyleSetting> {
   const [row] = await (db as unknown as AnyDb).select({ s: schema.settings.videoStyle }).from(schema.settings).where(eq(schema.settings.id, 1));
-  return VIDEO_STYLE_VALUES.find((x) => x === row?.s) ?? DEFAULT_VIDEO_STYLE;
+  // The old look is no longer made (operator decision 2026-12-31), whatever was saved before.
+  return row?.s === "ad_b" ? "ad_b" : DEFAULT_VIDEO_STYLE;
 }
 
 export async function setVideoStyleSetting<T extends PgQueryResultHKT>(db: PgDatabase<T, typeof schema>, style: VideoStyleSetting): Promise<void> {

@@ -1,7 +1,6 @@
-// Pictures of the ad-style videos (2026-12-31): licensed clips from the Pixabay and Coverr APIs or our own
-// library and, only when switched on, drawn pictures. Nobody is shown beyond a pair of working hands, unless
-// the library itself says the people are Asian (operator decision for a Korean audience; no free library has
-// Koreans at home). Pure: allowed addresses, what a scene looks for, whether it fits.
+// Pictures of the ad-style videos (2026-12-31): licensed clips and photos from the Pixabay and Coverr APIs or our
+// own library and, only when switched on, drawn pictures. Anyone may be in real footage that fits the line
+// (operator decision); children and brands may not. Pure: allowed addresses, what a scene looks for, whether it fits.
 import { z } from "zod";
 
 const parse = (value: string) => {
@@ -32,10 +31,19 @@ export const isStockPageUrl = (value: string) => {
   const u = parse(value);
   return u?.hostname === "coverr.co" && /^\/videos\/[A-Za-z0-9._-]+$/.test(u.pathname);
 };
+/** A Pixabay photo: its addresses work for 24 hours only, so the file is copied to R2 for the one video. */
+export const isPixabayPhotoUrl = (value: string) => {
+  const u = parse(value);
+  return u?.hostname === "pixabay.com" && /^\/get\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png)$/.test(u.pathname);
+};
+export const isPixabayPhotoPageUrl = (value: string) => {
+  const u = parse(value);
+  return u?.hostname === "pixabay.com" && /^\/photos\/[A-Za-z0-9_%-]+\/?$/.test(u.pathname);
+};
 /** Preview pictures, read in memory to check what a clip shows. */
 export const isStockPictureUrl = (value: string) => {
   const u = parse(value);
-  return (u?.hostname === "cdn.coverr.co" && /^\/videos\/[A-Za-z0-9._-]+\/thumbnail$/.test(u.pathname)) || (u?.hostname === "cdn.pixabay.com" && /^\/video\/[A-Za-z0-9/_-]+\.jpg$/.test(u.pathname));
+  return isPixabayPhotoUrl(value) || (u?.hostname === "cdn.coverr.co" && /^\/videos\/[A-Za-z0-9._-]+\/thumbnail$/.test(u.pathname)) || (u?.hostname === "cdn.pixabay.com" && /^\/video\/[A-Za-z0-9/_-]+\.jpg$/.test(u.pathname));
 };
 
 /** What one scene looks for. */
@@ -75,11 +83,13 @@ export interface StockClip {
   link: string;
   /** A preview picture. */
   picture: string;
+  /** A real photo (`link` is the picture): it moves slowly on screen, where no clip fits. */
+  photo?: true;
 }
 
 /** People and things that must not be in an ad's footage. */
 const UNSUITABLE =
-  /\b(child\w*|kids?|bab(?:y|ies)|toddlers?|infants?|newborns?|teen\w*|boys?|girls?|logos?|brand(?:s|ed)?|celebrit\w*|nude|naked|topless|shirtless|underwear|lingerie|bikini|sexy|kiss\w*|blood\w*|wound\w*|injur\w*|weapons?|guns?|cigarettes?|smoking|smokers?|vaping|alcohol\w*|beers?|wines?|liquor|cocktails?|pills?|medicines?|medication|doctors?|nurses?|hospital|surg\w*|green screens?|chroma|whisk(?:e)?y|vodka|champagne|rum|soju|sake|cigars?|tobacco|vapes?|(?:tiny|little|small|young) (?:\w+ )?(?:hands?|fingers?|feet)|young (?:person|people|ones?)|youngsters?|(?:school)?pupils?|schoolchild\w*|pregnan\w*|coca[- ]?cola|coke|pepsi|starbucks|mcdonald'?s|nike|adidas|samsung|iphones?|ipads?|macbooks?|imacs?|sony|lego|disney|ikea|tefal|nutella|nescafe|nespresso|heineken)\b/i;
+  /\b(child\w*|daughters?|sons?|(?:grand|step)(?:child\w*|kids?|sons?|daughters?)|famil(?:y|ies)|school(?:girls?|boys?|kids?)|preschool\w*|students?|nudity|swimsuits?|swimwear|bras?|panties|bare[- ]?chest\w*|tequila|gin|brandy|syringes?|kids?|bab(?:y|ies)|toddlers?|infants?|newborns?|teen\w*|boys?|girls?|logos?|brand(?:s|ed)?|celebrit\w*|nude|naked|topless|shirtless|underwear|lingerie|bikini|sexy|kiss\w*|blood\w*|wound\w*|injur\w*|weapons?|guns?|cigarettes?|smoking|smokers?|vaping|alcohol\w*|beers?|wines?|liquor|cocktails?|(?<!\b(?:fabric|sweater|lint|fuzz|knit|wool) )pills?|medicines?|medication|doctors?|nurses?|hospital|surg\w*|green screens?|chroma|whisk(?:e)?y|vodka|champagne|rum|soju|sake|cigars?|tobacco|vapes?|(?:tiny|little|small|young) (?:\w+ )?(?:hands?|fingers?|feet)|young (?:person|people|ones?)|youngsters?|(?:school)?pupils?|schoolchild\w*|pregnan\w*|coca[- ]?cola|coke|pepsi|starbucks|mcdonald'?s|nike|adidas|samsung|iphones?|ipads?|macbooks?|imacs?|sony|lego|disney|ikea|tefal|nutella|nescafe|nespresso|heineken)\b/i;
 
 /** "wiping" / "wipes" / "wipe" → "wip": enough to compare plain English words. */
 const stem = (w: string) => {
@@ -103,19 +113,16 @@ const NO_LOGO = /\blogos?\s*:\s*["']?(?:none|n\/a|nothing|unbranded|no(?: (?:vis
 /** Without that line the model did not say whether a brand is in the picture (a cut-off answer, for one). */
 export const answersLogo = (seen: string) => /\blogos?\s*:/i.test(seen.replace(/\*/g, ""));
 
-export const isUnsuitable = (text: string) => UNSUITABLE.test(present(text.replace(/\*/g, "").replace(NO_LOGO, " ")).replace(NOT_PEOPLE, " "));
+/** "A man without a shirt": what is missing is the point, so this is read before absences are dropped. */
+const UNDRESSED = /\b(?:without|no|not wearing)(?: (?:an?|any|his|her|their))? (?:shirts?|tops?|clothes|clothing)\b/i;
+export const isUnsuitable = (text: string) => UNDRESSED.test(text) || UNSUITABLE.test(present(text.replace(/\*/g, "").replace(NO_LOGO, " ")).replace(NOT_PEOPLE, " "));
 
 const PEOPLE =
-  /\b(persons?|people|humans?|someone|somebody|m[ae]n|wom[ae]n|males?|females?|guys?|lad(?:y|ies)|gentlem[ae]n|boys?|girls?|child(?:ren)?|kids?|toddlers?|bab(?:y|ies)|infants?|teen\w*|adults?|couples?|famil(?:y|ies)|friends?|mothers?|fathers?|moms?|dads?|parents?|daughters?|sons?|grand(?:ma|pa|mother|father)s?|individuals?|figures?|(?:a|the|line|home) cooks?|cooks?(?= (?:is|are|in|at|with|who)\b)|chefs?|baristas?|bakers?|waiters?|waitress\w*|workers?|assistants?|attendants?|housewi\w*|he|she|his|her|him|faces?|hands?|fingers?|arms?|palms?|foot|feet|barefoot|heads?|hair|shoulders?|necks?|chest(?! (?:of|freezer))|bell(?:y|ies)|backs? turned|bod(?:y|ies)|legs?|knees?|silhouettes?|maids?|cleaners?|customers?|shoppers?|students?|pupils?|bartenders?|farmers?|travell?ers?|tourists?|passengers?|torsos?|laps?|skin|wrists?|elbows?|toes?|thighs?|ankles?|waists?|selfies?|crowds?)\b/i;
+  /\b(persons?|people|humans?|someone|somebody|m[ae]n|wom[ae]n|males?|females?|guys?|lad(?:y|ies)|gentlem[ae]n|boys?|girls?|child(?:ren)?|kids?|toddlers?|bab(?:y|ies)|infants?|teen\w*|adults?|couples?|famil(?:y|ies)|friends?|mothers?|fathers?|moms?|dads?|parents?|daughters?|sons?|grand(?:ma|pa|mother|father)s?|individuals?|figures?|(?:a|the|line|home) cooks?|cooks?(?= (?:is|are|in|at|with|who)\b)|chefs?|baristas?|bakers?|waiters?|waitress\w*|workers?|assistants?|attendants?|housewi\w*|he|she|his|her|him|faces?|hands?|fingers?|arms?|palms?|foot|feet|barefoot|heads?|hair|shoulders?|necks?|chest(?! (?:of|freezer))|bell(?:y|ies)|backs? turned|bod(?:y|ies)|legs?|knees?|silhouettes?|maids?|cleaners?|customers?|shoppers?|students?|pupils?|bartenders?|farmers?|travell?ers?|tourists?|passengers?|drivers?|motorists?|mechanics?|torsos?|laps?|skin|wrists?|elbows?|toes?|thighs?|ankles?|waists?|selfies?|crowds?)\b/i;
 /** Things whose names only sound like people. */
-const NOT_PEOPLE = /\bhand[ -]?(?:towels?|soaps?|mixers?|blenders?|wash|sanitizers?|made)\b|\bhand-held\b|\b(?:left|right)[ -]hand (?:side|corner)\b|\b(?:shower|sprinkler|print|mop|brush|nail|cabbage|lettuce|garlic|broccoli|faucet)[ -]?heads?\b|\bheads? of (?:garlic|cabbage|lettuce|broccoli)\b|\b(?:table|chair|desk|stool|sofa|bed|wooden|metal|chicken|turkey|lamb)(?:'s)? legs?\b|\b(?:spray|vacuum|window|glass|steam|toilet|floor|carpet|robot(?:ic)?|surface|kitchen|bathroom|oven|drain|pipe|purpose|air)[ -]cleaners?\b|\b(?:pet|dog|cat|animal)(?:'s)? hair\b|\bhair ?(?:dryers?|brush(?:es)?)\b|\bbod(?:y|ies) of water\b|\bbottle'?s? necks?\b|\b(?:potato|onion|fruit|banana|orange|lemon|tomato|garlic|apple)(?:'s)? skin\b|\b(?:fuzzy|fruit) skin\b|\bskin ?(?:care|creams?|lotions?)\b|\bwaist[ -]high\b|\btoe socks?\b/gi;
+const NOT_PEOPLE = /\bhand[ -]?(?:towels?|soaps?|mixers?|blenders?|wash|sanitizers?|made)\b|\bhand-held\b|\b(?:left|right)[ -]hand (?:side|corner)\b|\b(?:shower|sprinkler|print|mop|brush|nail|cabbage|lettuce|garlic|broccoli|faucet)[ -]?heads?\b|\bheads? of (?:garlic|cabbage|lettuce|broccoli)\b|\b(?:table|chair|desk|stool|sofa|bed|wooden|metal|chicken|turkey|lamb)(?:'s)? legs?\b|\b(?:spray|vacuum|window|glass|steam|toilet|floor|carpet|robot(?:ic)?|surface|kitchen|bathroom|oven|drain|pipe|purpose|air)[ -]cleaners?\b|\b(?:pet|dog|cat|animal)(?:'s)? hair\b|\bhair ?(?:dryers?|brush(?:es)?)\b|\bbod(?:y|ies) of water\b|\bbottle'?s? necks?\b|\b(?:potato|onion|fruit|banana|orange|lemon|tomato|garlic|apple)(?:'s)? skin\b|\b(?:fuzzy|fruit) skin\b|\bskin ?(?:care|creams?|lotions?)\b|\bwaist[ -]high\b|\btoe socks?\b|\b(?:wiper|swing|lamp|faucet|sofa|chair)(?:'s)? arms?\b|\b(?:car|vehicle|truck|van|bottle|kettle)(?:'s)? bod(?:y|ies)\b|\b(?:driver|passenger)(?:'?s'?)? (?:side|seat|door|window)s?\b|\bhead ?lights?\b|\bheads?-up display\b|\bskin of (?:ice|frost)\b|\bfamily (?:car|van|home|house|room)s?\b|\b(?:sweater|sleeve|jacket|knit|pipe)(?:'s)? elbows?\b|\belbows? of (?:an? )?(?:[a-z]+ )?(?:sweater|sleeve|jacket|cardigan)\b/gi;
 /** Someone, or a part of someone, is named in the text. */
 export const hasPeople = (text: string) => PEOPLE.test(present(text).replace(NOT_PEOPLE, " "));
-/** Hands at work, whoever they belong to; "a man's hand" still counts as a man. */
-const HANDS = /\b(?:(?:person|someone|human|individual)(?:'s|s')? )?(?:hands?|fingers?|arms?|palms?|wrists?|elbows?)\b/gi;
-/** Someone is seen, more than a pair of hands: real footage of housework nearly always shows hands. */
-export const showsSomeone = (text: string) => hasPeople(text.replace(/\u2019/g, "'").replace(HANDS, " "));
-
 /** How many of the things a scene needs are named in the text. */
 export function shownIn(shot: AdShot, text: string): number {
   const seen = stems(present(text));
@@ -123,11 +130,8 @@ export function shownIn(shot: AdShot, text: string): number {
   return shot.show.filter((thing) => thing.split("/").some((option) => [...stems(option)].length > 0 && [...stems(option)].every((w) => seen.has(w)))).length;
 }
 
-/** The library's own title and tags say so. Never judged from the picture: a face does not tell where someone is from. */
-export const saysAsian = (about: string) => /\b(?:asian|korean|japanese|chinese|taiwanese) (?:(?:young|old|elderly|middle-aged|senior|business) ?)?(?:m[ae]n|wom[ae]n|males?|females?|guys?|lad(?:y|ies)|persons?|people|couples?|famil(?:y|ies)|mothers?|fathers?|housewi\w*)\b/i.test(about);
-
-/** Everything the scene needs is there, nobody but hands is in it (unless `people` are fine), and nothing that must not be. */
-export const footageFits = (shot: AdShot, text: string, { people = false }: { people?: boolean } = {}) => !isUnsuitable(text) && (people || !showsSomeone(text)) && shownIn(shot, text) === shot.show.length;
+/** Everything the scene needs is there, and nothing that must not be. */
+export const footageFits = (shot: AdShot, text: string) => !isUnsuitable(text) && shownIn(shot, text) === shot.show.length;
 
 const PICTURE_RULES =
   "Vertical documentary photograph in a modern Korean apartment home, natural window light, realistic textures, shallow depth of field, 35mm photo. The scene is empty of people: nobody, no hands, no body parts. Every object is plain, generic and unbranded. No text, no letters, no logos, no labels, no price tags.";
@@ -135,7 +139,8 @@ const PICTURE_RULES =
 export const scenePicturePrompt = (shot: Pick<AdShot, "picture">) => `${shot.picture.replace(/[.\s]*$/, "")}. ${PICTURE_RULES}`;
 /** A capital inside a sentence is a name ("a Mona Lisa paper towel", "an LG washer"). */
 export const hasName = (sentence: string) => {
-  const [first = "", ...rest] = sentence.trim().split(/\s+/);
+  // Everyday abbreviations are not names.
+  const [first = "", ...rest] = sentence.replace(/\b(?:SUV|USB|LED|HDMI|TV|PC|DIY|PVC)(?=s?\b)(?:-C\b)?/g, (w) => w.toLowerCase()).trim().split(/\s+/);
   return /[A-Z].*[A-Z]/.test(first) || rest.some((w) => /^[^a-z]*[A-Z]/.test(w));
 };
 /** Only prompts made by scenePicturePrompt, never with a person or a name in them, reach the model. */

@@ -2,6 +2,7 @@
 // manifest the worker left in R2, checks it is the run that was asked for, downloads the inputs,
 // renders (injected), uploads the MP4 and thumbnails, and reports to the site with a signed body.
 import { RenderManifestSchema, fetchCoupangImage, isStockPageUrl, isStockVideoUrl, type Footage, type QaMeasurements, r2CredentialsFromEnv, signR2Request, signRenderCallback, videoRenderKeys, type R2Credentials } from "@repo/content";
+import { photoMark } from "./ad-files";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -118,7 +119,7 @@ export async function runCiRender({
       else console.warn(`scene ${i + 1}: product image unavailable, using the icon`);
     }
     if (manifest.ad) {
-      const { footage, others, pictures = [] } = manifest.ad;
+      const { footage, others, pictures = [], photos = [] } = manifest.ad;
       const clips = new Map<string, Promise<Buffer | null>>();
       for (const [i, f] of footage.entries()) {
         if (!f) continue;
@@ -130,7 +131,10 @@ export async function runCiRender({
       }
       for (const i of pictures) {
         const picture = await r2Get(creds, keys.adScene(i), fetch).catch(() => null);
-        if (picture) writeFileSync(join(imagesDir, `still-${i}.jpg`), picture);
+        if (picture) {
+          writeFileSync(join(imagesDir, `still-${i}.jpg`), picture);
+          if (photos.includes(i)) writeFileSync(join(imagesDir, photoMark(i)), "");
+        }
         else console.warn(`scene ${i + 1}: picture unavailable, showing the product`);
       }
       for (const [i, url] of others.entries()) {
@@ -138,13 +142,8 @@ export async function runCiRender({
         if (img) writeFileSync(join(imagesDir, `other-photo-${i}.jpg`), img);
       }
       if (manifest.ad.clip) writeFileSync(join(imagesDir, "ad-clip.mp4"), await r2Get(creds, keys.adClip, fetch));
-      if (prepareAd) {
-        try {
-          await prepareAd({ imagesDir, propsPath, footage });
-        } catch (e) {
-          console.warn(`footage could not be prepared: ${redact(e instanceof Error ? e.message : String(e), env)}`);
-        }
-      }
+      // When this fails the run fails and the operator is told: without it there are no pictures and no cut-outs.
+      if (prepareAd) await prepareAd({ imagesDir, propsPath, footage });
     }
     const credits = (manifest.ad?.footage ?? []).flatMap((f, i) => (f && isStockPageUrl(f.page) && existsSync(join(imagesDir, `ad-${i}`, "000.jpg")) ? [{ page: f.page, title: f.title }] : []));
     const r = await render({ propsPath, audioPath, outPath, imagesDir, thumbsDir });
