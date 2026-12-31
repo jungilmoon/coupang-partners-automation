@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import { NOW, createSeededDb, postBySlug, withProductPhotos, type TestDb } from "../test-helpers";
 import { describeRenderError, runRenderVideo } from "./video-render";
+import { runVideoJob } from "../runner";
 import { createMockLlm } from "../llm";
 import { runGenerateVideoScript } from "./video-script";
 import { runGenerateVideoVoice } from "./video-voice";
@@ -197,7 +198,7 @@ describe("runRenderVideo", () => {
 
     it("our own library goes first, the rest shows the product unless drawing is on, and later clips fill the open scenes", async () => {
       await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
-      const add = (n: number) => addLibraryClip(db, { page: `https://www.pexels.com/video/wiping-${n}/`, title: "Wiping", shows: "나무 식탁을 닦는 손", tags: "wiping, wooden table", durationSec: 9, startSec: 1 }, async () => undefined);
+      const add = (n: number) => addLibraryClip(db, { page: `https://www.pexels.com/video/wiping-${n}/`, title: "Wiping", shows: "나무 식탁을 닦는 손", tags: "wiping, wooden table", durationSec: 4, startSec: 1 }, async () => undefined);
       const ids = [await add(1), await add(2)];
       const deps = { ...base(), footage: null, vision: null, drawScenes: false };
       expect(await runRenderVideo(deps, { videoId })).toMatchObject({ footage: 2, pictures: 0 });
@@ -216,15 +217,56 @@ describe("runRenderVideo", () => {
       expect(await runRenderVideo(deps, { videoId, freshImages: true })).toMatchObject({ footage: 3 });
     });
 
-    it("with too few pictures, or none to look at them, the classic look is used, and said", async () => {
+    it("never falls back to the old look: scenes without footage show the product, and that is said", async () => {
       await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
-      for (const over of [{ footage: library(1), images: null }, { footage: null, images: fakeImages(true) }, { vision: null }, { footage: null, vision: { describePicture: async () => "A woman at a table.", readPhotoText: async () => "" } }]) {
+      for (const over of [{ footage: library(0) }, { footage: null }, { vision: null }, { vision: { describePicture: async () => "A child at a table. Logo: none", readPhotoText: async () => "" } }]) {
         await again();
-        await runRenderVideo({ ...base(), ...over }, { videoId, freshImages: true });
-        const m = manifestOf(storage);
-        expect([m.ad, m.props.ad]).toEqual([undefined, undefined]);
+        const deps = { ...base(), ...over, drawScenes: false };
+        expect(await runRenderVideo(deps, { videoId, freshImages: true })).toMatchObject({ footage: 0, backdrops: 0 });
+        expect(manifestOf(storage).props.ad).toBeTruthy();
+        expect(deps.images.prompts).toEqual([]);
       }
-      expect(notes).toEqual(Array(4).fill("광고형 대신 기존 방식으로 제작"));
+      expect(notes).toEqual(Array(4).fill("일부 장면을 상품 화면으로 제작"));
+    });
+
+    it("a real photo is kept with the video and marked as real", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const photo = (n: number) => ({ id: `i${n}`, page: `https://pixabay.com/photos/table-${n}/`, title: "Clean table", about: "", durationSec: 60, link: `https://pixabay.com/get/g${n}_1280.jpg`, picture: `https://pixabay.com/get/g${n}_640.jpg`, photo: true as const });
+      const footage = { picture: async () => JPEG, search: async () => [1, 2, 3].map(photo) };
+      const fetch = async (url: string) => (url.startsWith("https://pixabay.com/get/") ? new Response(new Uint8Array(JPEG)) : photos());
+      const deps = { ...base(), footage, fetch, drawScenes: false };
+      expect(await runRenderVideo(deps, { videoId })).toMatchObject({ footage: 0, pictures: 3, photos: 3 });
+      expect(manifestOf(storage).ad).toMatchObject({ pictures: [0, 1, 2], photos: [0, 1, 2] });
+      expect(storage.objects.has(`videos/${code}/ad-scene-0.jpg`)).toBe(true);
+      await again();
+      expect(await runRenderVideo({ ...deps, footage: null }, { videoId })).toMatchObject({ photos: 3 });
+    });
+
+    it("waits for a used-up free limit, keeps what it found, and makes the video by itself later", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      let left = 2;
+      const quota = { describePicture: async () => { if (left-- <= 0) throw Object.assign(new Error("quota"), { name: "WorkersAiQaError", status: 429 }); return "Empty. Logo: none. A clean wooden table."; }, readPhotoText: async () => "" };
+      const queued: unknown[] = [];
+      const run = (payload: object, over: object = {}) =>
+        runVideoJob({ name: "render-video", payload: { videoId, trigger: "manual", ...payload }, attempt: 1 }, { db, now: () => NOW, llm: createMockLlm(), notify: async (t: string) => void notes.push(t), enqueueVideo: async (...a: unknown[]) => void queued.push(a), render: () => ({ ...base(), drawScenes: false, ...over }) } as never);
+      expect(await run({}, { vision: quota })).toEqual({ videoId, waiting: 1 });
+      expect(queued).toEqual([["render-video", { videoId, waits: 1, waitId: expect.any(String) }, { delayMs: 3 * 3_600_000 }]]);
+      const id = () => ({ waitId: ((queued.at(-1) as unknown[])[1] as { waitId: string }).waitId });
+      expect(await run({ waits: 1, waitId: "older" }, { vision: quota })).toEqual({ videoId, skipped: 1 });
+      expect(await row()).toMatchObject({ status: "script", error: expect.stringContaining("저절로 다시") });
+      expect(await run({ waits: 1, ...id() }, { vision: quota })).toEqual({ videoId, waiting: 2 });
+      // Near a daily cap the retry is put off, and that counts as a try.
+      const usage = await db.insert(schema.apiUsage).values(Array.from({ length: 8 }, () => ({ provider: "github-actions", endpoint: "render", calledAt: NOW, status: "sent" }))).returning({ id: schema.apiUsage.id });
+      expect(await run({ waits: 2, ...id() })).toEqual({ videoId, waiting: 3 });
+      for (const u of usage) await db.delete(schema.apiUsage).where(eq(schema.apiUsage.id, u.id));
+      expect(await run({ waits: 2, ...id() })).toMatchObject({ footage: 6 });
+      expect(notes.filter((n) => n === "영상 제작 대기")).toHaveLength(1);
+      // The video is being made: a leftover try does nothing.
+      expect(await run({ waits: 3, ...id() })).toEqual({ videoId, skipped: 1 });
+      // The last try does not wait any longer.
+      await db.update(schema.videos).set({ status: "script", renderId: null, adAssets: null, error: null }).where(eq(schema.videos.id, videoId));
+      await run({}, { vision: quota });
+      expect(await run({ waits: 12, ...id() }, { vision: quota })).toMatchObject({ footage: 0 });
     });
 
     it("a refused key is named when nothing was found at all", async () => {
@@ -251,6 +293,19 @@ describe("runRenderVideo", () => {
       expect(await kept()).toEqual(shown);
       await completeVideoRender(db, { payload: { ...callback, ok: true }, now: NOW });
       expect(await kept()).toBeUndefined();
+    });
+
+    it("other pictures, please, while the limit is used up: waits, and still knows what not to use", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      await runRenderVideo(base(), { videoId });
+      const first = (await row())!.adAssets as { footage: ({ page: string } | null)[] };
+      await again();
+      const quota = { describePicture: async () => Promise.reject(Object.assign(new Error("quota"), { status: 429 })), readPhotoText: async () => "" };
+      await expect(runRenderVideo({ ...base(), vision: quota, drawScenes: false }, { videoId, freshImages: true })).rejects.toThrow("저절로 다시");
+      expect(await row()).toMatchObject({ adAssets: { old: { footage: first.footage }, waitId: expect.any(String) } });
+      // The retry finds nothing else: the clips it had come back.
+      await runRenderVideo({ ...base(), footage: library(0), drawScenes: false }, { videoId, wait: false });
+      expect(((await row())!.adAssets as typeof first).footage).toEqual(first.footage);
     });
 
     it("plan B: makes one clip on top of the footage, and pays only once across re-renders", async () => {

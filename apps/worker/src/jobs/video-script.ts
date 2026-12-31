@@ -1,6 +1,6 @@
 // Step 11: published guide → short-form script, stored in `videos` with a landing code.
 // Ad styles (2026-12-29, the default setting): the product with the best photo is picked and Claude
-// writes one short story about it with the shot list; when that fails the video falls back to the classic look and the operator is told.
+// writes one short story about it with the shot list; when that fails no video is made and the operator is told why.
 // Classic style: assembled from the guide's own text without an LLM call (VIDEO_SCRIPT_MODE=llm uses
 // the plain Claude writer instead).
 import {
@@ -46,19 +46,13 @@ export async function runGenerateVideoScript(deps: VideoDeps, { postId, style }:
   const input = await loadVideoScriptInput(db, postId);
   if (!input) throw new Error(`글 #${postId}은 발행된 글이 아니라 영상 대본을 만들 수 없습니다.`);
   try {
-    let use = style ?? (await getVideoStyleSetting(db));
+    const use = style ?? (await getVideoStyleSetting(db));
     let made: { script: VideoScript; model: string } | null = null;
-    let adFailure: string | null = null;
     if (isAdStyle(use)) {
-      try {
-        const picked = await pickAdProduct(await listAdPhotoCandidates(db, postId), deps.fetch ?? globalThis.fetch);
-        if (!picked) throw new Error("광고에 쓸 수 있는 상품 사진이 없습니다.");
-        made = await generateAdScript({ llm: deps.llm, input, productId: picked.productId });
-      } catch (e) {
-        adFailure = sanitizeError(e);
-        use = "classic";
-        console.warn(`[worker] ad script for post ${postId} failed, using the classic look (${adFailure})`);
-      }
+      // No fallback to the old look (operator decision 2026-12-31): the reason is told and no video is made.
+      const picked = await pickAdProduct(await listAdPhotoCandidates(db, postId), deps.fetch ?? globalThis.fetch);
+      if (!picked) throw new Error("광고에 쓸 수 있는 상품 사진이 없습니다.");
+      made = await generateAdScript({ llm: deps.llm, input, productId: picked.productId });
     }
     made ??=
       deps.scriptMode === "llm"
@@ -66,11 +60,8 @@ export async function runGenerateVideoScript(deps: VideoDeps, { postId, style }:
         : { script: assembleVideoScript(input), model: ASSEMBLED_SCRIPT_MODEL };
     const { script, model } = made;
     const { videoId } = await saveVideoScript(db, { postId, script, model, now: deps.now(), style: use });
-    if (adFailure) {
-      await deps.notify?.("광고형 대본 실패", `"${input.post.title}" 영상은 기존 방식으로 만듭니다. 이유: ${adFailure}`).catch(() => undefined);
-    }
     await deps.revalidate?.();
-    return { videoId, scenes: script.scenes.length, ...(adFailure ? { adFallback: 1 } : {}) };
+    return { videoId, scenes: script.scenes.length };
   } catch (e) {
     if (await markVideoFailed(db, postId, sanitizeError(e))) await deps.revalidate?.();
     throw e;

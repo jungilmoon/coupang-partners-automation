@@ -48,6 +48,8 @@ export const RenderManifestSchema = z.strictObject({
     .strictObject({
       footage: AdAssetsSchema.shape.footage,
       pictures: AdAssetsSchema.shape.pictures,
+      /** Scenes whose picture is a real photo, not a drawn one: the label must say so. */
+      photos: z.array(z.number().int().min(0).max(AD_SHOTS - 1)).max(AD_SHOTS).optional(),
       clip: z.boolean(),
       others: z.array(z.string().refine(isCoupangImageUrl, { message: "product images must be Coupang API image URLs" })).max(3),
     })

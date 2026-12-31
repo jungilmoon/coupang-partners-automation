@@ -25,6 +25,11 @@ const script = (over: Partial<VideoScript> = {}): VideoScript => ({
 const names = { productNames: ["모나리자 다용도", "Gachi 가치생활 롤형"], spokenNames: { 1: "모나리자 다용도" }, facts: ["모나리자 다용도 250매, 12롤", "키친타월 고르는 법"] };
 
 describe("adActionIssue", () => {
+  it("a kind of thing in a product name is not a brand, the brand next to it is", () => {
+    const product = ["Philips Lint 보풀제거기", "Samsung USB C타입 이어폰", "데니브 SUV 앞유리 커버"];
+    for (const text of ["Lint on a grey sweater", "A usb cable on a desk", "A large suv with a frosted windshield", "Fabric pills on a wool coat"]) expect(adActionIssue(text, product)).toBeNull();
+    for (const text of ["A philips shaver", "A samsung cable", "Pills on a table"]) expect(adActionIssue(text, product)).not.toBeNull();
+  });
   it("accepts a plain English action", () => expect(adActionIssue(moment, names.productNames)).toBeNull());
   it.each([
     ["그녀가 웃는다", /영어/],
@@ -101,9 +106,10 @@ describe("the footage searches of a script", () => {
     expect(adClipPrompt(plan())).toMatch(/^She presses .*no face .*No text/);
     expect(adClipPrompt({})).toBeNull();
   });
-  it("drawn scenes have no people and no red liquid", () => {
-    for (const [picture, why] of [["A woman wiping a wooden kitchen table", /물건과 장소만/], ["Red soup spilled over a white kitchen counter", /피처럼/]] as const)
+  it("scenes may have people but no child, and no red liquid", () => {
+    for (const [picture, why] of [["A child wiping a wooden kitchen table", /쓸 수 없는 낱말/], ["Red soup spilled over a white kitchen counter", /피처럼/]] as const)
       expect(adScriptIssues(script({ ad: plan({ shots: [{ ...shot(), picture }, ...plan().shots!.slice(1)] }) }), names).join()).toMatch(why);
+    expect(adScriptIssues(script({ ad: plan({ shots: [{ ...shot(), picture: "A woman scraping ice off a frozen windshield" }, ...plan().shots!.slice(1)] }) }), names)).toEqual([]);
     expect(adScriptIssues(script({ ad: plan({ shots: [{ ...shot(), picture: "A red kettle on a white kitchen counter" }, ...plan().shots!.slice(1)] }) }), names)).toEqual([]);
   });
   it("the hash changes with the searches", () => expect(adPlanHash(plan())).not.toBe(adPlanHash(plan({ shots: AD_SHOT_STEPS.map(() => shot("mopping floor")) }))));

@@ -177,6 +177,10 @@ export const VIDEO_JOB_LABELS: Readonly<Record<VideoJobName, string>> = Object.f
 
 export const VIDEO_JOB_OPTIONS = Object.freeze({ attempts: 1, removeOnComplete: 200, removeOnFail: 500 });
 
+/** A render held up by a used-up free limit is tried again this often, three hours apart. */
+export const RENDER_WAITS_MAX = 12;
+export const RENDER_WAIT_MS = 3 * 3_600_000;
+
 export const VideoJobPayloadSchema = z.strictObject({
   postId: z.number().int().positive().optional(),
   videoId: z.number().int().positive().optional(),
@@ -186,6 +190,10 @@ export const VideoJobPayloadSchema = z.strictObject({
   style: z.enum(["ad_a", "ad_b", "classic"]).optional(),
   /** render-video: draw the AI pictures again instead of reusing them. */
   freshImages: z.boolean().optional(),
+  /** render-video: how often it has waited for a free limit (set by the worker). */
+  waits: z.number().int().min(1).max(RENDER_WAITS_MAX).optional(),
+  /** render-video: the run this retry belongs to; an older one does nothing. */
+  waitId: z.string().max(64).optional(),
   trigger: z.literal("manual").default("manual"),
 });
 export type VideoJobPayload = z.infer<typeof VideoJobPayloadSchema>;
@@ -217,18 +225,19 @@ export function parseVideoJobPayload(name: VideoJobName, raw: unknown): VideoJob
   }
   if (payload.style !== undefined && name !== "generate-video-script") throw new Error(`${name} takes no style`);
   if (payload.freshImages !== undefined && name !== "render-video") throw new Error(`${name} takes no freshImages`);
+  if (payload.waits !== undefined && name !== "render-video") throw new Error(`${name} takes no waits`);
   return payload;
 }
 
 export async function enqueueVideoJob(
   name: VideoJobName,
   payload: unknown,
-  { connection }: { connection: ConnectionOptions },
+  { connection, delayMs = 0 }: { connection: ConnectionOptions; delayMs?: number },
 ): Promise<void> {
   const data = parseVideoJobPayload(name, payload);
   const queue = new Queue(VIDEO_QUEUE, { connection });
   try {
-    await queue.add(name, data, { ...VIDEO_JOB_OPTIONS });
+    await queue.add(name, data, { ...VIDEO_JOB_OPTIONS, ...(delayMs > 0 ? { delay: delayMs } : {}) });
   } finally {
     await queue.close();
   }

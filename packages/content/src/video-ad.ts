@@ -3,7 +3,7 @@
 // module is pure: the scene order, what each scene looks for, the checks on it and the clip prompt.
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { AdShotSchema, FootageCreditSchema, FootageSchema, hasName, hasPeople } from "./video-footage";
+import { AdShotSchema, FootageCreditSchema, FootageSchema, hasName, isPixabayPhotoPageUrl } from "./video-footage";
 import type { VideoScript } from "./videos";
 
 export { AD_SCENE_LABEL, STOCK_SCENE_LABEL, VIDEO_STYLES, VIDEO_STYLE_LABELS, isAdStyle, isVideoStyle, type VideoStyle } from "./video-style";
@@ -25,8 +25,6 @@ export const AD_SCENES: readonly { step: AdStep; kind: VideoScript["scenes"][num
 export const AD_SHOT_STEPS = ["hook", "worse", "problem", "useStart", "use", "reveal"] as const;
 export type AdStep = (typeof AD_SHOT_STEPS)[number] | "feature";
 export const AD_SHOTS = AD_SHOT_STEPS.length;
-/** With fewer scenes than this in footage or drawn pictures, the classic look is better. */
-export const AD_MIN_FOOTAGE = 2;
 /** The scene plan B turns into a clip. */
 export const AD_HERO_SCENE = 4;
 /** How long the use should stay on screen: a short line is followed by a longer pause. */
@@ -48,12 +46,14 @@ export type AdPlan = z.infer<typeof AdPlanSchema>;
 
 /** Words that would put a brand, text, a child, a real person or unsafe content in the picture. */
 const BANNED_ACTION =
-  /\b(brand\w*|logos?|labels?|text|letters?|words?|captions?|signs?|watermarks?|price\w*|celebrit\w*|famous|actors?|actress\w*|idols?|child\w*|kids?|bab(?:y|ies)|toddlers?|teen\w*|boys?|girls?|students?|nude|naked|topless|shirtless|underwear|lingerie|bikini|sexy|blood\w*|wound\w*|injur\w*|weapons?|guns?|cigarettes?|smoking|alcohol|beer|wine|soju|pills?|medicines?|doctors?|nurses?|hospital)\b/i;
+  /\b(brand\w*|logos?|labels?|text|letters?|words?|captions?|signs?|watermarks?|price\w*|celebrit\w*|famous|actors?|actress\w*|idols?|child\w*|kids?|bab(?:y|ies)|toddlers?|teen\w*|boys?|girls?|students?|nude|naked|topless|shirtless|underwear|lingerie|bikini|sexy|blood\w*|wound\w*|injur\w*|weapons?|guns?|cigarettes?|smoking|alcohol|beer|wine|soju|(?<!\b(?:fabric|sweater|lint|fuzz|knit|wool) )pills?|medicines?|doctors?|nurses?|hospital)\b/i;
 
 /** Drawn red soup or stains look like blood. */
 const RED_LIQUID = /\b(red|crimson|scarlet)\b(?=.*\b(soup|sauce|liquid|spill\w*|stain\w*|splatter\w*|splash\w*|drip\w*|drops?|droplets?|puddle|broth|stew|kimchi|ketchup)\b)/i;
 
-const latinTokens = (names: string[]) => new Set(names.flatMap((n) => n.toLowerCase().match(/[a-z]{3,}/g) ?? []));
+/** Everyday words that also stand in product names: they name a kind of thing, not a brand. */
+const COMMON_NAME_WORDS = new Set("usb suv hdmi led type lint car auto window windshield cover mat pad towel tissue paper kitchen bath bathroom sponge brush roller tape remover trimmer hook holder stand rack box case bag bottle cup mug pan pot lid cable charger earphone earphones headphones speaker lamp light mini slim soft clean cleaner black white silver gray grey blue green".split(" "));
+const latinTokens = (names: string[]) => new Set(names.flatMap((n) => (n.toLowerCase().match(/[a-z]{3,}/g) ?? []).filter((w) => !COMMON_NAME_WORDS.has(w))));
 
 /** Why an English search or action cannot be used, or null. */
 export function adActionIssue(action: string, productNames: string[]): string | null {
@@ -121,8 +121,6 @@ export function adScriptIssues(
     if (issue) issues.push(`${where}: ${issue}`);
     else if (where.endsWith("picture") && hasName(text)) issues.push(`${where}: 상표나 이름을 쓰지 않습니다(문장 첫 글자만 대문자)`);
     else if (RED_LIQUID.test(text)) issues.push(`${where}: 빨간 액체는 피처럼 보입니다. 갈색이나 옅은 주황색으로 씁니다`);
-    // Plan B's clip shows hands; everything else is things and places only.
-    else if (where !== "clipAction" && hasPeople(text)) issues.push(`${where}: 사람이나 손이 나오지 않게 물건과 장소만 씁니다`);
   }
   if ([...script.hook].length > AD_HOOK_MAX) issues.push(`hook은 ${AD_HOOK_MAX}자 이내여야 합니다`);
   const opening = [...(script.scenes[0]?.narration ?? "").replace(/\s+/g, "")].length;
@@ -165,12 +163,20 @@ export const adClipPrompt = (plan: AdPlan): string | null => (plan.clipAction ? 
 /** Footage is reused on a re-render as long as the shot list has not changed. */
 export const adPlanHash = (plan: AdPlan) => createHash("sha256").update(JSON.stringify(plan)).digest("hex").slice(0, 16);
 
+const AdPhotoSchema = z.strictObject({ scene: z.number().int().min(0).max(AD_SHOTS - 1), page: z.string().refine(isPixabayPhotoPageUrl, { message: "not a Pixabay photo page" }) });
+
 export const AdAssetsSchema = z.strictObject({
   planHash: z.string().regex(/^[0-9a-f]{16}$/),
   /** Per staged scene: the clip, or null (the product screen is shown). */
   footage: z.array(FootageSchema.nullable()).length(AD_SHOTS),
   /** Scenes with a drawn picture in R2 (videos/{code}/ad-scene-{i}.jpg), where no clip fitted. */
   pictures: z.array(z.number().int().min(0).max(AD_SHOTS - 1)).max(AD_SHOTS).optional(),
+  /** Which of `pictures` are real photos (the others are drawn), and where each came from. */
+  photos: z.array(AdPhotoSchema).max(AD_SHOTS).optional(),
+  /** "Other pictures, please": what the last version showed. Not to be picked again, but kept where there is no other. */
+  old: z.strictObject({ footage: z.array(FootageSchema.nullable()).length(AD_SHOTS), photos: z.array(AdPhotoSchema).max(AD_SHOTS) }).optional(),
+  /** The run that waits for a free limit: only its own retry goes on. */
+  waitId: z.string().max(64).optional(),
   /** Scene index of the plan B clip in R2 (videos/{code}/ad-clip.mp4), or null. */
   clipScene: z.number().int().min(0).max(6).nullable(),
   /** The paid clip request already sent: its id, or CLIP_UNCONFIRMED while the answer is unknown.

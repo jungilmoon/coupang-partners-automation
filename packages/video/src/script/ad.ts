@@ -20,7 +20,7 @@ import {
 } from "@repo/content";
 import { z } from "zod";
 
-const ATTEMPTS = 2;
+const ATTEMPTS = 3;
 
 export const AD_SCRIPT_SYSTEM_PROMPT = [
   "당신은 약 20초 세로형 광고 영상의 대본을 쓰고 화면을 정하는 카피라이터입니다. 상품 하나로 짧은 이야기 한 편을 만듭니다.",
@@ -29,7 +29,7 @@ export const AD_SCRIPT_SYSTEM_PROMPT = [
   "## 먼저 이야기를 정합니다 (story)",
   "- 한 사람이 한 자리에서 겪는 일 하나를 한 문장으로 씁니다. 무슨 일이 터졌고, 하던 방법은 왜 불편하고, 그래서 무엇을 써서 어떻게 끝났는지입니다.",
   "- 이 상품이 바로 풀어 주는 일이어야 합니다. 처음에 터진 그 일이 마지막에 해결되어야 합니다. 중간에 다른 문제로 바꾸지 않습니다.",
-  "- 화면에는 사람이 나오지 않습니다. 벌어진 일의 흔적, 물건, 장소만으로 이야기가 보여야 합니다. 집에서 흔히 볼 수 있는 상황으로 정합니다.",
+  "- 화면은 실제로 찍은 무료 영상과 사진에서 찾습니다. 그런 곳에 있을 법한 흔한 생활 장면(집, 자동차, 출근길, 책상 등)으로 이야기를 정합니다.",
   "",
   "## 대본 (순서 고정, scenes의 키)",
   "1. hook(후킹): 누구나 겪는 그 순간을 말을 걸듯 던집니다. 예) \"요리하다 보면 꼭 이런 순간 있죠?\"",
@@ -54,8 +54,8 @@ export const AD_SCRIPT_SYSTEM_PROMPT = [
   "- reveal의 narration에는 입력의 sayName을 글자 그대로 넣고, caption에는 shortName을 그대로 씁니다.",
   "",
   "## 화면 (shots)",
-  "hook, worse, problem, useStart, use, reveal 여섯 장면의 화면을 정합니다. 모두 영어이고 숫자가 없습니다. 사람, 손, 얼굴, 몸은 절대 나오지 않습니다. hand, person, woman, someone 같은 낱말도 쓰지 않습니다.",
-  "- picture: 그 줄의 내용을 물건과 장소만으로 보여 주는 사진 한 장을 한 문장(200자 이내)으로 씁니다. 가까이에서 본 모습으로, 무엇이 어디에 어떤 상태로 있는지 재질과 색까지 구체적으로 씁니다. 화면에 큰 주인공은 하나만 둡니다. 상품은 그 종류의 평범한 물건(글자와 상표 없음)으로 씁니다.",
+  "hook, worse, problem, useStart, use, reveal 여섯 장면의 화면을 정합니다. 모두 영어이고 숫자가 없습니다. 그 일을 하는 어른이 나와도 됩니다. 어린이(child, kid, baby, boy, girl)는 쓰지 않습니다.",
+  "- picture: 그 줄의 내용을 보여 주는 화면을 한 문장(200자 이내)으로 씁니다. 가까이에서 본 모습으로, 무엇이 어디에 어떤 상태로 있는지 재질과 색까지 구체적으로 씁니다. 화면에 큰 주인공은 하나만 둡니다. 상품은 그 종류의 평범한 물건(글자와 상표 없음)으로 씁니다.",
   "  - hook 예) \"Close view of a frying pan on a gas stove with oil splatters all over the white stove top\"",
   "  - worse 예) \"Brown soup spilled over the edge of a white kitchen counter next to a small pot\"",
   "  - problem 예) \"A wet stained grey dishcloth hanging over a kitchen sink faucet\"",
@@ -81,7 +81,7 @@ const EDIT_REQUEST = [
   "아래는 검사를 통과한 초안입니다. 이제 편집자가 되어 일곱 줄을 소리 내어 이어 읽고, 짜임새만 다듬어 같은 형식으로 전체를 다시 내 주세요.",
   "- 1번에서 터진 일이 5번에서 해결됩니까? 중간에 다른 이야기로 새지 않습니까?",
   "- 앞줄에서 뒷줄로 넘어가는 말이 자연스럽습니까? 뜬금없는 줄, 같은 말을 되풀이하는 줄, 광고 문구를 붙여 놓은 듯한 줄을 고칩니다.",
-  "- 각 줄에서 말하는 일과 shots의 장면이 맞습니까? picture만 차례로 봐도 이야기가 보입니까? 장소가 장면마다 바뀌지 않습니까? 사람이나 손이 나오지 않습니까?",
+  "- 각 줄에서 말하는 일과 shots의 장면이 맞습니까? picture만 차례로 봐도 이야기가 보입니까? 장소가 장면마다 바뀌지 않습니까? ",
   "- caption만 이어 읽어도 이야기가 됩니까?",
   "이미 좋은 줄은 그대로 둡니다. 새로운 사실이나 숫자를 더하지 않습니다.",
 ].join("\n");

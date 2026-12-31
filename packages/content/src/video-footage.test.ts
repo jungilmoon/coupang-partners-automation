@@ -1,7 +1,7 @@
 // Stock footage: allowed addresses and whether a clip shows what a scene needs (pure).
 import { describe, expect, it } from "vitest";
 import { adClipConfig } from "./video-clip-config";
-import { answersLogo, footageFits, hasPeople, isScenePicturePrompt, isStockPageUrl, isStockPictureUrl, isStockVideoUrl, isUnsuitable, saysAsian, scenePicturePrompt, shownIn, showsSomeone } from "./video-footage";
+import { answersLogo, footageFits, hasName, hasPeople, isPixabayPhotoPageUrl, isPixabayPhotoUrl, isScenePicturePrompt, isStockPageUrl, isStockPictureUrl, isStockVideoUrl, isUnsuitable, scenePicturePrompt, shownIn } from "./video-footage";
 
 describe("stock addresses", () => {
   it("clips, pages and pictures come from Coverr over https only", () => {
@@ -11,6 +11,20 @@ describe("stock addresses", () => {
     expect(isStockPageUrl("https://coverr.co/pricing")).toBe(false);
     expect(isStockPictureUrl("https://cdn.coverr.co/videos/coverr-a-1/thumbnail?width=640")).toBe(true);
     expect(isStockPictureUrl("https://127.0.0.1/videos/a/thumbnail")).toBe(false);
+  });
+});
+
+describe("children and undress in other words", () => {
+  it.each(["A mother and her daughter wipe a table. Logo: none", "A father and son in a car", "A schoolgirl at a desk", "grandchildren", "mother, daughter, family, home", "A woman in a swimsuit", "A woman wearing a bra", "nudity", "A man without a shirt", "A man with no shirt on"])("refuses %s", (t) => expect(isUnsuitable(t)).toBe(true));
+  it("adults and family rooms are fine", () => expect(["A woman drives a family car", "A man wipes the family room table", "A couple at a table with no children", "A shirt on a table without a stain"].filter(isUnsuitable)).toEqual([]));
+});
+
+describe("photo addresses", () => {
+  it("photos come from Pixabay only", () => {
+    expect(isPixabayPhotoUrl("https://pixabay.com/get/g0a1b2_1280.jpg")).toBe(true);
+    expect(isPixabayPhotoPageUrl("https://pixabay.com/photos/car-windshield-ice-1836574/")).toBe(true);
+    expect(["https://pixabay.com.evil.kr/get/a.jpg", "http://pixabay.com/get/a.jpg", "https://pixabay.com/get/../a.jpg", "https://images.pexels.com/a.jpg"].some(isPixabayPhotoUrl)).toBe(false);
+    expect(isPixabayPhotoPageUrl("https://pixabay.com/videos/a-1/")).toBe(false);
   });
 });
 
@@ -29,7 +43,10 @@ describe("what a picture shows", () => {
     expect(footageFits(towel, "rolls of paper towels")).toBe(true);
   });
   it.each(["a spill on a table next to a beer", "logo on a stained table", "pills and a stain on a desk"])("refuses %s", (t) => expect(footageFits(shot, t)).toBe(false));
-  it.each(["A woman wipes a stained table", "A man's hand near a spill on a table", "a table with a stain; she smiles", "Two people at a stained table"])("nobody is in the picture: refuses %s", (t) => expect(footageFits(shot, t)).toBe(false));
+  it("anyone may be in real footage, but no child", () => {
+    for (const t of ["A woman wipes a stained table", "Two people at a stained table", "A man's hand near a spill on a table"]) expect(footageFits(shot, t)).toBe(true);
+    expect(footageFits(shot, "A child at a stained table")).toBe(false);
+  });
   it("what is said to be absent does not count, and a hand towel is not a hand", () => {
     expect(footageFits(shot, "A spill on a table. There are no people, hands or logos visible.")).toBe(true);
     expect(footageFits(shot, "A spill, without a table in view.")).toBe(false);
@@ -37,15 +54,11 @@ describe("what a picture shows", () => {
     expect(hasPeople("a hand towel on the left-hand side of the sink")).toBe(false);
   });
   it.each(["There is no text on the bottle, and a child sits at the table.", "The left hand is wiping a table.", "One hand held above the sink.", "A foot in a slipper.", "No logo is seen but a man stands there.", "No logos are visible, a child sits at the table.", "There is no text, just a woman wiping the table."])("a person is noticed: %s", (t) => expect(hasPeople(t)).toBe(true));
-  it("hands at work are fine in real footage, a person is not", () => {
-    expect(["Only hands wiping a table.", "A person's hand turns a dial.", "hand, sponge, sink"].map(showsSomeone)).toEqual([false, false, false]);
-    expect(["A man's hand on a pan.", "woman, hand, sink", "A person wiping a table."].map(showsSomeone)).toEqual([true, true, true]);
-  });
-  it("a pair of hands does not hide the rest of someone", () => {
-    const seen = ["Only hands and legs are visible, sitting on a sofa.", "Only hands are in it. The head and upper body lean over the table.", "A cleaner wiping a table.", "A maid with gloves.", "A customer pays.", "A silhouette near a window.", "A cook stirs vegetables in a pan."];
-    expect(seen.filter((t) => !showsSomeone(t))).toEqual([]);
-    const things = ["Hands wipe the table legs.", "A spray cleaner and a shower head.", "Heads of garlic on a board.", "Cat hair on a sofa.", "A cooktop with a pan."];
-    expect(things.filter(showsSomeone)).toEqual([]);
+  it("a drawn picture has nobody in it, and things are not people", () => {
+    const seen = ["Only hands and legs are visible, sitting on a sofa.", "Only hands are in it. The head and upper body lean over the table.", "A cleaner wiping a table.", "A maid with gloves.", "A driver scraping ice.", "A customer pays.", "A silhouette near a window.", "A cook stirs vegetables in a pan."];
+    expect(seen.filter((t) => !hasPeople(t))).toEqual([]);
+    const things = ["The wooden table legs.", "A spray cleaner and a shower head.", "Heads of garlic on a board.", "Cat hair on a sofa.", "A cooktop with a pan.", "Wiper arms frozen to a windshield.", "A car's body covered in frost.", "Frost on the head lights of a car.", "A thin skin of ice on glass.", "Frost on the driver's side window.", "A large family car in frost.", "Lint on the elbow of a grey sweater."];
+    expect(things.filter(hasPeople)).toEqual([]);
   });
   it("refuses children's hands, brands and drinks by name", () => {
     const bad = ["Tiny hands playing with dough", "Little hands wash a cup", "A pupil's hand draws", "Logo: Mona Lisa. A table.", "The bottle says Coca-Cola.", "Hands typing on a Samsung laptop", "A glass of whiskey"];
@@ -56,17 +69,15 @@ describe("what a picture shows", () => {
     const bad = ["Only hands, no face visible\n\nLogo: Bounty\n\nA kitchen table.", "Empty, no people\nLogo: Dawn\nA sink with a bottle.", "Empty, no people\nA child sits at the table. Logo: none.", "Empty, no people Logo: Dawn", "Logo: None, but the bottle reads Dawn.", "Logo: No name brand Dawn", "Logo: none (Dawn)", "**Logo:** Dawn", "Small hands hold a cloth. Logo: none", "A young person's hands. Logo: none"];
     expect(bad.filter((t) => !isUnsuitable(t))).toEqual([]);
     const fine = ["Only hands, no face visible\n\nLogo: none\n\nA kitchen table.", "Empty.\n**Logo:** none\nA sink.", "Empty. Logo: None visible. A sink.", "Empty. Logo: No logo visible. A sink.", "Empty. Logo: No brand name visible.", "Empty. Logo: none (no visible brand). A sink.", "Empty. Logo: None are visible.", "Empty. Logo: none. A small hand towel on a waist-high counter."];
-    expect(fine.filter((t) => isUnsuitable(t) || showsSomeone(t))).toEqual([]);
-    expect(["A lap with a blanket", "Bare skin and a wrist", "Toes on a rug"].filter((t) => !showsSomeone(t))).toEqual([]);
-    expect(["Only hands and wrists over a sink.", "A potato skin on a board."].filter(showsSomeone)).toEqual([]);
+    expect(fine.filter(isUnsuitable)).toEqual([]);
+    expect(["A lap with a blanket", "Bare skin and a wrist", "Toes on a rug"].filter((t) => !hasPeople(t))).toEqual([]);
+    expect(["A potato skin on a board."].filter(hasPeople)).toEqual([]);
     expect(answersLogo("Only hands wipe a table with a Bounty paper towel.")).toBe(false);
   });
   it("what is said to be missing is not seen, also as a list", () => expect(["An empty table. There are no people, hands or logos.", "A sink, no people, no hands.", "A bare desk without anyone or any child."].map(hasPeople)).toEqual([false, false, false]));
-  it("people are fine only where the library itself says they are Asian", () => {
-    expect(saysAsian("Asian woman wiping a table")).toBe(true);
-    for (const t of ["woman wiping a table", "Asian food on a table", "cooking a Chinese dish", "Caucasian man", "Woman walking in a Japanese garden", "Blonde woman drinking Chinese tea"]) expect(saysAsian(t)).toBe(false);
-    expect(footageFits(shot, "An Asian woman at a stained table", { people: true })).toBe(true);
-    expect(footageFits(shot, "An Asian child at a stained table", { people: true })).toBe(false);
+  it("an everyday abbreviation is not a name, a maker is", () => {
+    expect(["A cover on the windshield of a large SUV.", "A USB-C plug on a desk", "LED light on a shelf"].filter(hasName)).toEqual([]);
+    expect(["A cover on an LG washer", "A Hyundai SUV in frost", "Two SUVs by a Samsung TV"].filter((t) => !hasName(t))).toEqual([]);
   });
 });
 

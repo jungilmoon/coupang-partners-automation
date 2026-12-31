@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, existsSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { collectAdFiles } from "./ad-files";
+import { collectAdFiles, photoMark } from "./ad-files";
 
 const dirs = () => [mkdtempSync(join(tmpdir(), "ad-in-")), mkdtempSync(join(tmpdir(), "ad-out-"))] as const;
 
@@ -33,8 +33,15 @@ describe("collectAdFiles", () => {
     frames(imagesDir, 0, 4);
     expect(collectAdFiles({ imagesDir, publicDir, staged: 6, scenes: 7 })).toMatchObject({ last: null, cover: { src: "ad-cover.jpg" } });
   });
-  it("is undefined without any picture or clip (classic look)", () => {
+  it("a real photo is not labelled as drawn", () => {
     const [imagesDir, publicDir] = dirs();
-    expect(collectAdFiles({ imagesDir, publicDir, staged: 6, scenes: 7 })).toBeUndefined();
+    frames(imagesDir, 0, 2);
+    frames(imagesDir, 1, 2);
+    for (const f of ["still-0.jpg", "still-1.jpg", photoMark(1)]) writeFileSync(join(imagesDir, f), "x");
+    expect(collectAdFiles({ imagesDir, publicDir, staged: 6, scenes: 7 }).scenes.slice(0, 2)).toEqual([{ frames: 2, drawn: true }, { frames: 2, drawn: false }]);
+  });
+  it("without any picture every scene shows the product, never the old look", () => {
+    const [imagesDir, publicDir] = dirs();
+    expect(collectAdFiles({ imagesDir, publicDir, staged: 6, scenes: 7 })).toMatchObject({ scenes: Array(6).fill({ frames: 0, drawn: false }), last: null, cover: null, clip: null });
   });
 });

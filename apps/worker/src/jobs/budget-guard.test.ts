@@ -1,7 +1,7 @@
 // Step 15: automatic steps pause when today's usage nears a cap, with one Telegram note a day.
 import { AD_SHOTS, AUTOMATION_CAPS } from "@repo/content";
 import { schema } from "@repo/db";
-import { BACKDROP_DAILY_LIMIT, FOOTAGE_CHECKS, FOOTAGE_DAILY_SEARCHES, PIXABAY_DAILY_SEARCHES, QA_DAILY_LIMITS, RENDER_DAILY_LIMIT, SCENE_PICTURE_DAILY_LIMIT, SCENE_PICTURE_TRIES } from "@repo/video";
+import { BACKDROP_DAILY_LIMIT, FOOTAGE_CHECKS, FOOTAGE_DAILY_SEARCHES, PIXABAY_DAILY_PHOTO_SEARCHES, PIXABAY_DAILY_SEARCHES, QA_DAILY_LIMITS, RENDER_DAILY_LIMIT, SCENE_PICTURE_DAILY_LIMIT, SCENE_PICTURE_TRIES } from "@repo/video";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NOW, createSeededDb, type TestDb } from "../test-helpers";
 import { automationBudgetPaused } from "./budget-guard";
@@ -21,6 +21,7 @@ describe("automation budget guard", () => {
     const limit = (key: string) => AUTOMATION_CAPS.find((c) => c.key === key)!.limit;
     expect(limit("render")).toBe(RENDER_DAILY_LIMIT);
     expect(limit("pixabay-search")).toBe(PIXABAY_DAILY_SEARCHES);
+    expect(limit("photo-search")).toBe(PIXABAY_DAILY_PHOTO_SEARCHES);
     expect(limit("footage-search")).toBe(FOOTAGE_DAILY_SEARCHES);
     expect(limit("footage-check")).toBe(QA_DAILY_LIMITS["footage-check"]);
     // Four ad videos a day must not trip the 80% pause (it would also stop their uploads).

@@ -95,8 +95,8 @@ const notify = async (title: string, detail: string) => {
   await alerter.notify({ title, detail, key: `notice:${Date.now()}` });
 };
 /** Step 12d: the video switch chains jobs on the video queue. */
-const enqueueVideo: NonNullable<JobDeps["enqueueVideo"]> = (name, payload) =>
-  enqueueVideoJob(name, { ...payload, trigger: "manual" }, { connection });
+const enqueueVideo: NonNullable<JobDeps["enqueueVideo"]> = (name, payload, options) =>
+  enqueueVideoJob(name, { ...payload, trigger: "manual" }, { connection, ...options });
 
 async function process_(job: Job, token?: string) {
   const name = job.name as JobName;

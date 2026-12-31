@@ -90,7 +90,7 @@ describe("runCiRender", () => {
     expect(verifyRenderCallback(env.RENDER_CALLBACK_SECRET, cb!.body, cb!.sig)).toBe(true);
   });
 
-  it("downloads the footage and the other products for this run; a missing clip or a failed cut still renders", async () => {
+  it("downloads the footage and the other products for this run; a missing clip still renders", async () => {
     const f = (id: number) => ({ id: String(id), link: `https://cdn.coverr.co/videos/a-${id}/1080p.mp4`, page: `https://coverr.co/videos/a-${id}`, title: "A", startSec: 1 });
     const other = "https://ads-partners.coupang.com/image1/b.jpg";
     const w = fakeWorld({
@@ -112,11 +112,16 @@ describe("runCiRender", () => {
       expect(footage[0]?.startSec).toBe(1);
       mkdirSync(join(imagesDir, "ad-0"));
       writeFileSync(join(imagesDir, "ad-0", "000.jpg"), "x");
-      throw new Error("no python");
     } });
     expect(files.sort()).toEqual(["other-photo-0.jpg", "still-3.jpg", "stock-0.mp4", "stock-1.mp4"]);
     expect(asked).toBe(1);
     expect(JSON.parse(w.callbacks[0]!.body)).toMatchObject({ ok: true, footage: [{ page: f(1).page, title: "A" }] });
+  });
+
+  it("a failed preparation fails the run instead of making the old look", async () => {
+    const w = fakeWorld({ ...manifest, props: { ...props, outro: { text: AD_OUTRO_TEXT, startMs: props.voiceMs + 300, durationMs: 2000 }, ad: { staged: 6, clipScene: null } }, ad: { footage: Array(6).fill(null), others: [], clip: false } });
+    await runCiRender({ code: "K7P", renderId: "run-1", env, workDir: workDir(), render: fakeRender, fetch: w.fetch, prepareAd: async () => Promise.reject(new Error("no python")) }).catch(() => undefined);
+    expect(JSON.parse(w.callbacks[0]!.body)).toMatchObject({ ok: false, error: expect.stringContaining("no python") });
   });
 
   it("takes clips from the stock host only, and only real MP4s", async () => {

@@ -1,7 +1,7 @@
 "use client";
 // Step 11-1: pick a published post and queue its short-form script. The worker calls the LLM.
 
-import { VIDEO_STYLES, VIDEO_STYLE_LABELS, type VideoStyle } from "@repo/content/browser";
+import { NEW_VIDEO_STYLES, VIDEO_STYLE_LABELS, type VideoStyle } from "@repo/content/browser";
 import { useActionState } from "react";
 import { generateVideoScriptAction, type ActionResult } from "../actions";
 
@@ -26,7 +26,7 @@ export function GenerateScriptForm({ posts, defaultStyle }: { defaultStyle: Vide
         영상 방식
         {/* key: follows the saved setting when it changes above. */}
         <select key={defaultStyle} name="style" className="input" defaultValue={defaultStyle}>
-          {VIDEO_STYLES.map((s) => (
+          {NEW_VIDEO_STYLES.map((s) => (
             <option key={s} value={s}>
               {VIDEO_STYLE_LABELS[s]}
             </option>

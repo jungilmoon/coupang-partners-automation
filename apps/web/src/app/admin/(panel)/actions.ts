@@ -11,7 +11,7 @@ import {
   addManualProduct,
   listVideoCandidatePosts,
   isScriptRewritable,
-  isVideoStyle,
+  isNewVideoStyle,
   setVideoStyle,
   VideoStateError,
   VIDEO_STYLE_LABELS,
@@ -465,7 +465,7 @@ export async function generateVideoScriptAction(_prev: ActionResult, formData: F
   const postId = toInt(formData.get("postId"));
   if (!Number.isInteger(postId)) return { error: "발행 글을 고르세요." };
   const style = formData.get("style");
-  if (!isVideoStyle(style)) return { error: "영상 방식을 고르세요." };
+  if (!isNewVideoStyle(style)) return { error: "영상 방식을 고르세요." };
   const post = (await listVideoCandidatePosts(getDb())).find((p) => p.id === postId);
   if (!post) return { error: "발행된 글만 영상 대본을 만들 수 있습니다." };
   if (post.videoStatus !== null && !isScriptRewritable(post.videoStatus)) {
@@ -573,7 +573,7 @@ export async function setVideoAutoCreateAction(on: boolean): Promise<ActionResul
 /** Ad-style videos: the look every new video is made with (kept until it is changed again). */
 export async function setDefaultVideoStyleAction(style: VideoStyle): Promise<ActionResult> {
   await requireAdmin("operator");
-  if (!isVideoStyle(style)) return { error: "알 수 없는 영상 방식입니다." };
+  if (!isNewVideoStyle(style)) return { error: "알 수 없는 영상 방식입니다." };
   await setVideoStyleSetting(getDb(), style);
   refresh();
   return { ok: true, message: `앞으로 만드는 영상은 "${VIDEO_STYLE_LABELS[style]}"입니다.` };
@@ -582,6 +582,7 @@ export async function setDefaultVideoStyleAction(style: VideoStyle): Promise<Act
 /** The same for one video; the next render uses it. */
 export async function setVideoStyleAction(videoId: number, style: VideoStyle): Promise<ActionResult> {
   await requireAdmin("operator");
+  if (!isNewVideoStyle(style)) return { error: "알 수 없는 영상 방식입니다." };
   try {
     await setVideoStyle(getDb(), { videoId, style, now: new Date() });
   } catch (e) {

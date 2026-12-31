@@ -1,9 +1,12 @@
 // How a short-form video looks. Browser-safe (the template and the admin forms use it).
 export const VIDEO_STYLES = ["ad_a", "ad_b", "classic"] as const;
+/** What can be chosen: the old look is only kept for videos made with it (operator decision 2026-12-31). */
+export const NEW_VIDEO_STYLES = ["ad_a", "ad_b"] as const;
+export const isNewVideoStyle = (v: unknown): v is (typeof NEW_VIDEO_STYLES)[number] => (NEW_VIDEO_STYLES as readonly unknown[]).includes(v);
 export type VideoStyle = (typeof VIDEO_STYLES)[number];
 
 export const VIDEO_STYLE_LABELS: Readonly<Record<VideoStyle, string>> = Object.freeze({
-  ad_a: "A안 · 누끼 상품 + 상황 화면(사람 없음)",
+  ad_a: "A안 · 누끼 상품 + 대본에 맞는 실사 화면",
   ad_b: "B안 · A안 + 핵심 장면 AI 영상(유료 API 연결 시)",
   classic: "기존 방식 · 모션 그래픽",
 });

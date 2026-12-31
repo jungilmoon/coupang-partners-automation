@@ -11,6 +11,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   CLIP_DAILY_LIMIT,
   FOOTAGE_DAILY_SEARCHES,
+  createPixabayPhotos,
+  readStockPhoto,
   createAdClips,
   createGeminiOmniClips,
   FootageError,
@@ -107,12 +109,57 @@ describe("pickFootage", () => {
     const see = async (p: Buffer) => (String(p).includes("/1.") ? "A cat sits on a sofa." : SEEN);
     expect(ids(await pickFootage({ library: lib, describe: see, scenes: at([shot], [3]) }))).toEqual([2]);
   });
-  it("never shows a person, in the description or in the picture, unless the library says Asian", async () => {
-    const lib = library({ "wooden table": [clip(1, "Woman at a stained table"), clip(2, "stained table"), clip(3, "Asian woman at a stained table")] });
+  it("takes whoever fits the line, but no child, in the description or in the picture", async () => {
+    const lib = library({ "wooden table": [clip(1, "Child at a stained table"), clip(2, "stained table"), clip(3, "Woman at a stained table")] });
     let looked = 0;
-    const see = async (p: Buffer) => { looked++; return String(p).includes("/2.") ? "A man wipes a spill on a table." : `A woman. ${SEEN}`; };
+    const see = async (p: Buffer) => { looked++; return String(p).includes("/2.") ? `A child. ${SEEN}` : `A woman. ${SEEN}`; };
     expect(ids(await pickFootage({ library: lib, describe: see, scenes: at([shot], [3]) }))).toEqual([3]);
     expect(looked).toBe(2);
+  });
+  it("one long clip serves several scenes, each with another piece, and is looked at once", async () => {
+    const lib = library({ "wooden table": [clip(1, "a table", 12)] });
+    let looked = 0;
+    const r = await pickFootage({ library: lib, choose: async (s) => s.map(() => ["1"]), describe: async () => { looked++; return SEEN; }, scenes: at([shot, shot, shot, shot, shot], [3, 3, 3, 3, 3]) });
+    const starts = r.flatMap((f) => (f && "startSec" in f ? [f.startSec] : []));
+    expect(starts.length).toBeGreaterThanOrEqual(2);
+    for (const a of starts) for (const b of starts) if (a !== b) expect(Math.abs(a - b)).toBeGreaterThanOrEqual(3);
+    expect(new Set(starts).size).toBe(starts.length);
+    expect(starts.every((s) => s >= 0 && s + 3 <= 12)).toBe(true);
+    expect(r.at(-1)).toBeNull();
+    expect(looked).toBe(1);
+    // A re-render that fills one open scene does not repeat what the others show.
+    const [again] = await pickFootage({ library: lib, describe, scenes: at([shot], [3]), taken: [{ page: r[0]!.page, startSec: starts[0]!, seconds: 3 }] });
+    expect(Math.abs((again as { startSec: number }).startSec - starts[0]!)).toBeGreaterThanOrEqual(3);
+  });
+  it("a clip used lately comes after one that was not, but is used again when nothing else fits", async () => {
+    const lib = library({ "wooden table": [clip(1, "a table"), clip(2, "a table")] });
+    const recent = ["https://coverr.co/videos/a-1"];
+    expect(ids(await pickFootage({ library: lib, describe, scenes: at([shot], [3]), recent }))).toEqual([2]);
+    expect(ids(await pickFootage({ library: library({ "wooden table": [clip(1, "a table")] }), describe, scenes: at([shot], [3]), recent }))).toEqual([1]);
+  });
+  it("a better clip that cannot be checked now is waited for, unless told to settle", async () => {
+    const lib = library({ "wooden table": [clip(1, "a table")] });
+    const own = [{ id: "L7", file: "library/7.mp4", page: "https://pixabay.com/videos/id-7/", title: "x", shows: "A table", durationSec: 9, startSec: 0 }];
+    const quota = async () => Promise.reject(Object.assign(new Error("quota"), { status: 429 }));
+    const missed: number[] = [];
+    const go = (settle: boolean) => pickFootage({ library: lib, own, choose: async () => [["1", "L7"], ["L7"]], describe: quota, scenes: at([shot, shot], [3, 3]), settle, onNote: (n) => void missed.push(n) });
+    expect((await go(false)).map((f) => f?.id ?? null)).toEqual([null, "L7"]);
+    expect(missed).toEqual([0]);
+    expect((await go(true)).map((f) => f?.id ?? null)).toEqual(["L7", "L7"]);
+  });
+  it("our own clip never starts before the moment that was picked; an online clip serves two scenes at most", async () => {
+    const own = [{ id: "L7", file: "library/7.mp4", page: "https://pixabay.com/videos/id-7/", title: "x", shows: "A table", durationSec: 12, startSec: 5 }];
+    const mine = await pickFootage({ library: null, own, describe: null, choose: async (s) => s.map(() => ["L7"]), scenes: at([shot, shot, shot], [3, 3, 3]) });
+    expect(mine.map((f) => (f && "startSec" in f ? f.startSec : null))).toEqual([5, 8.4, null]);
+    const online = await pickFootage({ library: library({ "wooden table": [clip(1, "a table", 60)] }), describe, choose: async (s) => s.map(() => ["1"]), scenes: at([shot, shot, shot], [3, 3, 3]) });
+    expect(online.map(Boolean)).toEqual([true, true, false]);
+  });
+  it("a photo fills a scene no clip fits, once", async () => {
+    const photo = { ...clip(9, "a stained table"), photo: true as const, link: "https://pixabay.com/get/g1_1280.jpg", page: "https://pixabay.com/photos/table-9/" };
+    const both = library({ "wooden table": [photo, clip(1, "a table")] });
+    expect(ids(await pickFootage({ library: both, describe, scenes: at([shot], [3]) }))).toEqual([1]);
+    const r = await pickFootage({ library: library({ "wooden table": [photo] }), describe, scenes: at([shot, shot], [3, 3]) });
+    expect(r).toEqual([{ id: "9", photo: photo.link, page: photo.page, title: photo.title }, null]);
   });
   it("leaves a scene empty rather than force a clip, and tries the wider search first", async () => {
     const asked: string[] = [];
@@ -129,12 +176,12 @@ describe("pickFootage", () => {
     const lib = library({ "wooden table": [clip(1, "a table", 2), clip(2, "beer on a table"), clip(3, "a table"), clip(4, "a table")] });
     expect(ids(await pickFootage({ library: lib, describe, scenes: at([shot], [3]), avoid: ["https://coverr.co/videos/a-3"] }))).toEqual([4]);
   });
-  it("the chooser matches by meaning, our own clips included; a clip is seen once and people are still refused", async () => {
+  it("the chooser matches by meaning, our own clips included; children are still refused", async () => {
     const lib = library({ "wooden table": [clip(1, "Reels of a tape recorder on a table"), clip(2, "Curtain moving"), clip(3, "Cold window")] });
     const own = [{ id: "L7", file: "library/7.mp4", page: "https://pixabay.com/videos/id-7/", title: "Room", shows: "Empty room", durationSec: 9, startSec: 2 }];
     let told: unknown[] = [];
-    const choose = async (...a: unknown[]) => { told = a; return [["2"], ["2", "3", "L7"], []]; };
-    const see = async (p: Buffer) => (String(p).includes("/3.") ? "A man at a window. Logo: none" : "Empty. Logo: none. A curtain.");
+    const choose = async (...a: unknown[]) => { told = a; return [["2"], ["3", "L7"], []]; };
+    const see = async (p: Buffer) => (String(p).includes("/3.") ? "A child at a window. Logo: none" : "Empty. Logo: none. A curtain.");
     const r = await pickFootage({ library: lib, own, choose, describe: see, scenes: at([shot, shot, shot], [3, 3, 3]) });
     expect(r.map((f) => f?.id ?? null)).toEqual(["2", "L7", null]);
     expect(r[1]).toMatchObject({ file: "library/7.mp4", startSec: 2 });
@@ -144,18 +191,18 @@ describe("pickFootage", () => {
     const page = "https://pixabay.com/videos/curtain-window-7/";
     const lib = library({ "wooden table": [{ ...clip(1, "x"), id: "p7", page: "https://pixabay.com/videos/id-7/" }] });
     const own = [{ id: "L7", file: "library/7.mp4", page, title: "x", shows: "x", durationSec: 9, startSec: 0 }];
-    const go = (avoid: string[]) => pickFootage({ library: lib, own, choose: async () => [["p7"], ["L7"]], describe, scenes: at([shot, shot], [3, 3]), avoid });
-    expect((await go([])).map((f) => f?.id ?? null)).toEqual(["p7", null]);
+    const go = (avoid: string[]) => pickFootage({ library: lib, own, choose: async () => [["p7"], ["L7"]], describe, scenes: at([shot, shot], [6, 6]), avoid });
+    expect((await go([])).map((f) => f?.id ?? null)).toEqual(["p7", null]); // no second piece of six seconds is left
     expect(await go(["pixabay:7"])).toEqual([null, null]);
   });
   it("without the vision model or a chooser our own clips still serve, by words", async () => {
     const own = ["A table with a stain", "A sofa"].map((shows, i) => ({ id: `L${i}`, file: `library/${i}.mp4`, page: "https://pixabay.com/videos/id-7/", title: "x", shows, durationSec: 9, startSec: 0 }));
     const broken = async () => Promise.reject(new Error("llm"));
-    expect((await pickFootage({ library: library({}), own, choose: broken, describe: null, scenes: at([shot, shot], [3, 3]) })).map((f) => f?.id ?? null)).toEqual(["L0", null]);
+    expect((await pickFootage({ library: library({}), own, choose: broken, describe: null, scenes: at([shot, { ...shot, show: ["bicycle"] }], [3, 3]) })).map((f) => f?.id ?? null)).toEqual(["L0", null]);
   });
   it("the chooser's answer is cut down to clips that were really offered", async () => {
     const llm: LlmClient = { model: "fake", complete: async () => ({ scenes: [{ line: 0, ids: ["a", "zzz", "a", "L1"] }] }) };
-    expect(await createFootageChooser(llm)([{ says: "x", picture: "y", candidates: [{ id: "a", shows: "s" }] }, { says: "x", picture: "y", candidates: [] }], [{ id: "L1", shows: "s" }])).toEqual([["a", "L1"], []]);
+    expect(await createFootageChooser(llm)([{ says: "x", picture: "y", seconds: 2, candidates: [{ id: "a", shows: "s" }] }, { says: "x", picture: "y", seconds: 2, candidates: [] }], [{ id: "L1", shows: "s" }])).toEqual([["a", "L1"], []]);
   });
   it("uses nothing it could not look at: a hiccup skips that clip, a used-up quota ends the search", async () => {
     const lib = library({ "wooden table": [clip(1, "a table"), clip(2, "a table")] });
@@ -322,14 +369,14 @@ describe("generateAdScript", () => {
       expect(kept.script.scenes[4]!.narration).toBe("쓱쓱 닦고 버리면 끝!");
     }
   });
-  it("sends a rejected script back once with the reasons, then gives up", async () => {
+  it("sends a rejected script back with the reasons, then gives up", async () => {
     const priced = { ...good, hook: "단돈 9,900원에 끝내기" };
     const ok = llm([priced, good]);
     await generateAdScript({ llm: ok.client, input, productId: 1 });
     expect(ok.users[1]).toMatch(/가격을 넣지 않습니다/);
-    const bad = llm([priced, priced, good]);
+    const bad = llm([priced, priced, priced, good]);
     await expect(generateAdScript({ llm: bad.client, input, productId: 1 })).rejects.toMatchObject({ name: "VideoScriptError" });
-    expect(bad.users).toHaveLength(2);
+    expect(bad.users).toHaveLength(3);
   });
   it("only the chosen product's own numbers may be said", async () => {
     const two = { ...input, products: [...input.products, { productId: 2, name: "가치생활 롤형 150매", isRocket: true }] };
@@ -389,5 +436,34 @@ describe("pickAdProduct", () => {
     expect(quantityConflict("도톰한 6개", "키친타올 3개")).toBe(true);
     expect(quantityConflict("250매", "키친타올 250매 12롤")).toBe(false);
     expect(quantityConflict("150매", "키친타올 대용량")).toBe(false);
+  });
+});
+
+describe("Pixabay photos", () => {
+  const hit = (id: number, over = {}) => ({ id, pageURL: `https://pixabay.com/photos/car-${id}/`, type: "photo", tags: "car, ice", webformatURL: `https://pixabay.com/get/g${id}_640.jpg`, largeImageURL: `https://pixabay.com/get/g${id}_1280.jpg`, imageWidth: 4000, imageHeight: 3000, isAiGenerated: false, ...over });
+  it("takes real photos only, asks once a day per query, and records the call before it is sent", async () => {
+    const db = await createTestDb();
+    const urls: string[] = [];
+    const fetch = async (url: string) => {
+      urls.push(url);
+      expect(await db.select().from(apiUsage)).toMatchObject([{ provider: "pixabay", endpoint: "photo-search" }]);
+      return Response.json({ hits: [hit(1), hit(2, { isAiGenerated: true }), hit(3, { type: "illustration" }), hit(4, { largeImageURL: "https://evil.kr/a.jpg" }), hit(5, { imageWidth: 640 })] });
+    };
+    const lib = createPixabayPhotos({ apiKey: "secret-key", db, fetch, now: () => NOW });
+    expect((await lib.search("Frozen car")).map((c) => [c.id, c.photo])).toEqual([["i1", true]]);
+    await lib.search("frozen car ");
+    expect(urls).toHaveLength(1);
+    const refused = createPixabayPhotos({ apiKey: "secret-key", db, fetch: async () => Promise.reject(new Error("https://pixabay.com/api/?key=secret-key")), now: () => NOW });
+    await expect(refused.search("other")).rejects.toThrow(/^(?!.*secret-key)/);
+  });
+  it("waits a moment when the site is busy, a few times", async () => {
+    const waits: number[] = [];
+    const pause = async (ms: number) => void waits.push(ms);
+    let n = 0;
+    const url = "https://pixabay.com/get/g1_1280.jpg";
+    expect(String(await readStockPhoto(url, async () => (n++ < 2 ? new Response("Rate limit exceeded", { status: 429 }) : new Response("jpg")), pause))).toBe("jpg");
+    expect(waits).toEqual([4000, 4000]);
+    await expect(readStockPhoto(url, async () => new Response("", { status: 429 }), pause)).rejects.toMatchObject({ status: 502 });
+    await expect(readStockPhoto("https://evil.kr/a.jpg", async () => new Response("x"), pause)).rejects.toMatchObject({ status: 400 });
   });
 });
