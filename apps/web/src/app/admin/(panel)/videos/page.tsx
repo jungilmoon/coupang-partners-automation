@@ -142,7 +142,7 @@ export default async function VideosPage() {
       <table className="table-admin">
         <thead>
           <tr>
-            <th>코드</th>
+            <th>번호 · 코드</th>
             <th>글</th>
             <th>상태</th>
             <th>랜딩</th>
@@ -161,7 +161,7 @@ export default async function VideosPage() {
             <tr key={v.id}>
               <td className="font-mono">
                 <Link href={`/admin/videos/${v.id}`} className="underline">
-                  {v.code}
+                  {v.id} · {v.code}
                 </Link>
               </td>
               <td>{v.postTitle}</td>

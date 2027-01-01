@@ -30,6 +30,7 @@ import { createFootageChooser, createQaClients, createReferenceClients, createRe
 import { DelayedError, Queue, Worker, type Job } from "bullmq";
 import { Redis } from "ioredis";
 import { loadRootEnv } from "./env";
+import { videoLabel } from "./jobs/shared";
 import type { JobDeps } from "./jobs";
 import { createWorkerLlm } from "./llm";
 import { ensureDefaultPrompts } from "./prompts";
@@ -223,9 +224,10 @@ for (const w of workers) {
     if (job && shouldAlertFailure({ attemptsMade: job.attemptsMade, attempts, deferred: err instanceof DelayedError })) {
       // The automation takes this one up again by itself and says so when it keeps failing.
       if (isVideoJobName(job.name) && RETRIED_STEPS.has(job.name) && (await getAutomation(db).catch(() => null))?.videoAutoCreate && (await hasOpenVideoTask(db, job.data).catch(() => null))) return;
+      const about = isVideoJobName(job.name) && (job.data.videoId || job.data.postId || job.data.socialPostId) ? `${await videoLabel(db, job.data).catch(() => "영상")}: ` : "";
       void alerter.notify({
         title: `작업 실패: ${jobLabel(job.name)}`,
-        detail: `${job.attemptsMade}회 시도 모두 실패했습니다.
+        detail: `${about}${job.attemptsMade}회 시도 모두 실패했습니다.
 ${sanitizeError(job && isReferenceJobName(job.name) ? describeReferenceError(err) : job && isVideoJobName(job.name) ? describeVideoJobError(job.name, err) : err)}
 /admin/jobs에서 기록을 확인하세요.`,
         key: `job-failed:${job.name}`,

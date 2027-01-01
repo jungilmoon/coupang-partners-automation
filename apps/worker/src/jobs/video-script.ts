@@ -28,6 +28,7 @@ import { getVideoStyleSetting, schema } from "@repo/db";
 import { generateAdScript, backupAdScript, generateVideoScript, rankAdProducts, shortName } from "@repo/video";
 import { asc, eq } from "drizzle-orm";
 import { sanitizeError } from "../sanitize";
+import { videoLabel } from "./shared";
 import type { JobDetail } from "./types";
 
 export type VideoScriptMode = "assemble" | "llm";
@@ -55,7 +56,7 @@ export interface VideoDeps {
 export async function runGenerateVideoScript(deps: VideoDeps, { postId, style, backup = false, daily = false }: { postId: number; style?: VideoStyle; backup?: boolean; daily?: boolean }): Promise<JobDetail> {
   const { db } = deps;
   const input = await loadVideoScriptInput(db, postId);
-  if (!input) throw new Error(`글 #${postId}은 발행된 글이 아니라 영상 대본을 만들 수 없습니다.`);
+  if (!input) throw new Error(`${await videoLabel(db, { postId })}: 발행된 글이 아니라 영상 대본을 만들 수 없습니다.`);
   try {
     const use = style ?? (await getVideoStyleSetting(db));
     let made: { script: VideoScript; model: string } | null = null;
@@ -83,7 +84,7 @@ async function makeAdScript(deps: VideoDeps, { postId, input, backup, daily }: {
   const fetch = deps.fetch ?? globalThis.fetch;
   const task = await hasOpenVideoTask(db, { postId });
   const last = backup || !daily || !task;
-  const tell = (detail: string) => deps.notify?.("영상에 예비 방법을 썼습니다", `글 #${postId}: ${detail}`).catch(() => undefined);
+  const tell = async (detail: string) => deps.notify?.("영상에 예비 방법을 썼습니다", `${await videoLabel(db, { postId })}: ${detail}`).catch(() => undefined);
 
   let ranked = await rankAdProducts(await listAdPhotoCandidates(db, postId), fetch);
   if (ranked.length === 0) {
