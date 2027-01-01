@@ -222,8 +222,7 @@ describe("the day's videos", () => {
     };
     /** `uploaded` other videos went public on the given day. */
     const wentPublic = async (uploaded: number, publishedAt: Date) => {
-      const [base] = (await db.select().from(schema.posts).where(eq(schema.posts.id, fryer))) as [typeof schema.posts.$inferSelect];
-      for (let i = 0; i < uploaded; i++) await db.insert(schema.posts).values({ ...base, id: undefined, slug: `other-guide-${i}`, topicId: null }).onConflictDoNothing();
+      for (let i = 0; i < uploaded; i++) await db.insert(schema.posts).values({ bodyJson: {}, type: "guide", title: `다른 글 ${i}`, slug: `other-guide-${i}`, status: "published", publishedAt }).onConflictDoNothing();
       const others = (await db.select({ id: schema.posts.id, slug: schema.posts.slug }).from(schema.posts)).filter((p) => p.slug.startsWith("other-guide-")).slice(0, uploaded);
       for (const [i, { id: postId }] of others.entries()) {
         const code = `Q${i}Q`;
