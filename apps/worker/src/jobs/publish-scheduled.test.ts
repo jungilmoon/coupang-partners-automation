@@ -217,7 +217,7 @@ describe("runPublishScheduled", () => {
     expect(detail).toMatchObject({ published: 2, skipped: 0, videosQueued: 1 });
     expect(await postById(db, earbudsId)).toMatchObject({ status: "published", publishedAt: first });
     expect(await postById(db, freshId)).toMatchObject({ status: "published", publishedAt: AFTER_SLOT });
-    expect(enqueueVideo.mock.calls).toEqual([["generate-video-script", { postId: freshId }]]);
+    expect(enqueueVideo.mock.calls).toEqual([["generate-video-script", { postId: freshId, daily: true }]]);
   });
 
   it("never publishes posts that are not scheduled", async () => {
