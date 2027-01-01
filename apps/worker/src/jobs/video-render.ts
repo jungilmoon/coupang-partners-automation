@@ -35,6 +35,7 @@ import {
   isPickedPhoto,
   readStockPhoto,
   isFinalFootageError,
+  isPassingFootageError,
   generateBackdrops,
   pickFootage,
   pickOtherProducts,
@@ -107,7 +108,7 @@ const photoWords = (page: string) => (page.split("/").filter(Boolean).pop() ?? "
 async function prepareAdAssets(
   deps: RenderDeps,
   video: NonNullable<Awaited<ReturnType<typeof getVideoForRender>>>,
-  { renderId, fresh, wait }: { renderId: string; fresh: boolean; wait: boolean },
+  { renderId, fresh, wait, patient }: { renderId: string; fresh: boolean; wait: boolean; patient: boolean },
 ): Promise<AdAssets | null> {
   const plan = video.script?.ad;
   if (!isAdStyle(video.style)) return null;
@@ -177,6 +178,12 @@ async function prepareAdAssets(
     if (refused && footage.some(Boolean)) await tell("영상 사이트 확인 필요", `${sanitizeError(refused)} ${describeFootageError(refused)}`);
     // Nothing found: the reason must reach the operator, not only the log.
     if (!footage.some(Boolean)) failure ??= refused ?? problems[0] ?? null;
+    // A site was down the whole time: worth one wait, but no more (the other site's clips are kept).
+    const outage = wait && patient ? problems.find(isPassingFootageError) : undefined;
+    if (outage) {
+      for (const i of openScenes()) waiting.add(i);
+      if (waiting.size) failure = outage;
+    }
     // "Other pictures, please", but there is no other for this scene: it keeps the one it had, if that still
     // fits its line (2027-01-01: an empty room stayed in a story about a car). Not asked = not known: kept.
     const kept = old ? openScenes().filter((i) => !(wait && waiting.has(i)) && (old!.footage[i] || old!.photos.some((p) => p.scene === i))) : [];
@@ -277,7 +284,7 @@ async function prepareAdAssets(
   return assets;
 }
 
-export async function runRenderVideo(deps: RenderDeps, { videoId, freshImages = false, wait = true }: { videoId: number; freshImages?: boolean; wait?: boolean }): Promise<JobDetail> {
+export async function runRenderVideo(deps: RenderDeps, { videoId, freshImages = false, wait = true, patient = true }: { videoId: number; freshImages?: boolean; wait?: boolean; /** First try: also wait when a footage site is down. */ patient?: boolean }): Promise<JobDetail> {
   const { db, storage } = deps;
   const video = await getVideoForRender(db, videoId);
   if (!video) throw new Error(`영상 #${videoId}을 찾을 수 없습니다.`);
@@ -291,7 +298,7 @@ export async function runRenderVideo(deps: RenderDeps, { videoId, freshImages = 
   const { previousStatus } = await startVideoRender(db, { videoId, renderId, now: deps.now() });
   try {
     const keys = videoRenderKeys(video.code);
-    const ad = await prepareAdAssets(deps, video, { renderId, fresh: freshImages, wait });
+    const ad = await prepareAdAssets(deps, video, { renderId, fresh: freshImages, wait, patient });
     const props = buildRenderProps(ad ? { ...base, style: video.style, clipScene: ad.clipScene } : base);
     // Backgrounds are a nice-to-have: without a token or within the daily cap, render without them.
     let images: Buffer[] = [];

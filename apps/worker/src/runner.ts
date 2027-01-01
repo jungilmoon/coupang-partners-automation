@@ -168,7 +168,7 @@ export async function runVideoJob(
       else {
         // The last try no longer waits: scenes that could not be checked show the product.
         const wait = !payload.settle && Boolean(deps.enqueueVideo) && (payload.waits ?? 0) < RENDER_WAITS_MAX;
-        detail = await runRenderVideo({ db, now: deps.now, notify: deps.notify, ...deps.render() }, { videoId: payload.videoId!, freshImages: payload.freshImages, wait });
+        detail = await runRenderVideo({ db, now: deps.now, notify: deps.notify, ...deps.render() }, { videoId: payload.videoId!, freshImages: payload.freshImages, wait, patient: !payload.waits });
       }
     } else {
       detail = await runGenerateVideoScript(deps, { postId: payload.postId!, style: payload.style, backup: payload.backup, daily: payload.daily });
