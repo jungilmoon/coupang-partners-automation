@@ -106,7 +106,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - 보관함 업로드는 `/api/library-upload`(operator, 90MB, 메모리에 두지 않고 R2로 흘려 보냄)입니다. 출처는 Coverr·Pexels·Pixabay 페이지 주소만 받습니다. **Pexels는 약관이 자동 수집을 금지하므로 코드나 Claude가 내려받지 않고** 사람이 사이트에서 받아 올립니다. Coverr·Pixabay는 공식 API로 골라 몇 편씩만 받습니다.
   - 사람은 국적·인종과 상관없이 나와도 됩니다(2026-12-31 운영자 결정). 어린이, 상표, 술·담배·약, 노출은 계속 뺍니다(`isUnsuitable`). 그린 화면에는 사람을 넣지 않습니다(`hasPeople`).
   - Pixabay 사진(`createPixabayPhotos`, `endpoint photo-search`, 하루 200회)은 주소가 24시간만 살아 있어서 고른 사진만 R2 `videos/{코드}/ad-scene-{i}.jpg`에 두고 `ad_assets.photos`에 출처를 남깁니다. 표시는 `STOCK_SCENE_LABEL`입니다. Pixabay의 `isLowQuality`는 "추천작이 아님"이라는 뜻이라 거르지 않습니다.
-  - 무료 한도(Cloudflare 429, 하루 상한)로 화면을 확인하지 못하면 찾은 것까지 저장하고 3시간 뒤 저절로 다시 렌더링합니다(`FootageWaitError`, `RENDER_WAITS_MAX` 12번, 마지막에는 상품 화면으로 완성). 확인하지 못한 화면은 쓰지 않습니다. 영상 사이트의 일시 오류(5xx)는 `joinFootage`가 쉬었다가 세 번까지 다시 묻고, 그래도 안 되면 첫 렌더링만 한 번 기다립니다(`patient`).
+  - 무료 한도(Cloudflare 429, 하루 상한)로 화면을 확인하지 못하면 찾은 것까지 저장하고 3시간 뒤 저절로 다시 렌더링합니다(`FootageWaitError`, `RENDER_WAITS_MAX` 12번, 마지막에는 상품 화면으로 완성). 확인하지 못한 화면은 쓰지 않습니다. 빈 장면은 `SECOND_LOOK_PROMPT`로 한 번 더, 소재·장소·해결된 모습까지 넓혀 고릅니다. 영상 사이트의 일시 오류(5xx)는 `joinFootage`가 쉬었다가 세 번까지 다시 묻고, 그래도 안 되면 첫 렌더링만 한 번 기다립니다(`patient`).
   - 영상 하나는 **상품 하나**만 다룹니다. 워커가 `pickAdProduct`로 글의 상품 사진(블라인드 제외)을 메모리로만 받아 흰 배경·윤곽·크기·선명도를 점수 매기고, 비슷하면 글의 순서를 따릅니다. 쓸 사진이 없어도 영상은 만듭니다(아래 지침).
   - **영상 제작 지침(2027-01-01 운영자 결정): 대본이나 상품 사진 때문에 영상을 못 만드는 일은 없게 합니다.**
     - 대본: 사진이 좋은 상품 → 다음 상품 → 30분마다 다시(4번 거부되거나 19시가 되면) → 예비 대본(`script/ad-backup.ts`, LLM 없음, 어떤 상품에도 맞는 "고르기 어려울 때" 이야기 12개). 손으로 누른 대본은 바로 예비 대본으로 넘어갑니다. 예비 대본에 상품의 효능을 쓰지 않습니다.
