@@ -1,6 +1,6 @@
 // The day's videos (2027-01-01): every post published today is worked on until its video is made and
 // uploaded, older posts never start by themselves, and no script or photo problem stops a video.
-import { AD_BACKUP_MODEL, VideoScriptError, VideoScriptSchema, addVideoTasks, type LlmClient } from "@repo/content";
+import { AD_BACKUP_MODEL, VideoScriptError, VideoScriptSchema, addVideoTasks, holdVideos, type LlmClient } from "@repo/content";
 import { schema, setAutomation } from "@repo/db";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -210,6 +210,68 @@ describe("the day's videos", () => {
     expect((await task()).doneAt).toBeNull();
     await run(at("21:00"));
     expect(enqueueVideo).toHaveBeenCalledWith("render-video", { videoId: (await video()).id, settle: true });
+  });
+
+  describe("finished videos that wait their turn", () => {
+    const wait = async () => {
+      await script();
+      await setVideo({ status: "in_review", videoUrl: "v.mp4", renderedAt: at("10:20"), qaJson: qa("pass") });
+      await setAutomation(db, { youtubeAutoUpload: true });
+      await db.insert(schema.socialAccounts).values({ platform: "youtube", accountName: "c", externalId: "c", tokenEnc: "x" });
+      await holdVideos(db, { videoIds: [(await video()).id], now: at("09:00") });
+    };
+    const today = async (done: boolean) => {
+      const other = (await postBySlug(db, EARBUDS)).id;
+      await db.update(schema.posts).set({ status: "published", publishedAt: at("10:00") }).where(eq(schema.posts.id, other));
+      await addVideoTasks(db, { posts: [{ postId: other, fresh: true }], now: at("10:00") });
+      if (done) await db.update(schema.videoTasks).set({ doneAt: at("11:00") }).where(eq(schema.videoTasks.postId, other));
+    };
+    const uploads = () => enqueueVideo.mock.calls.filter((c) => c[0] === "upload-youtube").length;
+
+    it("goes up once the day's own videos are done", async () => {
+      await wait();
+      await today(true);
+      await run(at("11:30"));
+      expect(uploads()).toBe(1);
+      expect((await task()).held).toBe(false);
+    });
+
+    it("waits while one of the day's own is unfinished, even at night", async () => {
+      await wait();
+      await today(false);
+      for (const t of ["11:30", "19:00", "23:30"]) await run(at(t));
+      expect(uploads()).toBe(0);
+    });
+
+    it("keeps its turn while the queue is busy or no channel is connected, and leaves the line when uploaded by hand", async () => {
+      await wait();
+      await today(true);
+      await run(at("23:30"), true);
+      expect((await task()).held).toBe(true);
+      await db.delete(schema.socialAccounts);
+      await run(at("11:30"));
+      expect((await task()).held).toBe(true);
+      await db.insert(schema.socialAccounts).values({ platform: "youtube", accountName: "c", externalId: "c", tokenEnc: "x" });
+      await db.insert(schema.socialPosts).values({ videoId: (await video()).id, platform: "youtube", caption: "c", visibility: "public", status: "published" });
+      await run(at("12:00"));
+      expect(await task()).toMatchObject({ held: false, doneAt: at("12:00") });
+      expect(uploads()).toBe(0);
+      expect(await db.select().from(schema.apiUsage).where(eq(schema.apiUsage.endpoint, "held-video"))).toHaveLength(0);
+    });
+
+    it("without publications it goes up in the evening, and only one a day", async () => {
+      await wait();
+      await run(at("18:30"));
+      expect(uploads()).toBe(0);
+      await run(at("19:00"));
+      expect(uploads()).toBe(1);
+      await holdVideos(db, { videoIds: [(await video()).id], now: at("19:05") });
+      await db.delete(schema.socialPosts);
+      await run(at("19:30"));
+      expect(uploads()).toBe(1);
+      await run(at("19:30", "2026-11-28"));
+      expect(uploads()).toBe(2);
+    });
   });
 
   describe("no script or photo problem stops a video", () => {

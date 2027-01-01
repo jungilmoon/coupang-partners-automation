@@ -1,5 +1,5 @@
 // Step 13-1d: after QA, a passed video goes to YouTube (public) when the switch is on.
-import { DISCLOSURE_TEXT, createSocialPost, saveSocialAccount, saveVideoScript, updateSocialPost } from "@repo/content";
+import { holdVideos, DISCLOSURE_TEXT, createSocialPost, saveSocialAccount, saveVideoScript, updateSocialPost } from "@repo/content";
 import { schema, setAutomation } from "@repo/db";
 import { eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
@@ -41,6 +41,18 @@ describe("autoUploadAfterQa", () => {
 
   it("does nothing while the switch is off", async () => {
     expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("off");
+    expect(enqueueVideo).not.toHaveBeenCalled();
+    expect(await posts()).toEqual([]);
+  });
+
+  it("a video that waits its turn is not uploaded, whatever its QA says", async () => {
+    await setAutomation(db, { youtubeAutoUpload: true, threadsAutoUpload: true });
+    await holdVideos(db, { videoIds: [videoId], now: NOW });
+    expect((await autoUploadAfterQa(deps(), { videoId, verdict: "pass", retried: false })).youtube).toBe("held");
+    expect(notify).not.toHaveBeenCalled();
+    // A failed one would never get its turn: a person is told.
+    await autoUploadAfterQa(deps(), { videoId, verdict: "fail", retried: false });
+    expect(notify).toHaveBeenCalledTimes(1);
     expect(enqueueVideo).not.toHaveBeenCalled();
     expect(await posts()).toEqual([]);
   });

@@ -337,10 +337,15 @@ export {
 } from "./automation";
 export {
   addVideoTasks,
+  countVideoTasksOfDay,
   hasOpenVideoTask,
+  holdVideos,
+  isVideoHeld,
+  listHeldVideos,
   listOpenVideoTasks,
   listVideoTasksForReport,
   rejectVideoTask,
+  releaseHeldVideo,
   updateVideoTask,
   type VideoTask,
 } from "./video-tasks";

@@ -3,7 +3,7 @@
 // at the step it stopped at, until it is made, checked and uploaded. Posts from before the switch was turned
 // on are never in the list, so they cannot hold up today's. Nothing starts while the video queue is busy, so
 // no step is ever queued twice.
-import { AD_BACKUP_MODEL, QaStateSchema, RENDER_STALE_MS, VideoScriptSchema, claimDailyNotice, listOpenVideoTasks, listVideoTasksForReport, updateVideoTask, type VideoTask } from "@repo/content";
+import { AD_BACKUP_MODEL, QaStateSchema, RENDER_STALE_MS, VideoScriptSchema, claimDailyNotice, countVideoTasksOfDay, listHeldVideos, listOpenVideoTasks, listVideoTasksForReport, releaseHeldVideo, updateVideoTask, type VideoTask } from "@repo/content";
 import { getAutomation, schema, type SocialPlatform } from "@repo/db";
 import { eq, inArray } from "drizzle-orm";
 import { sanitizeError } from "../sanitize";
@@ -62,6 +62,7 @@ export async function runDailyVideos(deps: JobDeps): Promise<number | null> {
   if (!automation.videoAutoCreate || !enqueueVideo) return null;
   const now = deps.now();
   try {
+    await releaseNextHeld(deps, automation, now);
     return await takeNextSteps(deps, enqueueVideo, automation, now);
   } finally {
     await reportDay(deps, now);
@@ -148,6 +149,30 @@ async function takeNextSteps(deps: JobDeps, enqueueVideo: NonNullable<JobDeps["e
       await deps.notify?.("영상 제작이 늦어지고 있습니다", `${await videoLabel(db, { postId: task.postId })}: ${STEP_NAMES[step]} 단계가 거듭 멈췄습니다${video?.error ? `(${video.error})` : ""}. 저절로 계속 다시 시도하니 따로 하실 일은 없습니다.`).catch(() => undefined);
     }
     return true;
+  }
+}
+
+/**
+ * The finished videos that wait (2027-01-01 operator decision): one a day, once the day's own are all done. On a
+ * day without publications it goes up in the evening; when the day's own are not done, tomorrow.
+ */
+async function releaseNextHeld({ db, videoQueueBusy }: JobDeps, automation: Awaited<ReturnType<typeof getAutomation>>, now: Date): Promise<void> {
+  const connected = new Set((await db.select({ platform: schema.socialAccounts.platform }).from(schema.socialAccounts)).map((a) => a.platform));
+  const on = { youtube: automation.youtubeAutoUpload, threads: automation.threadsAutoUpload, instagram: automation.instagramAutoUpload };
+  if (!UPLOADS.some((p) => on[p] && connected.has(p))) return;
+  if ((await listOpenVideoTasks(db)).length > 0) return;
+  if ((await countVideoTasksOfDay(db, now)) === 0 && kstMinutes(now) < EVENING_HOUR * 60) return;
+  // Released now = uploaded now: a busy queue could push it past midnight, next to tomorrow's.
+  if (videoQueueBusy && (await videoQueueBusy())) return;
+  for (const { video, postStatus } of await listHeldVideos(db)) {
+    if (postStatus !== "published" || nextVideoStep(video, { now, night: false }) !== "upload") continue;
+    const missing = await missingUploads(db, video.id, on);
+    // Uploaded by hand in the meantime: it leaves the line without using up the day.
+    if (missing.length === 0) await updateVideoTask(db, video.postId, { held: false, doneAt: now });
+    else if (missing.some((p) => connected.has(p as (typeof UPLOADS)[number]))) {
+      if (await claimDailyNotice(db, { now, key: "held-video" })) await releaseHeldVideo(db, { postId: video.postId, now });
+      return;
+    }
   }
 }
 

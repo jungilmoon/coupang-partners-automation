@@ -218,6 +218,13 @@
       "when": 1798796038056,
       "tag": "0030_glossy_swarm",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798808470193,
+      "tag": "0031_flashy_shaman",
+      "breakpoints": true
     }
   ]
 }

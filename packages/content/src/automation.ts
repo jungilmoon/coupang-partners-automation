@@ -118,7 +118,7 @@ export const automationPaused = (status: BudgetLine[]) => status.some((s) => s.r
 export const claimBudgetPauseNotice = (db: ContentDb, { now }: { now: Date }) => claimDailyNotice(db, { now, key: "budget-paused" });
 
 /** True the first time a notice of this kind is claimed on a KST day. */
-export async function claimDailyNotice(db: ContentDb, { now, key }: { now: Date; key: "budget-paused" | "video-report" }): Promise<boolean> {
+export async function claimDailyNotice(db: ContentDb, { now, key }: { now: Date; key: "budget-paused" | "video-report" | "held-video" }): Promise<boolean> {
   const u = schema.apiUsage;
   const marker = and(eq(u.provider, "automation"), eq(u.endpoint, key), gte(u.calledAt, kstDayStart(now)));
   const [row] = await db.select({ n: count() }).from(u).where(marker);

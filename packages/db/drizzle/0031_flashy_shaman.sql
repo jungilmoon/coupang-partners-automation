@@ -1,0 +1,1 @@
+ALTER TABLE "video_tasks" ADD COLUMN "held" boolean DEFAULT false NOT NULL;

@@ -113,6 +113,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
     - 대본: 사진이 좋은 상품 → 다음 상품 → 30분마다 다시(4번 거부되거나 19시가 되면) → 예비 대본(`script/ad-backup.ts`, LLM 없음, 어떤 상품에도 맞는 "고르기 어려울 때" 이야기 12개). 손으로 누른 대본은 바로 예비 대본으로 넘어갑니다. 예비 대본에 상품의 효능을 쓰지 않습니다.
     - 사진: 누끼 → 사진 카드 → 쿠팡 큐에서 사진 주소만 다시 찾기(`price-check`에 `postId`, `refreshProductPhotos`) → 상품 이름 카드(`AdProduct`의 `name`, 공개 전에는 "?").
     - 그날 영상(`video_tasks`, `daily-videos.ts`): 스위치가 켜진 동안 발행된 글을 적어 두고, 30분마다 `publish-scheduled` 끝에서 멈춘 단계부터 이어 합니다. 새 글이 먼저이고, 스위치를 켜기 전 글은 저절로 만들지 않습니다. 비디오 큐가 비었을 때만 움직입니다. 19시부터는 80% 자동 중지를 무시하고(각 API 상한은 그대로), 21시부터는 무료 한도를 기다리지 않습니다(`settle`). 못 끝낸 글은 이틀 더 이어 합니다. 업로드는 한 번도 시도하지 않은 플랫폼만 다시 합니다.
+    - 차례를 기다리는 영상(`video_tasks.held`, `holdVideos`): 만들어 둔 영상을 그날 영상이 모두 끝난 뒤 하루 한 편, 영상 번호 순으로 올립니다(`releaseNextHeld`). 기다리는 영상은 다시 렌더링해 QA를 통과해도 올리지 않습니다(`autoUploadAfterQa`의 `isVideoHeld`).
     - 22시 30분에 그날 결과를 텔레그램으로 한 번 보냅니다.
   - 장면은 `AD_SCENES` 7개로 고정입니다: 후킹 → 상황 → 하던 방법의 불편 → 집기 → 쓰기 → 상품 공개 → 특징(그 뒤 템플릿의 프로필 링크). 상품 이름은 상품 공개 전에 말하지 않습니다. 글자는 읽는 자막 대신 `caption`을 크고 짧은 두 줄로 넣습니다(`ad-text.ts`).
   - 대본은 Claude가 씁니다(`generateAdScript`, 초안 최대 3번 + 흐름 다듬기 1번). `script.ad.shots`에 앞 여섯 장면의 영어 검색어(`queries`), 꼭 보여야 하는 것(`show`, "table/counter"처럼 같은 뜻은 `/`), 물건과 장소만 적은 그림 설명(`picture`)이 들어갑니다. 빨간 액체는 피처럼 보여서 거부합니다. 써 본 척하는 표현은 거부합니다(`adScriptIssues`). 상품 이름 속 흔한 낱말(usb, suv, lint 등, `COMMON_NAME_WORDS`)은 상표로 보지 않습니다. AI 인물 시절 대본은 `shots`가 없어서 광고형으로 렌더링하려면 대본을 다시 만듭니다.
