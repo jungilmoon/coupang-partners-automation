@@ -337,7 +337,7 @@ export {
 } from "./automation";
 export {
   addVideoTasks,
-  countVideoTasksOfDay,
+  countVideosUploadedOfDay,
   hasOpenVideoTask,
   holdVideos,
   isVideoHeld,

@@ -62,9 +62,14 @@ export async function releaseHeldVideo(db: ContentDb, { postId, now }: { postId:
   await db.update(t).set({ held: false, day: kstDay(now), note: "차례를 기다리던 영상" }).where(and(eq(t.postId, postId), eq(t.held, true)));
 }
 
-/** Videos of this KST day, finished or not. */
-export async function countVideoTasksOfDay(db: ContentDb, now: Date): Promise<number> {
-  return (await db.select({ id: t.postId }).from(t).where(and(eq(t.day, kstDay(now)), eq(t.held, false)))).length;
+/** Videos that went public on YouTube, Threads or Instagram on this KST day. */
+export async function countVideosUploadedOfDay(db: ContentDb, now: Date): Promise<number> {
+  const p = schema.socialPosts;
+  const rows = await db
+    .selectDistinct({ id: p.videoId })
+    .from(p)
+    .where(and(inArray(p.platform, ["youtube", "threads", "instagram"]), eq(p.status, "published"), eq(p.visibility, "public"), gte(p.publishedAt, kstDayStart(now))));
+  return rows.length;
 }
 
 export async function updateVideoTask(db: ContentDb, postId: number, values: Partial<Omit<VideoTask, "postId" | "createdAt">>): Promise<void> {
