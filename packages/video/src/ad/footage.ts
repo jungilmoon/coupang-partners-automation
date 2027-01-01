@@ -226,11 +226,41 @@ export function createPixabayPhotos({ apiKey, db, fetch = globalThis.fetch, now 
   };
 }
 
-/** Several libraries as one: their answers in turns. One that is closed (limit, key) is left out; throws only when none answered. */
-export function joinFootage(libraries: FootageLibrary[]): FootageLibrary | null {
+/** The site stumbled (5xx, no answer, garbage): the same question may well be answered a moment later. */
+export const isPassingFootageError = (e: unknown) => {
+  const err = e as { name?: string; status?: number } | null;
+  return err?.name === "FootageError" ? (err.status ?? 0) >= 500 : err?.name === "TypeError" || err?.name === "TimeoutError";
+};
+const SEARCH_PAUSES_MS = [3_000, 10_000, 30_000];
+
+/**
+ * Several libraries as one: their answers in turns. One that stumbles is asked again after a pause (each time
+ * a recorded call); one that is closed (limit, key) is left out; throws only when none answered.
+ */
+export function joinFootage(libraries: FootageLibrary[], { pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms)) }: { pause?: (ms: number) => Promise<void> } = {}): FootageLibrary | null {
   if (libraries.length === 0) return null;
   const closed = new Map<FootageLibrary, unknown>();
   const problems: unknown[] = [];
+  /** Down even after the pauses: the next searches ask once, so a long outage does not hold the render up. */
+  const down = new Set<FootageLibrary>();
+  const ask = async (l: FootageLibrary, query: string) => {
+    for (const ms of down.has(l) ? [] : SEARCH_PAUSES_MS) {
+      try {
+        return await l.search(query);
+      } catch (e) {
+        if (!isPassingFootageError(e)) throw e;
+        await pause(ms);
+      }
+    }
+    try {
+      const clips = await l.search(query);
+      down.delete(l);
+      return clips;
+    } catch (e) {
+      if (isPassingFootageError(e)) down.add(l);
+      throw e;
+    }
+  };
   return {
     async search(query) {
       let failure: unknown = null;
@@ -242,7 +272,7 @@ export function joinFootage(libraries: FootageLibrary[]): FootageLibrary | null 
             return [];
           }
           try {
-            const clips = await l.search(query);
+            const clips = await ask(l, query);
             answered = true;
             return clips;
           } catch (e) {

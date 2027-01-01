@@ -318,6 +318,24 @@ describe("Pixabay and Coverr together", () => {
     expect((await joinFootage([{ picture, search: async () => [clip("a"), clip("c")] }, { picture, search: async () => [clip("b")] }])!.search("x")).map((c) => c.id)).toEqual(["a", "b", "c"]);
     expect(joinFootage([])).toBeNull();
   });
+  it("asks a stumbling site again after a pause, and during an outage only once", async () => {
+    const pauses: number[] = [];
+    const pause = async (ms: number) => void pauses.push(ms);
+    const picture = async () => Buffer.from("");
+    let asked = 0;
+    const site = (failures: number) => ({ picture, search: async () => { if (asked++ < failures) throw new FootageError(503, "HTTP 503"); return [{ id: "a" } as StockClip]; } });
+    const brief = joinFootage([site(2)], { pause })!;
+    expect(await brief.search("x")).toHaveLength(1);
+    expect(pauses).toEqual([3000, 10000]);
+    expect(brief.problems!()).toHaveLength(0);
+    asked = 0;
+    const outage = joinFootage([site(5)], { pause })!;
+    await expect(outage.search("x")).rejects.toMatchObject({ status: 503 });
+    expect(asked).toBe(4);
+    await expect(outage.search("y")).rejects.toMatchObject({ status: 503 });
+    expect(asked).toBe(5);
+    expect(await outage.search("z")).toHaveLength(1);
+  });
 });
 
 describe("generateAdScript", () => {

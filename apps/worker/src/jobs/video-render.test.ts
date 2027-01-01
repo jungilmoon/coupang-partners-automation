@@ -287,6 +287,14 @@ describe("runRenderVideo", () => {
       expect(await run({ waits: 12, ...id() }, { vision: quota })).toMatchObject({ footage: 0 });
     });
 
+    it("waits once when a footage site is down, then makes the video with what there is", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      const footage = { ...library(0), problems: () => [Object.assign(new Error("Pixabay photo search failed: HTTP 503"), { name: "FootageError", status: 503 })] };
+      const deps = { ...base(), footage, drawScenes: false };
+      await expect(runRenderVideo(deps, { videoId })).rejects.toMatchObject({ name: "FootageWaitError" });
+      expect(await runRenderVideo(deps, { videoId, patient: false })).toMatchObject({ footage: 0 });
+    });
+
     it("a refused key is named when nothing was found at all", async () => {
       await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
       const details: string[] = [];
