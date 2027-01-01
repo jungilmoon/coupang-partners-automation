@@ -61,7 +61,8 @@ export const JobPayloadSchema = z.strictObject({
 export type JobPayload = z.infer<typeof JobPayloadSchema>;
 
 const ALLOWED_IDS: Record<JobName, "topicId" | "postId" | null> = {
-  "price-check": null,
+  // With a postId: only looks up that post's product photos again.
+  "price-check": "postId",
   goldbox: null,
   "topic-suggest": null,
   "collect-products": "topicId",
@@ -76,7 +77,7 @@ export function isJobName(name: string): name is JobName {
   return (JOB_NAMES as readonly string[]).includes(name);
 }
 
-/** Validates a payload for a job: only collect-products takes topicId, only generate-drafts takes postId. */
+/** Validates a payload for a job: only collect-products takes topicId, only generate-drafts and price-check take postId. */
 export function parseJobPayload(name: JobName, raw: unknown): JobPayload {
   if (!isJobName(name)) throw new Error(`Unknown job "${String(name)}"`);
   const payload = JobPayloadSchema.parse(raw ?? {});
@@ -190,6 +191,12 @@ export const VideoJobPayloadSchema = z.strictObject({
   style: z.enum(["ad_a", "ad_b", "classic"]).optional(),
   /** render-video: draw the AI pictures again instead of reusing them. */
   freshImages: z.boolean().optional(),
+  /** generate-video-script: skip Claude and use a ready-made script. */
+  backup: z.boolean().optional(),
+  /** generate-video-script: started by the day's list, which comes back in 30 minutes: wait for a better answer before a fallback. */
+  daily: z.boolean().optional(),
+  /** render-video: no more waiting for a free limit; open scenes show the product. */
+  settle: z.boolean().optional(),
   /** render-video: how often it has waited for a free limit (set by the worker). */
   waits: z.number().int().min(1).max(RENDER_WAITS_MAX).optional(),
   /** render-video: the run this retry belongs to; an older one does nothing. */
@@ -224,6 +231,9 @@ export function parseVideoJobPayload(name: VideoJobName, raw: unknown): VideoJob
     if ((payload[key] !== undefined) !== (key === want)) throw new Error(`${name} takes only a ${want}`);
   }
   if (payload.style !== undefined && name !== "generate-video-script") throw new Error(`${name} takes no style`);
+  if (payload.backup !== undefined && name !== "generate-video-script") throw new Error(`${name} takes no backup`);
+  if (payload.daily !== undefined && name !== "generate-video-script") throw new Error(`${name} takes no daily`);
+  if (payload.settle !== undefined && name !== "render-video") throw new Error(`${name} takes no settle`);
   if (payload.freshImages !== undefined && name !== "render-video") throw new Error(`${name} takes no freshImages`);
   if (payload.waits !== undefined && name !== "render-video") throw new Error(`${name} takes no waits`);
   return payload;

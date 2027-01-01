@@ -199,7 +199,8 @@ function nameHeardRatio(caption: string, heard: string, heardLinked: string): nu
 
 // --- Report ---
 
-export const QA_VOICE_MATCH_MIN = 0.95;
+/** Operator decision 2027-01-01 (was 0.95): Whisper mishears names and endings of a voice that reads the script as written. */
+export const QA_VOICE_MATCH_MIN = 0.6;
 export const QA_NAME_MATCH_MIN = 0.8;
 export const QA_DUPLICATE_MAX = 0.5;
 const SUBTITLE_VISIBLE_MAX = SUBTITLE_MAX_CHARS + 4;
@@ -326,10 +327,10 @@ export function evaluateQa(input: QaInput, now: Date = new Date()): QaReport {
     const misread = script.scenes.flatMap((s, i) =>
       s.kind === "product" && nameHeardRatio(s.caption, heard, heardLinked) < QA_NAME_MATCH_MIN ? [i + 1] : [],
     );
-    const issues: string[] = [];
-    if (ratio < QA_VOICE_MATCH_MIN) issues.push(`대본과 일치율 ${(ratio * 100).toFixed(1)}%(기준 ${QA_VOICE_MATCH_MIN * 100}%)`);
-    if (misread.length) issues.push(`상품 이름이 들리지 않음: 장면 ${misread.join(", ")}`);
-    items.push(item("voice", issues.length ? "fail" : "pass", issues.join(", ") || `대본과 일치율 ${(ratio * 100).toFixed(1)}%`, misread));
+    // A name that was not heard is only noted: the match with the script alone decides.
+    const notes = [`대본과 일치율 ${(ratio * 100).toFixed(1)}%(기준 ${QA_VOICE_MATCH_MIN * 100}%)`];
+    if (misread.length) notes.push(`상품 이름이 들리지 않음(참고): 장면 ${misread.join(", ")}`);
+    items.push(item("voice", ratio < QA_VOICE_MATCH_MIN ? "fail" : "pass", notes.join(", "), misread));
   }
 
   // Subtitles: the same words as the narration, each line short enough to stay on screen.

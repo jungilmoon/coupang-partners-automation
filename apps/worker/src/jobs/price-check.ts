@@ -121,3 +121,30 @@ export async function runPriceCheck(deps: JobDeps, { maxProducts = 10 }: { maxPr
   if (checkedIds.length > 0 || flagged > 0) await deps.revalidate();
   return { checked: candidates.length, updated, notFound, flagged, ...(failed > 0 ? { failed } : {}) };
 }
+
+/**
+ * No photo of a post's products could be read for its video: looks their addresses up again. Only the
+ * photo is changed; prices are left to the nightly check.
+ */
+export async function refreshProductPhotos({ db, coupang }: Pick<JobDeps, "db" | "coupang">, postId: number): Promise<JobDetail> {
+  const products = await db
+    .select({ id: schema.products.id, name: schema.products.name, coupangProductId: schema.products.coupangProductId })
+    .from(schema.postProducts)
+    .innerJoin(schema.products, eq(schema.products.id, schema.postProducts.productId))
+    .where(and(eq(schema.postProducts.postId, postId), eq(schema.products.videoImageOptOut, false)))
+    .orderBy(asc(schema.postProducts.rank));
+  let photos = 0;
+  for (const p of products) {
+    try {
+      const { productData } = await coupang.search(priceCheckKeyword(p.name), { limit: 10 });
+      const hit = productData.find((x) => String(x.productId) === p.coupangProductId);
+      if (!hit) continue;
+      await db.update(schema.products).set({ imageUrl: hit.productImage }).where(eq(schema.products.id, p.id));
+      photos++;
+    } catch (e) {
+      if (!(e instanceof CoupangApiError)) throw e;
+      console.warn(`[price-check] photo of product ${p.id}: ${sanitizeError(e)}`);
+    }
+  }
+  return { checked: products.length, photos };
+}

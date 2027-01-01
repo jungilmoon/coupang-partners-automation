@@ -35,7 +35,7 @@ const NAMES: Record<AutoUploadPlatform, string> = { youtube: "유튜브", thread
 
 export async function autoUploadAfterQa(
   deps: { db: ContentDb; now: () => Date; enqueueVideo?: JobDeps["enqueueVideo"]; notify?: JobDeps["notify"]; siteHost: string },
-  { videoId, verdict, retried }: { videoId: number; verdict: "pass" | "fail" | "incomplete"; retried: boolean },
+  { videoId, verdict, retried, pastBudget = false }: { videoId: number; verdict: "pass" | "fail" | "incomplete"; retried: boolean; /** In the evening today's videos go out on what is left of the caps. */ pastBudget?: boolean },
 ): Promise<Record<AutoUploadPlatform, AutoUploadOutcome>> {
   const { db } = deps;
   const automation = await getAutomation(db);
@@ -88,20 +88,29 @@ export async function autoUploadAfterQa(
     for (const p of eligible) result[p] = o;
     return result;
   };
-  if (await automationBudgetPaused(deps)) return some("budget-paused");
+  if (!pastBudget && (await automationBudgetPaused(deps))) return some("budget-paused");
+  // A row without a job would look like an upload on its way for ever.
+  const queue = async (name: "upload-youtube" | "upload-threads" | "upload-instagram", socialPostId: number) => {
+    try {
+      await deps.enqueueVideo!(name, { socialPostId });
+    } catch (e) {
+      await db.delete(schema.socialPosts).where(eq(schema.socialPosts.id, socialPostId));
+      throw e;
+    }
+  };
   for (const platform of eligible) {
     if (platform === "youtube") {
       const { title, description, tags } = buildYoutubeText({ script: video.script, code: video.code, stock: video.stock, siteHost: deps.siteHost });
       const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title, caption: description, tags, now: deps.now() });
-      await deps.enqueueVideo("upload-youtube", { socialPostId });
+      await queue("upload-youtube", socialPostId);
     } else if (platform === "threads") {
       const caption = buildThreadsText({ script: video.script, code: video.code, stock: video.stock });
       const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title: null, caption, tags: [], now: deps.now() });
-      await deps.enqueueVideo("upload-threads", { socialPostId });
+      await queue("upload-threads", socialPostId);
     } else {
       const caption = buildInstagramCaption({ script: video.script, code: video.code, stock: video.stock });
       const socialPostId = await createSocialPost(db, { videoId, platform, visibility: "public", title: null, caption, tags: [], now: deps.now() });
-      await deps.enqueueVideo("upload-instagram", { socialPostId });
+      await queue("upload-instagram", socialPostId);
     }
     result[platform] = "queued";
   }

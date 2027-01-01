@@ -1,11 +1,12 @@
 // Every 30 min — publish approved posts whose time has come. Re-runs every check right before
 // publishing and re-checks the daily publish limit (no bulk publishing).
-import { allChecksPassed, loadDraftForReview } from "@repo/content";
+import { addVideoTasks, allChecksPassed, loadDraftForReview } from "@repo/content";
 import { getAutomation, getSettings, schema } from "@repo/db";
-import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { runAutoApprove } from "./auto-approve";
-import { automationBudgetPaused } from "./budget-guard";
+import { runDailyVideos } from "./daily-videos";
 import { kstDate } from "./shared";
+import { sanitizeError } from "../sanitize";
 import type { JobDeps, JobDetail } from "./types";
 
 export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
@@ -36,7 +37,9 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
   let publishedToday = Number(row?.n ?? 0);
 
   let published = 0;
-  const publishedIds: number[] = [];
+  // Step 12d: with the video switch on, each new publication gets its video today. It is written down in the
+  // same transaction as the publication, so no video is forgotten when a later post fails.
+  const withVideos = Boolean(deps.enqueueVideo) && due.length > 0 && (await getAutomation(db)).videoAutoCreate;
   let flagged = 0;
   let skipped = 0;
   for (const { id, firstPublishedAt } of due) {
@@ -55,39 +58,33 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
       flagged++;
       continue;
     }
-    const updated = await db
-      .update(schema.posts)
-      .set({ status: "published", publishedAt: firstPublishedAt ?? now })
-      .where(and(eq(schema.posts.id, id), eq(schema.posts.status, "scheduled")))
-      .returning({ id: schema.posts.id });
-    if (updated.length > 0) {
+    const done = await db.transaction(async (tx) => {
+      const updated = await tx
+        .update(schema.posts)
+        .set({ status: "published", publishedAt: firstPublishedAt ?? now })
+        .where(and(eq(schema.posts.id, id), eq(schema.posts.status, "scheduled")))
+        .returning({ id: schema.posts.id });
+      if (updated.length === 0) return false;
+      // A republished post keeps the finished video it has: it may already be on YouTube, Threads and Instagram.
+      const [video] = withVideos ? await tx.select({ status: schema.videos.status, url: schema.videos.videoUrl }).from(schema.videos).where(eq(schema.videos.postId, id)) : [];
+      if (withVideos && !video?.url && video?.status !== "distributed") await addVideoTasks(tx, { posts: [{ postId: id, fresh: !firstPublishedAt }], now });
+      return true;
+    });
+    if (done) {
       published++;
-      publishedIds.push(id);
       if (!firstPublishedAt) publishedToday++;
     }
   }
 
   if (published > 0 || flagged > 0) await deps.revalidate();
-  // Step 12d: the video switch starts script → voice → render → QA for each new publication.
+  // The day's videos are worked through at every run, so a step that failed is taken up again. A problem
+  // there must not fail the publications.
   let videosQueued: number | null = null;
-  if ((await getAutomation(db)).videoAutoCreate && deps.enqueueVideo) {
-    videosQueued = 0;
-    // Step 15: nothing automatic starts while a daily cap is near its limit.
-    // A republished post keeps the video it has: it may already be on YouTube, Threads and Instagram.
-    const withVideo = new Set(
-      publishedIds.length > 0
-        ? (await db.select({ postId: schema.videos.postId }).from(schema.videos).where(inArray(schema.videos.postId, publishedIds))).map((r) => r.postId)
-        : [],
-    );
-    const paused = publishedIds.length > 0 && (await automationBudgetPaused(deps));
-    for (const postId of paused ? [] : publishedIds.filter((id) => !withVideo.has(id))) {
-      try {
-        await deps.enqueueVideo("generate-video-script", { postId });
-        videosQueued++;
-      } catch (e) {
-        console.warn(`[publish-scheduled] could not queue the video of post ${postId}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
+  try {
+    videosQueued = await runDailyVideos(deps);
+  } catch (e) {
+    console.warn(`[publish-scheduled] daily videos: ${sanitizeError(e)}`);
+    await deps.notify?.("오늘의 영상 점검 오류", `${sanitizeError(e)}\n30분 뒤 다시 합니다.`).catch(() => undefined);
   }
   return {
     published,

@@ -16,10 +16,14 @@ export interface JobDeps {
   notify?: (title: string, detail: string) => Promise<void>;
   /** Step 12d: queues a video job (the video switch starts the chain on publication). */
   enqueueVideo?: (
-    name: "generate-video-script" | "generate-video-voice" | "render-video" | "upload-youtube" | "upload-threads" | "upload-instagram",
-    payload: { postId: number } | { videoId: number } | { socialPostId: number } | { videoId: number; waits: number; waitId: string },
+    name: "generate-video-script" | "generate-video-voice" | "render-video" | "qa-video" | "upload-youtube" | "upload-threads" | "upload-instagram",
+    payload: { postId: number; backup?: true; daily?: true } | { videoId: number; settle?: true } | { socialPostId: number } | { videoId: number; waits: number; waitId: string },
     options?: { delayMs: number },
   ) => Promise<void>;
+  /** Something is running or waiting its turn on the video queue (delayed jobs do not count). */
+  videoQueueBusy?: () => Promise<boolean>;
+  /** Host of the public site, for the texts of an upload. */
+  siteHost?: string;
   /** Step 14: platform clients for the daily view counts (built per run; missing keys skip the job). */
   social?: () => StatsClients;
 }

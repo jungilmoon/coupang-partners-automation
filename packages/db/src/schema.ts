@@ -525,6 +525,30 @@ export const stockClips = pgTable(
   (t) => [uniqueIndex("stock_clips_page_key").on(t.page), check("stock_clips_times", sql`${t.durationSec} > 0 and ${t.startSec} >= 0 and ${t.startSec} < ${t.durationSec}`)],
 );
 
+// The videos still to be made by the automation (2027-01-01): one row per post published while the
+// switch is on, worked through every 30 minutes until the video is made and uploaded.
+export const videoTasks = pgTable("video_tasks", {
+  postId: integer("post_id")
+    .primaryKey()
+    .references(() => posts.id, { onDelete: "cascade" }),
+  /** KST day of the publication. */
+  day: date("day", { mode: "string" }).notNull(),
+  /** First publication; false = published again without a video. Fresh posts come first. */
+  fresh: boolean("fresh").notNull().default(true),
+  /** The step last started, and how often in a row. */
+  step: text("step"),
+  tries: integer("tries").notNull().default(0),
+  nextTryAt: timestamp("next_try_at", { withTimezone: true }),
+  /** How often the script could not be written or no photo could be read. */
+  rejects: integer("rejects").notNull().default(0),
+  /** For the nightly report: a fallback that was used. */
+  note: text("note"),
+  /** Closed: made and uploaded (error null), or given up (error = why). */
+  doneAt: timestamp("done_at", { withTimezone: true }),
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // Step 14: /v landing visits, a bare count per video and KST day (no IP, user agent or cookie).
 export const videoVisits = pgTable(
   "video_visits",
