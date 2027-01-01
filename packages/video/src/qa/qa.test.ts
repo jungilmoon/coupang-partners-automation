@@ -8,6 +8,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildWav, parseWav } from "../voice/wav";
+import { answersLogo, isUnsuitable } from "@repo/content";
 import { QA_DAILY_LIMITS, createQaClients, createWorkersAiQa, isWorkersAiQuotaError, resampleTo16k } from "./workers-ai";
 
 const migrationsFolder = fileURLToPath(new URL("../../../db/drizzle", import.meta.url));
@@ -53,6 +54,33 @@ describe("QA clients on Workers AI", () => {
     expect(await uses("llama-vision")).toBe(1);
     const none = createWorkersAiQa({ accountId: "a".repeat(32), token: TOKEN, db, fetch: async () => Response.json({ result: { response: "NONE" } }), now: () => NOW });
     expect(await none.readPhotoText(Buffer.from([1]))).toBe("");
+  });
+
+  it("asks for the logo alone when the description forgot it, and only then", async () => {
+    const answers = (list: string[]) => vi.fn(async (_u: string, _i?: RequestInit) => Response.json({ result: { response: list.shift() } }));
+    const look = async (fetch: ReturnType<typeof answers>) => createWorkersAiQa({ accountId: "a".repeat(32), token: TOKEN, db, fetch, now: () => NOW }).describePicture(Buffer.from([1]));
+    const forgot = answers(["A gloved hand scrapes ice from a windshield.", "Logo: none."]);
+    const seen = await look(forgot);
+    expect(answersLogo(seen)).toBe(true);
+    expect(isUnsuitable(seen)).toBe(false);
+    expect(await uses("footage-check")).toBe(2);
+    expect(isUnsuitable(await look(answers(["An old gas pump.", "Logo: Shell."])))).toBe(true);
+    // Still no answer: the caller refuses the picture.
+    expect(answersLogo(await look(answers(["A car.", "I cannot tell."])))).toBe(false);
+    // A brand named in the description is never cleared by a later "none".
+    for (const first of ["A Shell sign above a pump.", "An empty road. * The car has an Opel badge."]) {
+      const named = answers([first, "Logo: none"]);
+      expect(answersLogo(await look(named))).toBe(false);
+      expect(named).toHaveBeenCalledTimes(1);
+    }
+    expect(isUnsuitable("Toyota car on a road.")).toBe(true);
+    const plain = answers(["The image shows a car.\n\n*   The windshield is covered in frost.\n    *   It has a wiper. The SUV is parked.", "Logo: none"]);
+    expect(answersLogo(await look(plain))).toBe(true);
+    for (const first of ["Empty.\nLogo: none\nA table.", "A child at a window."]) {
+      const once = answers([first]);
+      expect(await look(once)).toBe(first);
+      expect(once).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("explains the one-time Meta license step and other errors without the token", async () => {

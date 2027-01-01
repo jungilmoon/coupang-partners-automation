@@ -76,7 +76,7 @@ export const AUTOMATION_CAPS = Object.freeze([
   { key: "pixabay-search", label: "자료 영상 검색(Pixabay)", provider: "pixabay", endpoint: "video-search", limit: 200, period: "day" },
   { key: "photo-search", label: "자료 사진 검색(Pixabay)", provider: "pixabay", endpoint: "photo-search", limit: 200, period: "day" },
   { key: "footage-search", label: "자료 영상 검색(Coverr)", provider: "coverr", endpoint: "video-search", limit: 150, period: "day" },
-  { key: "footage-check", label: "장면 화면 확인(Cloudflare)", provider: "cf-ai", endpoint: "footage-check", limit: 180, period: "day" },
+  { key: "footage-check", label: "장면 화면 확인(Cloudflare)", provider: "cf-ai", endpoint: "footage-check", limit: 250, period: "day" },
   { key: "scene-pictures", label: "장면 그림(Cloudflare)", provider: "cf-ai", endpoint: "scene-picture", limit: 72, period: "day" },
   { key: "whisper", label: "QA 받아쓰기(Cloudflare)", provider: "cf-ai", endpoint: "whisper", limit: 30, period: "day" },
   { key: "vision", label: "QA 사진 판정(Cloudflare)", provider: "cf-ai", endpoint: "llama-vision", limit: 100, period: "day" },

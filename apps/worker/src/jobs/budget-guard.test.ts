@@ -27,7 +27,7 @@ describe("automation budget guard", () => {
     // Four ad videos a day must not trip the 80% pause (it would also stop their uploads).
     expect((4 * AD_SHOTS * 3) / FOOTAGE_DAILY_SEARCHES).toBeLessThan(0.8);
     expect(limit("scene-pictures")).toBe(SCENE_PICTURE_DAILY_LIMIT);
-    expect((4 * AD_SHOTS * (FOOTAGE_CHECKS + SCENE_PICTURE_TRIES)) / QA_DAILY_LIMITS["footage-check"]).toBeLessThan(0.8);
+    expect((4 * AD_SHOTS * (2 * FOOTAGE_CHECKS + SCENE_PICTURE_TRIES)) / QA_DAILY_LIMITS["footage-check"]).toBeLessThan(0.8);
     expect((4 * AD_SHOTS * SCENE_PICTURE_TRIES) / SCENE_PICTURE_DAILY_LIMIT).toBeLessThan(0.8);
     expect(limit("backdrops")).toBe(BACKDROP_DAILY_LIMIT);
     expect(limit("whisper")).toBe(QA_DAILY_LIMITS.whisper);

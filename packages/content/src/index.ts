@@ -219,6 +219,7 @@ export {
   isStockPictureUrl,
   isStockVideoUrl,
   answersLogo,
+  hasName,
   isPixabayPhotoPageUrl,
   isPixabayPhotoUrl,
   isUnsuitable,
