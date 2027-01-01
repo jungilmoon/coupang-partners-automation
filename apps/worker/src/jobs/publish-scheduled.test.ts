@@ -220,6 +220,16 @@ describe("runPublishScheduled", () => {
     expect(enqueueVideo.mock.calls).toEqual([["generate-video-script", { postId: freshId, daily: true }]]);
   });
 
+  it("makes no video for a republished post, even when it has none (2027-01-02)", async () => {
+    await updateSettingsRow(db, { videoAutoCreate: true });
+    await schedulePost(db, earbudsId, SLOT);
+    await db.update(schema.posts).set({ publishedAt: new Date("2026-11-20T01:00:00Z") }).where(eq(schema.posts.id, earbudsId));
+    const enqueueVideo = vi.fn(async () => undefined);
+    expect(await runPublishScheduled({ ...makeDeps(db, { now: AFTER_SLOT }), enqueueVideo })).toMatchObject({ published: 1, videosQueued: 0 });
+    expect(enqueueVideo).not.toHaveBeenCalled();
+    expect(await db.select().from(schema.videoTasks)).toEqual([]);
+  });
+
   it("never publishes posts that are not scheduled", async () => {
     // in_review and draft posts with a past scheduled_at must stay as they are.
     const camping = await postBySlug(db, "winter-camping-guide");

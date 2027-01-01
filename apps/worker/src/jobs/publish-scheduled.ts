@@ -65,9 +65,9 @@ export async function runPublishScheduled(deps: JobDeps): Promise<JobDetail> {
         .where(and(eq(schema.posts.id, id), eq(schema.posts.status, "scheduled")))
         .returning({ id: schema.posts.id });
       if (updated.length === 0) return false;
-      // A republished post keeps the finished video it has: it may already be on YouTube, Threads and Instagram.
-      const [video] = withVideos ? await tx.select({ status: schema.videos.status, url: schema.videos.videoUrl }).from(schema.videos).where(eq(schema.videos.postId, id)) : [];
-      if (withVideos && !video?.url && video?.status !== "distributed") await addVideoTasks(tx, { posts: [{ postId: id, fresh: !firstPublishedAt }], now });
+      // Only a new post gets a video (2027-01-02 operator decision). A republished one keeps what it has; a video
+      // that was still being made goes on by itself when the post is back within two days.
+      if (withVideos && !firstPublishedAt) await addVideoTasks(tx, { posts: [{ postId: id, fresh: true }], now });
       return true;
     });
     if (done) {
