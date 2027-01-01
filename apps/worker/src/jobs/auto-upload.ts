@@ -10,6 +10,7 @@ import {
   getAdminVideo,
   hasActiveSocialPost,
   hasPublishedSocialPost,
+  isVideoHeld,
   listSocialAccounts,
   type ContentDb,
 } from "@repo/content";
@@ -20,6 +21,7 @@ import { videoLabel } from "./shared";
 import type { JobDeps } from "./types";
 
 export type AutoUploadOutcome =
+  | "held"
   | "off"
   | "queued"
   | "needs-review"
@@ -48,6 +50,8 @@ export async function autoUploadAfterQa(
     for (const p of active) result[p] = o;
     return result;
   };
+  // Waiting its turn (one a day): a re-render that passes QA must not make it public now. A failed one is still told.
+  if (verdict === "pass" && (await isVideoHeld(db, videoId))) return all("held");
   // A render problem was re-queued: the next QA decides.
   if (retried) return all("re-rendering");
   const video = await getAdminVideo(db, videoId);

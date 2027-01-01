@@ -543,6 +543,8 @@ export const videoTasks = pgTable("video_tasks", {
   rejects: integer("rejects").notNull().default(0),
   /** For the nightly report: a fallback that was used. */
   note: text("note"),
+  /** A finished video that waits its turn: one a day, after the day's own videos. Not worked on until then. */
+  held: boolean("held").notNull().default(false),
   /** Closed: made and uploaded (error null), or given up (error = why). */
   doneAt: timestamp("done_at", { withTimezone: true }),
   error: text("error"),

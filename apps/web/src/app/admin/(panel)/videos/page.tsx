@@ -1,4 +1,4 @@
-import { AD_CLIP_PROVIDERS, NEW_VIDEO_STYLES, VIDEO_STYLE_LABELS, adClipConfig, agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listVideoCandidatePosts } from "@repo/content";
+import { AD_CLIP_PROVIDERS, NEW_VIDEO_STYLES, VIDEO_STYLE_LABELS, adClipConfig, agreementRate, budgetStatus, isScriptRewritable, listAdminVideos, listHeldVideos, listVideoCandidatePosts } from "@repo/content";
 import { VIDEO_STATUS_LABELS, getAutomation, getVideoStyleSetting, uploadAutomationState } from "@repo/db";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -36,7 +36,8 @@ export default async function VideosPage() {
   await requireAdmin("operator");
   await connection();
   const db = getDb();
-  const [videos, candidates, automation, agreement, budget, style] = await Promise.all([
+  const [held, videos, candidates, automation, agreement, budget, style] = await Promise.all([
+    listHeldVideos(db),
     listAdminVideos(db),
     listVideoCandidatePosts(db),
     getAutomation(db),
@@ -173,6 +174,7 @@ export default async function VideosPage() {
                 ) : (
                   <span className={`badge ${STATUS_BADGE[v.status]}`}>{VIDEO_STATUS_LABELS[v.status]}</span>
                 )}
+                {held.some((h) => h.video.id === v.id) && <p className="mt-1 text-xs text-neutral-500">업로드 차례 {held.findIndex((h) => h.video.id === v.id) + 1}번째 (그날 영상이 끝난 뒤 하루 한 편)</p>}
                 {v.error && <p className="mt-1 max-w-80 text-xs text-red-600">{v.error}</p>}
               </td>
               <td>
