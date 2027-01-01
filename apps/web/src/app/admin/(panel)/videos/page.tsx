@@ -174,7 +174,7 @@ export default async function VideosPage() {
                 ) : (
                   <span className={`badge ${STATUS_BADGE[v.status]}`}>{VIDEO_STATUS_LABELS[v.status]}</span>
                 )}
-                {held.some((h) => h.video.id === v.id) && <p className="mt-1 text-xs text-neutral-500">업로드 차례 {held.findIndex((h) => h.video.id === v.id) + 1}번째 (그날 영상이 끝난 뒤 하루 한 편)</p>}
+                {held.some((h) => h.video.id === v.id) && <p className="mt-1 text-xs text-neutral-500">업로드 차례 {held.findIndex((h) => h.video.id === v.id) + 1}번째 (그날 영상 3개가 올라간 뒤 하루 한 편)</p>}
                 {v.error && <p className="mt-1 max-w-80 text-xs text-red-600">{v.error}</p>}
               </td>
               <td>

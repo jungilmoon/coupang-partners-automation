@@ -220,7 +220,19 @@ describe("the day's videos", () => {
       await db.insert(schema.socialAccounts).values({ platform: "youtube", accountName: "c", externalId: "c", tokenEnc: "x" });
       await holdVideos(db, { videoIds: [(await video()).id], now: at("09:00") });
     };
-    const today = async (done: boolean) => {
+    /** `uploaded` other videos went public on the given day. */
+    const wentPublic = async (uploaded: number, publishedAt: Date) => {
+      for (let i = 0; i < uploaded; i++) await db.insert(schema.posts).values({ bodyJson: {}, type: "guide", title: `다른 글 ${i}`, slug: `other-guide-${i}`, status: "published", publishedAt }).onConflictDoNothing();
+      const others = (await db.select({ id: schema.posts.id, slug: schema.posts.slug }).from(schema.posts)).filter((p) => p.slug.startsWith("other-guide-")).slice(0, uploaded);
+      for (const [i, { id: postId }] of others.entries()) {
+        const code = `Q${i}Q`;
+        await db.insert(schema.videos).values({ postId, code, status: "distributed" }).onConflictDoNothing();
+        const [other] = await db.select({ id: schema.videos.id }).from(schema.videos).where(eq(schema.videos.postId, postId));
+        await db.insert(schema.socialPosts).values({ videoId: other!.id, platform: "youtube", caption: "c", visibility: "public", status: "published", publishedAt });
+      }
+    };
+    const today = async (done: boolean, uploaded = 3) => {
+      await wentPublic(uploaded, at("10:40"));
       const other = (await postBySlug(db, EARBUDS)).id;
       await db.update(schema.posts).set({ status: "published", publishedAt: at("10:00") }).where(eq(schema.posts.id, other));
       await addVideoTasks(db, { posts: [{ postId: other, fresh: true }], now: at("10:00") });
@@ -259,16 +271,36 @@ describe("the day's videos", () => {
       expect(await db.select().from(schema.apiUsage).where(eq(schema.apiUsage.endpoint, "held-video"))).toHaveLength(0);
     });
 
-    it("without publications it goes up in the evening, and only one a day", async () => {
+    it("waits on a day without three public videos, whatever the hour", async () => {
       await wait();
-      await run(at("18:30"));
+      await wentPublic(3, at("10:40", "2026-11-26"));
+      for (const t of ["11:30", "19:00", "23:30"]) await run(at(t));
+      await today(true, 2);
+      for (const t of ["11:30", "19:00", "23:30"]) await run(at(t));
       expect(uploads()).toBe(0);
+      expect((await task()).held).toBe(true);
+    });
+
+    it("does not go up before the day's posts are published, even if yesterday's videos went public after midnight", async () => {
+      await wait();
+      await wentPublic(3, at("00:40"));
+      for (const t of ["01:30", "09:30"]) await run(at(t));
+      await today(false, 0);
+      await run(at("10:00"));
+      expect(uploads()).toBe(0);
+    });
+
+    it("only one goes up a day", async () => {
+      await wait();
+      await today(true);
       await run(at("19:00"));
       expect(uploads()).toBe(1);
-      await holdVideos(db, { videoIds: [(await video()).id], now: at("19:05") });
-      await db.delete(schema.socialPosts);
+      const { id } = await video();
+      await holdVideos(db, { videoIds: [id], now: at("19:05") });
+      await db.delete(schema.socialPosts).where(eq(schema.socialPosts.videoId, id));
       await run(at("19:30"));
       expect(uploads()).toBe(1);
+      await wentPublic(3, at("10:40", "2026-11-28"));
       await run(at("19:30", "2026-11-28"));
       expect(uploads()).toBe(2);
     });

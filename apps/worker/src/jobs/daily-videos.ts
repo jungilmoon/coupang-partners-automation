@@ -3,8 +3,8 @@
 // at the step it stopped at, until it is made, checked and uploaded. Posts from before the switch was turned
 // on are never in the list, so they cannot hold up today's. Nothing starts while the video queue is busy, so
 // no step is ever queued twice.
-import { AD_BACKUP_MODEL, QaStateSchema, RENDER_STALE_MS, VideoScriptSchema, claimDailyNotice, countVideoTasksOfDay, listHeldVideos, listOpenVideoTasks, listVideoTasksForReport, releaseHeldVideo, updateVideoTask, type VideoTask } from "@repo/content";
-import { getAutomation, schema, type SocialPlatform } from "@repo/db";
+import { AD_BACKUP_MODEL, QaStateSchema, RENDER_STALE_MS, VideoScriptSchema, claimDailyNotice, countVideosUploadedOfDay, listHeldVideos, listOpenVideoTasks, listVideoTasksForReport, releaseHeldVideo, updateVideoTask, type VideoTask } from "@repo/content";
+import { getAutomation, getSettings, schema, type SocialPlatform } from "@repo/db";
 import { eq, inArray } from "drizzle-orm";
 import { sanitizeError } from "../sanitize";
 import { autoUploadAfterQa } from "./auto-upload";
@@ -153,15 +153,17 @@ async function takeNextSteps(deps: JobDeps, enqueueVideo: NonNullable<JobDeps["e
 }
 
 /**
- * The finished videos that wait (2027-01-01 operator decision): one a day, once the day's own are all done. On a
- * day without publications it goes up in the evening; when the day's own are not done, tomorrow.
+ * The finished videos that wait (2027-01-01 operator decision): one a day, only on a day on which
+ * the daily number of videos (three) went public and nothing is left to do. Otherwise it waits for the next such day.
  */
 async function releaseNextHeld({ db, videoQueueBusy }: JobDeps, automation: Awaited<ReturnType<typeof getAutomation>>, now: Date): Promise<void> {
   const connected = new Set((await db.select({ platform: schema.socialAccounts.platform }).from(schema.socialAccounts)).map((a) => a.platform));
   const on = { youtube: automation.youtubeAutoUpload, threads: automation.threadsAutoUpload, instagram: automation.instagramAutoUpload };
   if (!UPLOADS.some((p) => on[p] && connected.has(p))) return;
   if ((await listOpenVideoTasks(db)).length > 0) return;
-  if ((await countVideoTasksOfDay(db, now)) === 0 && kstMinutes(now) < EVENING_HOUR * 60) return;
+  // Yesterday's late videos may go public in the small hours: today's own, published at 10:00, still come first.
+  if (kstMinutes(now) < 10 * 60) return;
+  if ((await countVideosUploadedOfDay(db, now)) < (await getSettings(db)).dailyPublishLimit) return;
   // Released now = uploaded now: a busy queue could push it past midnight, next to tomorrow's.
   if (videoQueueBusy && (await videoQueueBusy())) return;
   for (const { video, postStatus } of await listHeldVideos(db)) {
