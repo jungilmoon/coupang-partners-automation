@@ -217,6 +217,24 @@ describe("runRenderVideo", () => {
       expect(await runRenderVideo(deps, { videoId, freshImages: true })).toMatchObject({ footage: 3 });
     });
 
+    it("other pictures asked for and none found: the old one stays only where it still fits its line", async () => {
+      await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
+      expect(await runRenderVideo({ ...base(), footage: library(2), drawScenes: false }, { videoId })).toMatchObject({ footage: 2 });
+      const asked: string[] = [];
+      const choose = async (scenes: { candidates: { id: string; shows: string }[] }[]) => {
+        asked.push(...scenes.flatMap((s) => s.candidates.map((c) => c.shows)));
+        return scenes.map((_, i) => (i === 0 ? ["before-0"] : []));
+      };
+      await again();
+      expect(await runRenderVideo({ ...base(), footage: null, drawScenes: false, choose }, { videoId, freshImages: true })).toMatchObject({ footage: 1 });
+      expect(asked).toEqual(["Clean table", "Clean table"]);
+      expect(manifestOf(storage).ad!.footage.map(Boolean)).toEqual([true, false, false, false, false, false]);
+      // Dropped for good: not back when the model cannot be asked.
+      await again();
+      const silent = async () => Promise.reject(new Error("down"));
+      expect(await runRenderVideo({ ...base(), footage: null, drawScenes: false, choose: silent }, { videoId, freshImages: true })).toMatchObject({ footage: 1 });
+    });
+
     it("never falls back to the old look: scenes without footage show the product, and that is said", async () => {
       await setVideoStyle(db, { videoId, style: "ad_a", now: NOW });
       for (const over of [{ footage: library(0) }, { footage: null }, { vision: null }, { vision: { describePicture: async () => "A child at a table. Logo: none", readPhotoText: async () => "" } }]) {

@@ -2,6 +2,7 @@
 // removed. Photos are read into memory for this check only and are never stored.
 import { fetchCoupangImage, photoFindingFromText } from "@repo/content";
 import sharp from "sharp";
+import { isFinal } from "./footage";
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -115,26 +116,50 @@ export function quantityConflict(photoText: string, name: string): boolean {
   return packs(photoText).some((p) => named.some((x) => x.unit === p.unit) && !named.some((x) => x.unit === p.unit && x.n === p.n));
 }
 
+/** Offers that end, free gifts and rankings printed on a photo: the video stays up after they are over. */
+const PROMOTION = /한정|사은품|증정|이벤트|행사|무료|최저가|\d\s*위|1\s*등|\bno\.?\s*1\b|베스트|\bbest\b|랭킹|별점|평점|리뷰|후기|[★☆⭐]|\d\s*\+\s*\d/i;
+
 /**
- * Other products of the guide for the last screen: clean photos only (they are cut out), in the
- * guide's order. A photo with a price, sale text or another pack size is left out, and so is one that
- * could not be read: nobody checks these again later.
+ * Other products of the guide for the last screen. Two or more photos on white are cut out; otherwise any
+ * photo is good enough for a card (2027-01-01: goods photographed in use left the screen empty), in the
+ * guide's order. A photo with a price, sale or promotion text or another pack size is left out, and so is
+ * one that could not be read: nobody checks these again later.
  */
 export async function pickOtherProducts(
   candidates: { productId: number; name: string; url: string }[],
   { except, max = 3, fetch, readText }: { except: number | undefined; max?: number; fetch: Fetch; readText: ((photo: Buffer) => Promise<string>) | null },
 ): Promise<string[]> {
-  const out: string[] = [];
+  if (!readText) return [];
+  let usedUp = false;
+  const readable = async (file: Buffer, name: string) => {
+    if (usedUp) return false;
+    const text = await readText(file).catch((e: unknown) => {
+      usedUp = isFinal(e);
+      return null;
+    });
+    if (text === null) return false;
+    const finding = photoFindingFromText(0, text);
+    return !("error" in finding || finding.price || finding.discount || PROMOTION.test(text) || quantityConflict(text, name));
+  };
+  const clean: string[] = [];
+  const rest: { name: string; url: string }[] = [];
+  const order = new Map(candidates.map((c, i) => [c.url, i]));
   for (const { productId, name, url } of candidates) {
-    if (out.length >= max || !readText) break;
+    if (clean.length >= max) break;
     if (productId === except) continue;
     const file = await fetchCoupangImage(url, fetch);
-    if (!file || !(await photoQuality(file))?.clean) continue;
-    const text = await readText(file).catch(() => null);
-    if (text === null) continue;
-    const finding = photoFindingFromText(0, text);
-    if ("error" in finding || finding.price || finding.discount || quantityConflict(text, name)) continue;
-    out.push(url);
+    const quality = file && (await photoQuality(file));
+    if (!file || !quality) continue;
+    if (!quality.clean) rest.push({ name, url });
+    else if (await readable(file, name)) clean.push(url);
   }
-  return out;
+  if (clean.length >= 2) return clean;
+  const out = [...clean];
+  // Fetched again rather than kept: the worker has little memory.
+  for (const { name, url } of rest) {
+    if (out.length >= max) break;
+    const file = await fetchCoupangImage(url, fetch);
+    if (file && (await readable(file, name))) out.push(url);
+  }
+  return out.sort((a, b) => order.get(a)! - order.get(b)!);
 }

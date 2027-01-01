@@ -432,6 +432,14 @@ describe("pickAdProduct", () => {
     expect(await pickOtherProducts(all, { except: 1, fetch: photos, readText: async () => texts.shift()! })).toEqual([url(5), url(6)]);
     expect(await pickOtherProducts(all, { except: 1, fetch: photos, readText: async () => { throw new Error("quota"); } })).toEqual([]);
   });
+  it("without two photos on white it takes photos of the product in use, never one with a promotion on it", async () => {
+    const all = [1, 2, 3, 4, 5].map((n) => ({ productId: n, name: `성에방지커버 ${n}호`, url: url(n) }));
+    const photos = serve({ 1: asJpg(190), 2: asJpg(190), 3: asJpg(190), 4: asJpg(255), 5: asJpg(190) });
+    expect(await pickOtherProducts(all, { except: 1, fetch: photos, readText: async () => "" })).toEqual([url(2), url(3), url(4)]);
+    // Read in this order: the one on white (4), then 2, 3, 5.
+    const texts = ["", "12월 한정 사은품 증정", "", ""];
+    expect(await pickOtherProducts(all, { except: 1, fetch: photos, readText: async () => texts.shift()! })).toEqual([url(3), url(4), url(5)]);
+  });
   it("another pack size on the photo is a conflict; a size the name does not mention is not", () => {
     expect(quantityConflict("도톰한 6개", "키친타올 3개")).toBe(true);
     expect(quantityConflict("250매", "키친타올 250매 12롤")).toBe(false);

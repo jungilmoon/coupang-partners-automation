@@ -206,7 +206,7 @@ export function AdOthers({ files }: { files: AdFiles }) {
           const s = spring({ frame: frame - 14 - i * 9, fps, config: { damping: 13, stiffness: 150 } });
           return (
             <div key={src} style={{ opacity: Math.min(1, s * 2), transform: `translateY(${(1 - s) * -150}px)` }}>
-              <AdProduct cutout={src} photo={undefined} size={size} standing={files.last !== null} />
+              <AdProduct cutout={src.endsWith(".png") ? src : undefined} photo={src} size={size} standing={files.last !== null} />
             </div>
           );
         })}

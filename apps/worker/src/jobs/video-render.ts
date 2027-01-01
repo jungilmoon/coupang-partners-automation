@@ -100,6 +100,9 @@ export function describeRenderError(e: unknown): string {
   return sanitizeError(e);
 }
 
+/** "https://pixabay.com/photos/car-windshield-travel-2595418/" → "car windshield travel". */
+const photoWords = (page: string) => (page.split("/").filter(Boolean).pop() ?? "").replace(/-?\d+$/, "").replaceAll("-", " ");
+
 /** Footage, photos (and the plan B clip) for an ad-style video; null for a video made with the old look. */
 async function prepareAdAssets(
   deps: RenderDeps,
@@ -127,7 +130,7 @@ async function prepareAdAssets(
   const footage = [...assets.footage];
   const photos = [...(assets.photos ?? [])];
   const samePlan = video.adAssets?.planHash === planHash ? video.adAssets : null;
-  const old = fresh && samePlan ? { footage: samePlan.footage.map((f, i) => f ?? samePlan.old?.footage[i] ?? null), photos: samePlan.photos ?? [] } : before?.old;
+  let old = fresh && samePlan ? { footage: samePlan.footage.map((f, i) => f ?? samePlan.old?.footage[i] ?? null), photos: samePlan.photos ?? [] } : before?.old;
   const openScenes = () => plan.shots!.flatMap((_, i) => (footage[i] || assets.pictures?.includes(i) || photos.some((p) => p.scene === i) || assets.clipScene === i ? [] : [i]));
   if (openScenes().length) {
     const starts = video.voice!.scenes.map((s) => s.startMs);
@@ -135,9 +138,10 @@ async function prepareAdAssets(
     // "Other pictures, please": not those of the last version.
     const avoid = [...(fresh ? shownFootage(video.adAssets) : []), ...(old?.footage ?? []).flatMap((f) => (f ? [footageKey(f.page)] : [])), ...(old?.photos ?? []).map((p) => footageKey(p.page))];
     const open = openScenes();
+    const own = await ownFootage(deps.db);
     const found = await pickFootage({
       library: online ?? null,
-      own: await ownFootage(deps.db),
+      own,
       describe: vision ? describe : null,
       choose: deps.choose,
       scenes: open.map((i) => ({ says: video.script!.scenes[i]!.narration, shot: plan.shots![i]!, seconds: seconds[i]! })),
@@ -173,9 +177,30 @@ async function prepareAdAssets(
     if (refused && footage.some(Boolean)) await tell("영상 사이트 확인 필요", `${sanitizeError(refused)} ${describeFootageError(refused)}`);
     // Nothing found: the reason must reach the operator, not only the log.
     if (!footage.some(Boolean)) failure ??= refused ?? problems[0] ?? null;
-    // "Other pictures, please", but there is no other for this scene: it keeps the one it had.
-    for (const i of old ? openScenes() : []) {
-      if (wait && waiting.has(i)) continue;
+    // "Other pictures, please", but there is no other for this scene: it keeps the one it had, if that still
+    // fits its line (2027-01-01: an empty room stayed in a story about a car). Not asked = not known: kept.
+    const kept = old ? openScenes().filter((i) => !(wait && waiting.has(i)) && (old!.footage[i] || old!.photos.some((p) => p.scene === i))) : [];
+    const wordsOf = (i: number) => {
+      const f = old!.footage[i];
+      return f ? (own.find((c) => c.id === f.id)?.shows ?? f.title) : photoWords(old!.photos.find((p) => p.scene === i)!.page);
+    };
+    const asked = kept.filter((i) => wordsOf(i).trim());
+    const fits = asked.length && deps.choose
+      ? await deps.choose(
+          asked.map((i) => ({
+            says: video.script!.scenes[i]!.narration,
+            picture: plan.shots![i]!.picture,
+            seconds: Math.round(seconds[i]! * 10) / 10,
+            candidates: [{ id: `before-${i}`, shows: wordsOf(i), ...(old!.footage[i] ? { length: 60 } : { photo: true as const }) }],
+          })),
+          [],
+        ).catch(() => null)
+      : null;
+    const dropped = fits ? asked.filter((_, n) => !fits[n]?.length) : [];
+    // Forgotten for good: a later render must not bring it back when the model cannot be asked.
+    if (old && dropped.length) old = { footage: old.footage.map((f, i) => (dropped.includes(i) ? null : f)), photos: old.photos.filter((p) => !dropped.includes(p.scene)) };
+    for (const i of kept) {
+      if (dropped.includes(i)) continue;
       footage[i] = old!.footage[i] ?? null;
       const photo = footage[i] ? undefined : old!.photos.find((p) => p.scene === i);
       if (photo) photos.push(photo);
