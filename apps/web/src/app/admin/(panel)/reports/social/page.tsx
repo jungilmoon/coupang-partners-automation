@@ -129,7 +129,7 @@ export default async function SocialReportPage({ searchParams }: PageProps<"/adm
                   <tr key={r.videoId} className="border-t border-neutral-200 dark:border-neutral-800">
                     <td className="py-1 pr-3 font-mono">
                       <Link href={`/admin/videos/${r.videoId}`} className="underline">
-                        {r.code}
+                        {r.videoId} · {r.code}
                       </Link>
                     </td>
                     <td className="max-w-64 truncate py-1 pr-3">{r.title}</td>

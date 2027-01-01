@@ -16,6 +16,7 @@ import {
 } from "@repo/jobs";
 import { eq } from "drizzle-orm";
 import { HANDLERS, type JobDeps, type JobDetail, type JobHandler } from "./jobs";
+import { videoLabel } from "./jobs/shared";
 import { describeReferenceError } from "@repo/video";
 import { runReferenceAnalyze, runReferenceSearch, type ReferenceDeps } from "./jobs/references";
 import { runGenerateVideoScript, type VideoDeps } from "./jobs/video-script";
@@ -185,7 +186,7 @@ export async function runVideoJob(
         );
       } catch (e) {
         console.warn(`[worker] auto-upload check failed for video ${detail.videoId}: ${sanitizeError(e)}`);
-        await deps.notify?.("자동 업로드 확인 실패", `영상 #${detail.videoId}: ${sanitizeError(e)}`).catch(() => undefined);
+        await deps.notify?.("자동 업로드 확인 실패", `${await videoLabel(db, { videoId: detail.videoId })}: ${sanitizeError(e)}`).catch(() => undefined);
       }
     }
     // Step 12d: with the video switch on, each step queues the next (the render callback queues QA).
@@ -215,7 +216,7 @@ export async function runVideoJob(
         throw queueError;
       }
       await finish({ status: "deferred", error: sanitizeError(describeVideoJobError(name, e)) });
-      if (waits === 1) await deps.notify?.("영상 제작 대기", `영상 #${payload.videoId}: ${sanitizeError(e)} 3시간마다 다시 시도합니다. 따로 하실 일은 없습니다.`).catch(() => undefined);
+      if (waits === 1) await deps.notify?.("영상 제작 대기", `${await videoLabel(db, { videoId: payload.videoId! })}: ${sanitizeError(e)} 3시간마다 다시 시도합니다. 따로 하실 일은 없습니다.`).catch(() => undefined);
       return { videoId: payload.videoId!, waiting: waits };
     }
     await finish({ status: "failed", error: sanitizeError(describeVideoJobError(name, e)) });

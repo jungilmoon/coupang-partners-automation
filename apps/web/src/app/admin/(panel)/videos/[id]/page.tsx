@@ -88,7 +88,7 @@ export default async function VideoPage({ params }: PageProps<"/admin/videos/[id
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-baseline gap-2">
-        <h1 className="text-xl font-semibold">영상 {video.code}</h1>
+        <h1 className="text-xl font-semibold">영상 {video.id}번 · {video.code}</h1>
         <span className="badge bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{VIDEO_STATUS_LABELS[video.status]}</span>
         <span className="text-xs text-neutral-500">{video.llmModel === ASSEMBLED_SCRIPT_MODEL ? "가이드 글로 조립(무료)" : (video.llmModel ?? "-")}</span>
       </div>

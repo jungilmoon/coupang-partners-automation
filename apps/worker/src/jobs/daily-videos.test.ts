@@ -10,6 +10,7 @@ import { createSeededDb, makeDeps, postBySlug, productIdsOfPost, schedulePost, w
 import { runDailyVideos } from "./daily-videos";
 import { runPublishScheduled } from "./index";
 import { refreshProductPhotos } from "./price-check";
+import { videoLabel } from "./shared";
 import { RENDER_WAITING } from "./video-render";
 import { runGenerateVideoScript } from "./video-script";
 
@@ -135,7 +136,18 @@ describe("the day's videos", () => {
     await run(at("23:00"));
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0]![0]).toBe("오늘의 영상: 1편 중 1편 완성");
-    expect(notify.mock.calls[0]![1]).toContain(`(${code}): 유튜브 올림, 상품 이름이 잘 안 들림`);
+    expect(notify.mock.calls[0]![1]).toMatch(new RegExp(`✅ ${id}번 .+\\(${code}\\): 유튜브 올림, 상품 이름이 잘 안 들림`));
+  });
+
+  it("names a video by its number, title and code, and a post without one by its title", async () => {
+    expect(await videoLabel(db, { postId: fryer })).toMatch(/^".+" 글$/);
+    await add();
+    await script();
+    const { id, code } = await video();
+    for (const by of [{ postId: fryer }, { videoId: id }]) expect(await videoLabel(db, by)).toMatch(new RegExp(`^영상 ${id}번 .+\\(${code}\\)$`));
+    const [upload] = await db.insert(schema.socialPosts).values({ videoId: id, platform: "youtube", caption: "c", visibility: "public" }).returning({ id: schema.socialPosts.id });
+    expect(await videoLabel(db, { socialPostId: upload!.id })).toContain(`영상 ${id}번`);
+    expect(await videoLabel(db, { videoId: 9999 })).toBe("영상 9999번");
   });
 
   it("does not upload a video that failed QA, and says so in the report", async () => {

@@ -15,6 +15,7 @@ import {
 } from "@repo/content";
 import { describeThreadsError, reserveDailyCall, type ThreadsClient } from "@repo/video";
 import { sanitizeError } from "../sanitize";
+import { videoLabel } from "./shared";
 import type { JobDetail } from "./types";
 
 /** Far below Threads' own limits (250 posts and 1,000 replies a rolling day). */
@@ -96,7 +97,7 @@ export async function runUploadThreads(deps: ThreadsDeps, { socialPostId }: { so
     const why = e instanceof Error && e.name === "DailyLimitError" ? "오늘 답글 한도" : describeThreadsError(e);
     await updateSocialPost(db, socialPostId, { status: "published", error: sanitizeError(`링크 답글을 달지 못했습니다(${why}).`) });
   }
-  await deps.notify?.(`스레드에 올렸습니다: ${post.code}`, url ?? `게시물 ${published.id}`).catch(() => undefined);
+  await deps.notify?.(`스레드에 올렸습니다: ${await videoLabel(db, { videoId: post.videoId })}`, url ?? `게시물 ${published.id}`).catch(() => undefined);
   return { socialPostId, videoId: post.videoId, public: 1 };
 }
 

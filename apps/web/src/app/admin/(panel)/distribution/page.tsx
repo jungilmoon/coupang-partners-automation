@@ -90,7 +90,7 @@ export default async function DistributionPage() {
               <li key={r.videoId} className="rounded border border-neutral-300 text-sm dark:border-neutral-700">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 p-3">
                   <Link href={`/admin/videos/${r.videoId}`} className="font-mono font-semibold underline">
-                    {r.code}
+                    {r.videoId} · {r.code}
                   </Link>
                   <span className="min-w-0 flex-1 truncate">{r.postTitle}</span>
                   <span className="text-xs text-neutral-500">

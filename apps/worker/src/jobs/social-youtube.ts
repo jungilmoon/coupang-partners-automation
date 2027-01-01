@@ -14,6 +14,7 @@ import {
 } from "@repo/content";
 import { describeYoutubeError, recordCall, reserveDailyCall, type ObjectStorage, type YoutubeUploader } from "@repo/video";
 import { sanitizeError } from "../sanitize";
+import { videoLabel } from "./shared";
 import type { JobDetail } from "./types";
 
 /** YouTube's default is 100 uploads a day per project; we stay far below. */
@@ -118,7 +119,7 @@ export async function runUploadYoutube(deps: YoutubeUploadDeps, { socialPostId }
     if (visibility === "public") {
       await markVideoDistributed(db, post.videoId, deps.now());
       await deps.revalidate?.().catch(() => undefined);
-      await deps.notify?.(`유튜브에 공개로 올렸습니다: ${post.code}`, `${text.title}\n${url}`).catch(() => undefined);
+      await deps.notify?.(`유튜브에 공개로 올렸습니다: ${await videoLabel(db, { videoId: post.videoId })}`, `${text.title}\n${url}`).catch(() => undefined);
     }
     return { socialPostId, videoId: post.videoId, public: visibility === "public" ? 1 : 0 };
   } catch (e) {

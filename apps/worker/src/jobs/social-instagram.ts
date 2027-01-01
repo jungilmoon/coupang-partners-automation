@@ -16,6 +16,7 @@ import {
 } from "@repo/content";
 import { describeInstagramError, reserveDailyCall, type InstagramClient } from "@repo/video";
 import { sanitizeError } from "../sanitize";
+import { videoLabel } from "./shared";
 import type { JobDetail } from "./types";
 
 /** Far below Instagram's own limit (50–100 published posts a rolling day). */
@@ -90,6 +91,6 @@ export async function runUploadInstagram(deps: InstagramDeps, { socialPostId }: 
       await updateSocialPost(db, socialPostId, { status: "published", error: sanitizeError(note) });
     }
   }
-  await deps.notify?.(`인스타그램 릴스에 올렸습니다: ${post.code}`, url ?? `게시물 ${published.id}`).catch(() => undefined);
+  await deps.notify?.(`인스타그램 릴스에 올렸습니다: ${await videoLabel(db, { videoId: post.videoId })}`, url ?? `게시물 ${published.id}`).catch(() => undefined);
   return { socialPostId, videoId: post.videoId, public: 1 };
 }

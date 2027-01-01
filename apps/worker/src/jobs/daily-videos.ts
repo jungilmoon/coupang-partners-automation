@@ -9,7 +9,7 @@ import { eq, inArray } from "drizzle-orm";
 import { sanitizeError } from "../sanitize";
 import { autoUploadAfterQa } from "./auto-upload";
 import { automationBudgetPaused } from "./budget-guard";
-import { kstDate } from "./shared";
+import { kstDate, videoLabel } from "./shared";
 import type { JobDeps } from "./types";
 import { RENDER_WAITING } from "./video-render";
 
@@ -145,7 +145,7 @@ async function takeNextSteps(deps: JobDeps, enqueueVideo: NonNullable<JobDeps["e
     const wait = step === "script" ? 30 : Math.min(240, 30 * 2 ** (tries - 1));
     await updateVideoTask(db, task.postId, { step, tries, nextTryAt: new Date(now.getTime() + (wait - 5) * MINUTE) });
     if (tries === 3 && step !== "upload") {
-      await deps.notify?.("영상 제작이 늦어지고 있습니다", `글 #${task.postId}: ${STEP_NAMES[step]} 단계가 거듭 멈췄습니다${video?.error ? `(${video.error})` : ""}. 저절로 계속 다시 시도하니 따로 하실 일은 없습니다.`).catch(() => undefined);
+      await deps.notify?.("영상 제작이 늦어지고 있습니다", `${await videoLabel(db, { postId: task.postId })}: ${STEP_NAMES[step]} 단계가 거듭 멈췄습니다${video?.error ? `(${video.error})` : ""}. 저절로 계속 다시 시도하니 따로 하실 일은 없습니다.`).catch(() => undefined);
     }
     return true;
   }
@@ -173,7 +173,8 @@ async function reportDay(deps: JobDeps, now: Date): Promise<void> {
 }
 
 function reportLine(task: VideoTask, title: string, video: Video | undefined, uploads: { videoId: number; platform: string; status: string }[]): string {
-  const name = [...title].slice(0, 24).join("");
+  const short = [...title].slice(0, 24).join("");
+  const name = video ? `${video.id}번 ${short}(${video.code})` : short;
   if (!isMade(video)) return `❌ ${name}: ${task.error ?? video?.error ?? `${STEP_NAMES[(task.step as VideoStep | null) ?? "script"]} 단계에서 기다리는 중`}${task.doneAt ? "" : " (내일 이어서 만듭니다)"}`;
   const notes: string[] = [];
   const mine = uploads.filter((u) => u.videoId === video!.id);
@@ -186,5 +187,5 @@ function reportLine(task: VideoTask, title: string, video: Video | undefined, up
   if (task.note) notes.push(task.note);
   const voice = qaOf(video!)?.items.find((i) => i.key === "voice");
   if (voice?.scenes.length) notes.push("상품 이름이 잘 안 들림(확인 권장)");
-  return `✅ ${name}(${video!.code}): ${notes.join(", ")}`;
+  return `✅ ${name}: ${notes.join(", ")}`;
 }

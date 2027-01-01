@@ -16,6 +16,7 @@ import {
 import { getAutomation, schema, type SocialPlatform } from "@repo/db";
 import { and, eq } from "drizzle-orm";
 import { automationBudgetPaused } from "./budget-guard";
+import { videoLabel } from "./shared";
 import type { JobDeps } from "./types";
 
 export type AutoUploadOutcome =
@@ -54,7 +55,7 @@ export async function autoUploadAfterQa(
   const say = (title: string, detail: string) => deps.notify?.(title, detail).catch(() => undefined);
   if (verdict !== "pass") {
     const where = active.map((p) => NAMES[p]).join("·");
-    await say(`영상 ${video.code} 확인 필요`, `QA 판정이 "${verdict === "fail" ? "실패" : "일부 확인 못함"}"이라 ${where}에 자동으로 올리지 않았습니다. /admin/videos/${videoId}에서 QA 리포트를 보고 직접 올려 주세요.`);
+    await say(`${await videoLabel(db, { videoId })} 확인 필요`, `QA 판정이 "${verdict === "fail" ? "실패" : "일부 확인 못함"}"이라 ${where}에 자동으로 올리지 않았습니다. /admin/videos/${videoId}에서 QA 리포트를 보고 직접 올려 주세요.`);
     return all("needs-review");
   }
   // The texts point at /v/<code>, which only opens for a published guide.
@@ -77,7 +78,7 @@ export async function autoUploadAfterQa(
       continue;
     }
     if (!accounts.some((a) => a.platform === platform)) {
-      await say(`영상 ${video.code} ${NAMES[platform]} 자동 업로드 못함`, `${NAMES[platform]} 계정이 연결되어 있지 않습니다. 채널 연결에서 ${NAMES[platform]} 계정을 연결하세요.`);
+      await say(`${await videoLabel(db, { videoId })} ${NAMES[platform]} 자동 업로드 못함`, `${NAMES[platform]} 계정이 연결되어 있지 않습니다. 채널 연결에서 ${NAMES[platform]} 계정을 연결하세요.`);
       result[platform] = "no-channel";
       continue;
     }

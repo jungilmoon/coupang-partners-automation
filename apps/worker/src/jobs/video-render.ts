@@ -49,6 +49,7 @@ import {
 } from "@repo/video";
 import { randomUUID } from "node:crypto";
 import { sanitizeError } from "../sanitize";
+import { videoLabel } from "./shared";
 import type { JobDetail } from "./types";
 
 export interface RenderDeps {
@@ -115,7 +116,7 @@ async function prepareAdAssets(
   if (!plan?.shots) throw new VideoStateError("예전 대본이라 장면 화면 지시가 없습니다. 대본을 다시 만드세요.");
   const keys = videoRenderKeys(video.code);
   const tell = async (title: string, detail: string) => {
-    await deps.notify?.(title, `영상 ${video.code}: ${detail}`).catch(() => undefined);
+    await deps.notify?.(title, `${await videoLabel(deps.db, { videoId: video.id })}: ${detail}`).catch(() => undefined);
   };
   const planHash = adPlanHash(plan);
   const before = !fresh && video.adAssets?.planHash === planHash ? video.adAssets : null;

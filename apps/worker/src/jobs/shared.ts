@@ -121,3 +121,16 @@ export async function refreshBasisDates(db: ContentDb, postIds: number[]): Promi
       .where(and(eq(schema.posts.id, r.postId), inArray(schema.posts.status, ["published", "scheduled", "products_collected", "draft", "in_review", "needs_update"])));
   }
 }
+
+/**
+ * How a video is named to the operator: the number of /admin/videos/<number>, the title and the code
+ * (2027-01-01). Never throws: a notice must not fail the job it is about. Post ids are shown nowhere in the admin lists, so a post without a video has its title only.
+ */
+export async function videoLabel(db: ContentDb, by: { videoId?: number; postId?: number; socialPostId?: number }): Promise<string> {
+  const { posts, videos } = schema;
+  const where = by.videoId !== undefined ? eq(videos.id, by.videoId) : by.postId !== undefined ? eq(posts.id, by.postId) : by.socialPostId !== undefined ? sql`${videos.id} = (select video_id from social_posts where id = ${by.socialPostId})` : null;
+  const [row] = where ? await db.select({ id: videos.id, code: videos.code, title: posts.title }).from(posts).leftJoin(videos, eq(videos.postId, posts.id)).where(where).catch(() => []) : [];
+  if (!row) return by.videoId !== undefined ? `영상 ${by.videoId}번` : by.socialPostId !== undefined ? "영상" : "글";
+  const title = [...row.title].slice(0, 24).join("");
+  return row.id === null ? `"${title}" 글` : `영상 ${row.id}번 ${title}(${row.code})`;
+}
