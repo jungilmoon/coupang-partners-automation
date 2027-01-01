@@ -62,7 +62,7 @@ describe("createCoverrFootage", () => {
   it("asks the official API for real, free clips, key in the header only, and caches the answer", async () => {
     const { library, calls } = make([video()]);
     expect(await library.search(" Kitchen Table ")).toEqual([
-      { id: "udn3", page: "https://coverr.co/videos/kitchen-table-udn3", title: "Kitchen table", about: "A stained table., kitchen, table", durationSec: 9.5, link: video().urls.mp4, picture: video().thumbnail },
+      { id: "udn3", page: "https://coverr.co/videos/kitchen-table-udn3", title: "Kitchen table", about: "A stained table., kitchen, table", durationSec: 9.5, link: video().urls.mp4, picture: "https://cdn.coverr.co/videos/coverr-kitchen-table-1/thumbnail?width=1280" },
     ]);
     const url = new URL(calls[0]!.url);
     expect([url.host, url.pathname, url.searchParams.get("query"), url.searchParams.get("filter")]).toEqual(["api.coverr.co", "/videos", "kitchen table", "is_ai_generated:false,is_premium:false"]);
@@ -116,6 +116,11 @@ describe("pickFootage", () => {
     const see = async (p: Buffer) => { looked++; return String(p).includes("/2.") ? `A child. ${SEEN}` : `A woman. ${SEEN}`; };
     expect(ids(await pickFootage({ library: lib, describe: see, scenes: at([shot], [3]) }))).toEqual([3]);
     expect(looked).toBe(2);
+  });
+  it("passes over a picture with a tag in it although no brand could be read", async () => {
+    const lib = library({ "wooden table": [clip(1, "stained table"), clip(2, "stained table too")] });
+    const see = async (p: Buffer) => (String(p).includes("/1.") ? "A brown spill on a wooden table. A cloth has a white tag with illegible text.\nLogo: none" : SEEN);
+    expect(ids(await pickFootage({ library: lib, describe: see, scenes: at([shot], [3]) }))).toEqual([2]);
   });
   it("one long clip serves several scenes, each with another piece, and is looked at once", async () => {
     const lib = library({ "wooden table": [clip(1, "a table", 12)] });
@@ -311,6 +316,12 @@ describe("Pixabay and Coverr together", () => {
     const db = { select: () => ({ from: () => ({ where: q }) }), insert: () => ({ values: (v: { endpoint?: string }) => { if (v.endpoint) rows.push(v); return Object.assign(Promise.resolve(), { onConflictDoUpdate: async () => undefined }); } }) } as unknown as ContentDb;
     return { rows, db };
   };
+  it("looks at the full HD preview; without a 4K file the large one is empty", async () => {
+    const empty = { url: "", width: 0, height: 0, size: 0, thumbnail: "" };
+    const hd = "https://cdn.pixabay.com/video/2017/02/26/1-205_medium.jpg";
+    const lib = createPixabayFootage({ apiKey: "k", db: usage().db, fetch: async () => Response.json({ hits: [hit(1, { videos: { large: empty, medium: file(1, { thumbnail: hd }), small: file(1) } })] }) });
+    expect(await lib.search("table")).toEqual([expect.objectContaining({ id: "p1", picture: hd })]);
+  });
   it("keeps real, sharp clips only, records the call first and never tells the key", async () => {
     const { rows, db } = usage();
     const asked: string[] = [];

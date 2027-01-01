@@ -113,6 +113,16 @@ const NO_LOGO = /\blogos?\s*:\s*["']?(?:none|n\/a|nothing|unbranded|no(?: (?:vis
 /** Without that line the model did not say whether a brand is in the picture (a cut-off answer, for one). */
 export const answersLogo = (seen: string) => /\blogos?\s*:/i.test(seen.replace(/\*/g, ""));
 
+/**
+ * A tag, label or printed words in the vision model's description (2027-01-01): it saw "a white tag with
+ * illegible text" in a sweater and still answered "Logo: none". Asked directly it denies the tag, so its own
+ * description decides. The lettering on a keyboard is no brand.
+ */
+const LETTERING =
+  /\b(?:tags?|labels?|labell?ed|lettering|letters|texts?|inscriptions?|wording|stickers?|slogans?|nameplates?|signage|signboards?|billboards?|signs?|the words?|(?:black|white|red|blue|gold|printed|illegible|small) writing|that (?:says|reads)|reads)\b/i;
+const NOT_LETTERING = /\bkey(?:s|board|boards|pad|pads)?\b[^.,;\r\n]*?\b(?:with|has|have|in|and) (?:[a-z]+ ){0,2}(?:lettering|letters|text)\b|\b(?:blank|plain|empty) (?:[a-z]+ )?(?:labels?|tags?|signs?|stickers?)\b|\bfree of [a-z]+(?: or [a-z]+)?\b|\bsigns? of\b/gi;
+export const showsLettering = (seen: string) => LETTERING.test(present(seen.replace(/\*/g, "").replace(NO_LOGO, " ")).replace(NOT_LETTERING, " "));
+
 /** "A man without a shirt": what is missing is the point, so this is read before absences are dropped. */
 const UNDRESSED = /\b(?:without|no|not wearing)(?: (?:an?|any|his|her|their))? (?:shirts?|tops?|clothes|clothing)\b/i;
 export const isUnsuitable = (text: string) => UNDRESSED.test(text) || UNSUITABLE.test(present(text.replace(/\*/g, "").replace(NO_LOGO, " ")).replace(NOT_PEOPLE, " "));

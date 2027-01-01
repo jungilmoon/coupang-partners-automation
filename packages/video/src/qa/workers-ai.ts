@@ -2,7 +2,7 @@
 // transcribes the narration (about 47 neurons per audio minute) and Llama 3.2 Vision reads the
 // text in product photos (about 30 neurons a photo) so prices and sale text can be caught. Calls are recorded in api_usage
 // before they are sent and capped per KST day. The token goes in a header only.
-import { answersLogo, hasName, isUnsuitable, r2CredentialsFromEnv, type ContentDb } from "@repo/content";
+import { answersLogo, hasName, isUnsuitable, r2CredentialsFromEnv, showsLettering, type ContentDb } from "@repo/content";
 import { reserveDailyCall } from "../references/usage";
 import { createMemoryStorage, createR2Storage, type ObjectStorage } from "../voice/clients";
 import { buildWav, parseWav } from "../voice/wav";
@@ -141,7 +141,7 @@ export function createWorkersAiQa({
       };
       const seen = await ask(DESCRIBE_PROMPT, 160);
       // Not asked again when the picture is refused anyway (without a "Logo:" line the caller refuses it).
-      return answersLogo(seen) || isUnsuitable(seen) || namesSomething(seen) ? seen : `${seen}\n${await ask(LOGO_PROMPT, 30)}`;
+      return answersLogo(seen) || isUnsuitable(seen) || showsLettering(seen) || namesSomething(seen) ? seen : `${seen}\n${await ask(LOGO_PROMPT, 30)}`;
     },
   };
 }
