@@ -35,6 +35,7 @@ const PER_PAGE = 25;
 const MAX_PICTURE_BYTES = 4 * 1024 * 1024;
 /** Clips looked at per scene (a free vision call each). */
 export const FOOTAGE_CHECKS = 3;
+const SECOND_CANDIDATES = 70;
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -438,18 +439,17 @@ export async function pickFootage({
   }
 
   let chosen: string[][] | null = null;
+  const about = (page: string) => (lately.has(footageKey(page)) ? { usedLately: true as const } : {});
+  const asLine = (s: FootageScene, pool: { clip: StockClip }[]) => ({
+    says: s.says,
+    picture: s.shot.picture,
+    seconds: Math.round(s.seconds * 10) / 10,
+    candidates: pool.map(({ clip }) => ({ id: clip.id, shows: clip.title, ...(clip.photo ? { photo: true as const } : { length: Math.round(clip.durationSec) }), ...about(clip.page) })),
+  });
+  const ownChoices = mine.map(({ id, shows, page, durationSec }) => ({ id, shows, length: Math.round(durationSec), ...about(page) }));
   if (choose && (mine.length || pools.some((p) => p.length))) {
-    const about = (page: string) => (lately.has(footageKey(page)) ? { usedLately: true as const } : {});
     try {
-      chosen = await choose(
-        scenes.map((s, i) => ({
-          says: s.says,
-          picture: s.shot.picture,
-          seconds: Math.round(s.seconds * 10) / 10,
-          candidates: pools[i]!.map(({ clip }) => ({ id: clip.id, shows: clip.title, ...(clip.photo ? { photo: true as const } : { length: Math.round(clip.durationSec) }), ...about(clip.page) })),
-        })),
-        mine.map(({ id, shows, page, durationSec }) => ({ id, shows, length: Math.round(durationSec), ...about(page) })),
-      );
+      chosen = await choose(scenes.map((s, i) => asLine(s, pools[i]!)), ownChoices);
     } catch (e) {
       onNote(0, e);
     }
@@ -459,8 +459,9 @@ export async function pickFootage({
   let blind: unknown = null;
   /** What was seen, so a clip offered for several lines is looked at once. */
   const looks = new Map<string, string>();
-  for (const [i, { shot, seconds }] of scenes.entries()) {
-    const ids = chosen?.[i] ?? [...pools[i]!.map(({ clip }) => clip.id), ...mine.filter((c) => !isUnsuitable(c.shows) && shownIn(shot, c.shows) === shot.show.length).map((c) => c.id)];
+  const firstThatHolds = async (i: number, ids: string[]): Promise<PickedFootage | null> => {
+    const { shot, seconds } = scenes[i]!;
+    const byId = (id: string) => pools[i]!.find(({ clip }) => clip.id === id) ?? pools.flat().find(({ clip }) => clip.id === id);
     let found: PickedFootage | null = null;
     let checks = FOOTAGE_CHECKS;
     for (const id of ids) {
@@ -471,7 +472,7 @@ export async function pickFootage({
         found = { id, file: ownClip.file, page: ownClip.page, title: ownClip.title, startSec: at };
         break;
       }
-      const online = pools[i]!.find(({ clip }) => clip.id === id);
+      const online = byId(id);
       if (!online) continue;
       const { clip, text } = online;
       const shown = pieces.get(footageKey(clip.page)) ?? [];
@@ -503,9 +504,29 @@ export async function pickFootage({
       break;
     }
     if (found) take(found.page, isPickedPhoto(found) ? 0 : found.startSec, seconds);
-    else if (missed.has(i)) onNote(i, missed.get(i));
-    out.push(found);
+    return found;
+  };
+  for (const [i, { shot }] of scenes.entries()) out.push(await firstThatHolds(i, chosen?.[i] ?? [...pools[i]!.map(({ clip }) => clip.id), ...mine.filter((c) => !isUnsuitable(c.shows) && shownIn(shot, c.shows) === shot.show.length).map((c) => c.id)]));
+  // Lines without a picture are asked about once more, more freely and with what was found for the other lines.
+  // Not while a used-up limit is waited for: then the better answer is still to come.
+  const usedUp = (e: unknown) => (e as { name?: string } | null)?.name === "DailyLimitError" || (e as { status?: number } | null)?.status === 429;
+  const open = blind ? [] : out.flatMap((f, i) => (f || (!settle && usedUp(missed.get(i))) ? [] : [i]));
+  if (chosen && choose && open.length) {
+    // Refused pictures and used-up clips are not offered again; each line sees its own finds first.
+    const left = ({ clip }: { clip: StockClip }) => {
+      const times = pieces.get(footageKey(clip.page))?.length ?? 0;
+      return times < (clip.photo ? 1 : ONLINE_PIECES) && (!looks.has(clip.id) || out.some((f) => f?.id === clip.id));
+    };
+    const offer = (i: number) => [...new Map([...pools[i]!, ...pools.flat()].map((c) => [c.clip.id, c])).values()].filter((c) => left(c) && (c.clip.photo || c.clip.durationSec >= scenes[i]!.seconds + 0.2)).slice(0, SECOND_CANDIDATES);
+    try {
+      const again = await choose(open.map((i) => asLine(scenes[i]!, offer(i))), ownChoices, { second: true });
+      for (const [n, i] of open.entries()) out[i] = await firstThatHolds(i, again[n] ?? []);
+    } catch (e) {
+      // The video is complete without it: nothing to wait for.
+      console.warn(`[footage] second look: ${e instanceof Error ? e.name : "failed"}`);
+    }
   }
+  for (const [i, e] of missed) if (!out[i]) onNote(i, e);
   if (failure && out.every((f) => f === null)) throw failure;
   return out;
 }

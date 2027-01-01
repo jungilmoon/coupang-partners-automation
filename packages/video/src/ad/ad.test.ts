@@ -28,6 +28,7 @@ import {
   quantityConflict,
   type FootageLibrary,
 } from ".";
+import type { ChooseFootage } from "./choose";
 import { z } from "zod";
 import { LlmAdScriptSchema, generateAdScript } from "../script/ad";
 
@@ -180,7 +181,7 @@ describe("pickFootage", () => {
     const lib = library({ "wooden table": [clip(1, "Reels of a tape recorder on a table"), clip(2, "Curtain moving"), clip(3, "Cold window")] });
     const own = [{ id: "L7", file: "library/7.mp4", page: "https://pixabay.com/videos/id-7/", title: "Room", shows: "Empty room", durationSec: 9, startSec: 2 }];
     let told: unknown[] = [];
-    const choose = async (...a: unknown[]) => { told = a; return [["2"], ["3", "L7"], []]; };
+    const choose = async (...a: unknown[]) => { if (a[2]) return [[]]; told = a; return [["2"], ["3", "L7"], []]; };
     const see = async (p: Buffer) => (String(p).includes("/3.") ? "A child at a window. Logo: none" : "Empty. Logo: none. A curtain.");
     const r = await pickFootage({ library: lib, own, choose, describe: see, scenes: at([shot, shot, shot], [3, 3, 3]) });
     expect(r.map((f) => f?.id ?? null)).toEqual(["2", "L7", null]);
@@ -199,6 +200,23 @@ describe("pickFootage", () => {
     const own = ["A table with a stain", "A sofa"].map((shows, i) => ({ id: `L${i}`, file: `library/${i}.mp4`, page: "https://pixabay.com/videos/id-7/", title: "x", shows, durationSec: 9, startSec: 0 }));
     const broken = async () => Promise.reject(new Error("llm"));
     expect((await pickFootage({ library: library({}), own, choose: broken, describe: null, scenes: at([shot, { ...shot, show: ["bicycle"] }], [3, 3]) })).map((f) => f?.id ?? null)).toEqual(["L0", null]);
+  });
+  it("lines without a picture are asked about once more, with what the other lines found", async () => {
+    const lib = library({ "wooden table": [clip(1, "a table", 9), clip(2, "a box with a brand", 9), clip(3, "a folded cloth", 9)] });
+    const see = async (p: Buffer) => (String(p).includes("2") ? "Logo: ACME. A box." : SEEN);
+    const asked: { says: string[]; ids: string[] }[] = [];
+    const choose: ChooseFootage = async (lines, _own, o) => {
+      if (!o?.second) return [["1"], ["2"]];
+      asked.push({ says: lines.map((l) => l.says), ids: lines[0]!.candidates.map((c) => c.id) });
+      return [["2", "3"]];
+    };
+    const two = at([shot, { ...shot, queries: ["nothing here"] }], [3, 3]);
+    two[1]!.says = "second line";
+    const r = await pickFootage({ library: { ...lib, picture: async (u: string) => Buffer.from(u) }, choose, describe: see, scenes: two });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.says).toEqual(["second line"]);
+    expect(asked[0]!.ids).toContain("3");
+    expect(r.map((f) => f?.id ?? null)).toEqual(["1", "3"]);
   });
   it("the chooser's answer is cut down to clips that were really offered", async () => {
     const llm: LlmClient = { model: "fake", complete: async () => ({ scenes: [{ line: 0, ids: ["a", "zzz", "a", "L1"] }] }) };
