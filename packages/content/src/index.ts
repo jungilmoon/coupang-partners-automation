@@ -142,6 +142,7 @@ export {
   listPublicVideos,
   listVideoCandidatePosts,
   loadVideoScriptInput,
+  AD_BACKUP_MODEL,
   isScriptRewritable,
   markVideoFailed,
   normalizeVideoCode,
@@ -325,6 +326,7 @@ export {
   automationPaused,
   budgetStatus,
   claimBudgetPauseNotice,
+  claimDailyNotice,
   recordDecision,
   recordDraftDecision,
   recordVideoDecision,
@@ -333,6 +335,15 @@ export {
   type DecisionKind,
   type Verdict,
 } from "./automation";
+export {
+  addVideoTasks,
+  hasOpenVideoTask,
+  listOpenVideoTasks,
+  listVideoTasksForReport,
+  rejectVideoTask,
+  updateVideoTask,
+  type VideoTask,
+} from "./video-tasks";
 export {
   TOPIC_KEYWORD_MAX,
   TopicKeywordInputError,

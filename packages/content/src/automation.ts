@@ -115,11 +115,14 @@ export async function budgetStatus(db: ContentDb, { now }: { now: Date }): Promi
 export const automationPaused = (status: BudgetLine[]) => status.some((s) => s.ratio >= BUDGET_PAUSE_RATIO);
 
 /** True the first time it is called on a KST day (the Telegram note about the pause goes out once). */
-export async function claimBudgetPauseNotice(db: ContentDb, { now }: { now: Date }): Promise<boolean> {
+export const claimBudgetPauseNotice = (db: ContentDb, { now }: { now: Date }) => claimDailyNotice(db, { now, key: "budget-paused" });
+
+/** True the first time a notice of this kind is claimed on a KST day. */
+export async function claimDailyNotice(db: ContentDb, { now, key }: { now: Date; key: "budget-paused" | "video-report" }): Promise<boolean> {
   const u = schema.apiUsage;
-  const marker = and(eq(u.provider, "automation"), eq(u.endpoint, "budget-paused"), gte(u.calledAt, kstDayStart(now)));
+  const marker = and(eq(u.provider, "automation"), eq(u.endpoint, key), gte(u.calledAt, kstDayStart(now)));
   const [row] = await db.select({ n: count() }).from(u).where(marker);
   if (Number(row?.n ?? 0) > 0) return false;
-  await db.insert(u).values({ provider: "automation", endpoint: "budget-paused", calledAt: now, status: "noted" });
+  await db.insert(u).values({ provider: "automation", endpoint: key, calledAt: now, status: "noted" });
   return true;
 }

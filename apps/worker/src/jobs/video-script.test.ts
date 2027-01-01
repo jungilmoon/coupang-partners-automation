@@ -245,10 +245,11 @@ describe("ad-style scripts (2026-12-29)", () => {
     expect((await video()).style).toBe("ad_a");
   });
 
-  it("never falls back to the old look when the ad script fails", async () => {
+  it("never falls back to the old look when Claude fails: a ready-made ad script is used", async () => {
     const llm: LlmClient = { model: "broken", complete: vi.fn(async () => Promise.reject(new Error("LLM down"))) };
-    await expect(runGenerateVideoScript({ db, llm, now: () => NOW, fetch: photos }, { postId })).rejects.toThrow("LLM down");
-    expect(await video()).toBeUndefined();
+    await runGenerateVideoScript({ db, llm, now: () => NOW, fetch: photos }, { postId });
+    expect(await video()).toMatchObject({ style: "ad_a", llmModel: "ad-backup" });
+    expect(VideoScriptSchema.parse((await video()).scriptJson).ad?.shots).toHaveLength(6);
   });
 
   it("is about one product, never one whose photo was blinded", async () => {
@@ -259,11 +260,9 @@ describe("ad-style scripts (2026-12-29)", () => {
     expect(used).toEqual([second]);
   });
 
-  it("without a usable photo no video is made, before any LLM call", async () => {
-    const llm: LlmClient = { model: "unused", complete: vi.fn() };
-    await expect(runGenerateVideoScript({ db, llm, now: () => NOW, fetch: async () => new Response("", { status: 404 }) }, { postId })).rejects.toThrow("상품 사진");
-    expect(await video()).toBeUndefined();
-    expect(llm.complete).not.toHaveBeenCalled();
+  it("without a usable photo the video is still made", async () => {
+    await runGenerateVideoScript({ db, llm: createMockLlm(), now: () => NOW, fetch: async () => new Response("", { status: 404 }) }, { postId });
+    expect(await video()).toMatchObject({ style: "ad_a", llmModel: "mock-llm" });
   });
 
   it("switches a video between plan A and B, but not a classic script to an ad", async () => {

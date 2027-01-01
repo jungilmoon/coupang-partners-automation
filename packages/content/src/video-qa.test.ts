@@ -160,13 +160,28 @@ describe("evaluateQa: five faulty videos are caught and a normal one passes (ste
     expect(failed(long)).toEqual(["spec"]);
   });
 
-  it("4. the narration does not say what the script says (misread product name)", () => {
+  it("4. the narration does not say what the script says: under 60% fails, 60% and over passes", () => {
+    const heard = (share: number) => {
+      const input = normal();
+      const letters = [...spoken.replace(/[^\p{L}\p{N}]/gu, "")];
+      input.transcript = letters.slice(0, Math.ceil(letters.length * share)).join("");
+      return input;
+    };
+    expect(failed(heard(0.55))).toEqual(["voice"]);
+    expect(evaluateQa(heard(0.55)).technicalFailure).toBe(false);
+    expect(failed(heard(0.62))).toEqual([]);
+    expect(evaluateQa(heard(0.62)).verdict).toBe("pass");
+  });
+
+  it("only notes a product name that was not heard", () => {
     const input = normal();
     input.transcript = spoken.replace("브릭글로 도톰형은", "브릭 그로 두톰 형은").replace("코멧 위생장갑은", "고맷 위생 장갑은");
     const r = evaluateQa(input);
-    expect(failed(input)).toEqual(["voice"]);
-    expect(r.items.find((i) => i.key === "voice")!.scenes).toEqual([2, 3]);
-    expect(r.technicalFailure).toBe(false);
+    const item = r.items.find((i) => i.key === "voice")!;
+    expect(r.verdict).toBe("pass");
+    expect(item.status).toBe("pass");
+    expect(item.scenes).toEqual([2, 3]);
+    expect(item.detail).toContain("상품 이름이 들리지 않음(참고): 장면 2, 3");
   });
 
   it("5. a price drawn inside a product photo", () => {
@@ -276,7 +291,7 @@ describe("product names are compared by sound", () => {
     }
   });
 
-  it("still fails a name that sounds different", () => {
+  it("still notes a name that sounds different", () => {
     expect(named("청담도리 저자극", "청담두루 저자극").scenes).toEqual([2]);
   });
 });

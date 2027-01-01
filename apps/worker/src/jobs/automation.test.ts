@@ -61,7 +61,7 @@ describe("video auto-creation switch", () => {
     const enqueueVideo = vi.fn(async () => {});
     const detail = await runPublishScheduled({ ...makeDeps(db, { now: AFTER_SLOT }), enqueueVideo });
     expect(detail).toMatchObject({ published: 1, videosQueued: 1 });
-    expect(enqueueVideo).toHaveBeenCalledWith("generate-video-script", { postId: earbudsId });
+    expect(enqueueVideo).toHaveBeenCalledWith("generate-video-script", { postId: earbudsId, daily: true });
   });
 
   it("when on, a finished script queues the voice and a finished voice queues the render", async () => {

@@ -2,9 +2,9 @@
 // Only this process calls Coupang and the LLM. Coupang jobs run one at a time (rate limit is
 // enforced per process inside CoupangClient).
 import { createAlerter } from "@repo/alerts";
-import { purgeExpiredYoutubeCache, purgeStaleReferenceMetadata } from "@repo/content";
+import { hasOpenVideoTask, purgeExpiredYoutubeCache, purgeStaleReferenceMetadata } from "@repo/content";
 import { createCoupangClientWithDb } from "@repo/coupang";
-import { createDb, getSettings } from "@repo/db";
+import { createDb, getAutomation, getSettings } from "@repo/db";
 import {
   JOB_NAMES,
   JOB_OPTIONS,
@@ -15,6 +15,7 @@ import {
   VIDEO_JOB_LABELS,
   VIDEO_QUEUE,
   isReferenceJobName,
+  enqueueJob,
   enqueueVideoJob,
   isVideoJobName,
   parseJobPayload,
@@ -81,6 +82,8 @@ async function buildDeps(): Promise<JobDeps> {
     subId: process.env.COUPANG_SUB_ID || "mock",
     notify,
     enqueueVideo,
+    videoQueueBusy: async () => Object.values(await videoQueue.getJobCounts("active", "waiting", "prioritized")).some((n) => n > 0),
+    siteHost,
     // Step 14: built per run, so missing social keys fail only the stats job.
     social: () => {
       const c = createSocialClients(process.env);
@@ -88,6 +91,16 @@ async function buildDeps(): Promise<JobDeps> {
     },
   };
 }
+
+const siteHost = (() => {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "").host || "cashpick.kr";
+  } catch {
+    return "cashpick.kr";
+  }
+})();
+/** Only read: is the video queue at rest? */
+const videoQueue = new Queue(VIDEO_QUEUE, { connection });
 
 /** Step 12d: automatic approvals are reported to the operator (Telegram; secrets masked). */
 const notify = async (title: string, detail: string) => {
@@ -134,13 +147,8 @@ async function processVideo(job: Job) {
       revalidate,
       enqueueVideo,
       notify,
-      siteHost: (() => {
-        try {
-          return new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "").host || "cashpick.kr";
-        } catch {
-          return "cashpick.kr";
-        }
-      })(),
+      siteHost,
+      refreshPhotos: (postId: number) => enqueueJob("price-check", { postId, trigger: "manual" }, { connection }),
       // Step 13-1: built per job, so missing keys fail only the upload.
       social: () => createSocialClients(process.env),
       scriptMode: videoScriptMode(process.env),
@@ -201,6 +209,7 @@ const workers = [
   new Worker(REFERENCE_QUEUE, processReference, { connection, concurrency: 1 }),
   new Worker(VIDEO_QUEUE, processVideo, { connection, concurrency: 1 }),
 ];
+const RETRIED_STEPS: ReadonlySet<string> = new Set(["generate-video-script", "generate-video-voice", "render-video", "qa-video"]);
 const jobLabel = (name: string) =>
   isReferenceJobName(name)
     ? REFERENCE_JOB_LABELS[name]
@@ -208,10 +217,12 @@ const jobLabel = (name: string) =>
       ? VIDEO_JOB_LABELS[name]
       : (JOB_SCHEDULES[name as JobName]?.label ?? name);
 for (const w of workers) {
-  w.on("failed", (job, err) => {
+  w.on("failed", async (job, err) => {
     console.error(`[worker] ${job?.name} failed (attempt ${job?.attemptsMade}): ${sanitizeError(err)}`);
     const attempts = job?.opts.attempts ?? JOB_OPTIONS.attempts;
     if (job && shouldAlertFailure({ attemptsMade: job.attemptsMade, attempts, deferred: err instanceof DelayedError })) {
+      // The automation takes this one up again by itself and says so when it keeps failing.
+      if (isVideoJobName(job.name) && RETRIED_STEPS.has(job.name) && (await getAutomation(db).catch(() => null))?.videoAutoCreate && (await hasOpenVideoTask(db, job.data).catch(() => null))) return;
       void alerter.notify({
         title: `작업 실패: ${jobLabel(job.name)}`,
         detail: `${job.attemptsMade}회 시도 모두 실패했습니다.
@@ -230,7 +241,7 @@ async function shutdown() {
   console.log("[worker] shutting down");
   clearInterval(purgeTimer);
   await Promise.all(workers.map((w) => w.close()));
-  await Promise.all(Object.values(queues).map((q) => q.close()));
+  await Promise.all([...Object.values(queues), videoQueue].map((q) => q.close()));
   await connection.quit();
   await closeDb();
   process.exit(0);

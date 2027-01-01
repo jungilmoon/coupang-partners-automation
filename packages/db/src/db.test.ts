@@ -47,6 +47,8 @@ const EXPECTED_TABLES = [
   "topic_keywords",
   "topics",
   "video_references",
+  // 2027-01-01: posts whose video the automation still has to make.
+  "video_tasks",
   // Step 14: /v visit counts (numbers only, no visitor data).
   "video_visits",
   "videos",

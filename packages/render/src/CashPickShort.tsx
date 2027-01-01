@@ -578,7 +578,7 @@ export function CashPickShort(props: ShortProps) {
               s.kind === "product" ? (
                 <AdReveal lead={revealLead(s.narration, s.caption)} name={s.caption} cutout={adCutout} photo={adPhoto} stock={viewOf(i) === "footage" || viewOf(i) === "drawn"} />
               ) : s.kind === "summary" ? (
-                <AdFeature text={s.caption} cutout={adCutout} photo={adPhoto} durationInFrames={windows[i]!.durationInFrames} />
+                <AdFeature text={s.caption} name={props.scenes.find((x) => x.kind === "product")?.caption ?? "?"} cutout={adCutout} photo={adPhoto} durationInFrames={windows[i]!.durationInFrames} />
               ) : (
                 <>
                   {viewOf(i) === "product" ? <AdStandIn cutout={adCutout} photo={adPhoto} durationInFrames={windows[i]!.durationInFrames} /> : null}

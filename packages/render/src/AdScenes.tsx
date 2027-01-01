@@ -56,8 +56,20 @@ export function AdStandIn({ cutout, photo, durationInFrames }: { cutout: string 
   );
 }
 
-/** The product without its background, outlined in white like a sticker; or the photo in a white card. */
-export function AdProduct({ cutout, photo, size, tilt = 0, standing = false }: { cutout: string | null | undefined; photo: string | undefined; size: number; tilt?: number; standing?: boolean }) {
+/** No photo of the product could be had: a card with its name, or a "?" before the reveal (the name is the answer). */
+const NAME_LINE = 9;
+function nameLines(name: string): string[] {
+  const lines: string[] = [];
+  for (const word of name.split(/\s+/)) {
+    const last = lines.at(-1);
+    if (last !== undefined && [...last, ...word].length < NAME_LINE) lines[lines.length - 1] = `${last} ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+/** The product without its background, outlined in white like a sticker; or the photo in a white card; or its name. */
+export function AdProduct({ cutout, photo, name = "?", size, tilt = 0, standing = false }: { name?: string; cutout: string | null | undefined; photo: string | undefined; size: number; tilt?: number; standing?: boolean }) {
   if (cutout && standing) {
     // As if it stood in the footage: no sticker outline, and a shadow where it touches the table.
     return (
@@ -80,7 +92,19 @@ export function AdProduct({ cutout, photo, size, tilt = 0, standing = false }: {
       </div>
     );
   }
-  if (!photo) return null;
+  if (!photo) {
+    const lines = nameLines(name);
+    const font = Math.min(...lines.map((l) => fitFont(l, size * 0.84, size * 0.5)), (size * 0.8) / lines.length / 1.2);
+    return (
+      <div style={{ width: size, height: size, borderRadius: 36, background: "#ffffff", color: "#0d2c5e", boxShadow: "0 26px 60px rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center", whiteSpace: "nowrap", lineHeight: 1.2, fontWeight: 900, fontSize: font, transform: `rotate(${tilt}deg)` }}>
+        <div>
+          {lines.map((l, i) => (
+            <div key={i}>{l}</div>
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       style={{
@@ -151,7 +175,7 @@ export function AdReveal({ lead, name, cutout, photo, stock = false }: { lead: s
         }}
       />
       <div style={{ position: "absolute", left: REVEAL.left, top: REVEAL.top, opacity: Math.min(1, s * 2), transform: standing ? `translateY(${(1 - s) * -160}px)` : `translateY(${(1 - s) * 420}px) scale(${0.5 + 0.5 * s})` }}>
-        <AdProduct cutout={cutout} photo={photo} size={REVEAL.size} tilt={(1 - s) * -10} standing={standing} />
+        <AdProduct cutout={cutout} photo={photo} size={REVEAL.size} tilt={(1 - s) * -10} standing={standing} name={name} />
       </div>
       <AdText text={{ small: lead, big: name }} top={1345} />
     </AbsoluteFill>
@@ -159,7 +183,7 @@ export function AdReveal({ lead, name, cutout, photo, stock = false }: { lead: s
 }
 
 /** One feature in huge type over navy; the product comes from where the reveal left it, up to the camera. */
-export function AdFeature({ text, cutout, photo, durationInFrames }: { text: string; cutout: string | null | undefined; photo: string | undefined; durationInFrames: number }) {
+export function AdFeature({ text, name, cutout, photo, durationInFrames }: { text: string; name: string; cutout: string | null | undefined; photo: string | undefined; durationInFrames: number }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const s = spring({ frame: frame - 6, fps, config: pop });
@@ -182,7 +206,7 @@ export function AdFeature({ text, cutout, photo, durationInFrames }: { text: str
         <AdText text={text} top={340} />
       )}
       <div style={{ position: "absolute", left: at("left"), top: at("top"), transform: `translateY(${Math.sin((frame / 15) * go) * 6}px) scale(${1 + 0.07 * push}) rotate(${-2 * go + 3 * push}deg)` }}>
-        <AdProduct cutout={cutout} photo={photo} size={at("size")} />
+        <AdProduct cutout={cutout} photo={photo} size={at("size")} name={name} />
       </div>
     </AbsoluteFill>
   );

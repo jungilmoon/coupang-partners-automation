@@ -145,12 +145,14 @@ describe("parseJobPayload", () => {
     expect(() => parseJobPayload("collect-products", { trigger: "manual", postId: 1 })).toThrow();
   });
 
-  it("generate-drafts accepts an optional postId only", () => {
+  it("generate-drafts and price-check accept an optional postId only", () => {
+    expect(parseJobPayload("price-check", { trigger: "manual", postId: 2 })).toEqual({ trigger: "manual", postId: 2 });
+    expect(() => parseJobPayload("price-check", { trigger: "manual", topicId: 1 })).toThrow();
     expect(parseJobPayload("generate-drafts", { trigger: "manual", postId: 2 })).toEqual({ trigger: "manual", postId: 2 });
     expect(() => parseJobPayload("generate-drafts", { trigger: "manual", topicId: 1 })).toThrow();
   });
 
-  it.each(["price-check", "goldbox", "topic-suggest", "publish-scheduled", "sync-reports"] as const)(
+  it.each(["goldbox", "topic-suggest", "publish-scheduled", "sync-reports"] as const)(
     "%s accepts neither topicId nor postId",
     (name) => {
       expect(() => parseJobPayload(name, { trigger: "manual", topicId: 1 })).toThrow();

@@ -91,20 +91,29 @@ export async function photoQuality(file: Buffer): Promise<PhotoQuality | null> {
 
 const TIE = 10;
 
+/** Products whose photo could be read, the best photo first (photos about as good keep the guide's order). */
+export async function rankAdProducts(candidates: { productId: number; url: string }[], fetch: Fetch): Promise<{ productId: number; clean: boolean }[]> {
+  const left: { productId: number; clean: boolean; score: number }[] = [];
+  for (const { productId, url } of candidates) {
+    const file = await fetchCoupangImage(url, fetch);
+    if (file) left.push({ productId, ...((await photoQuality(file)) ?? { clean: false, score: 0 }) });
+  }
+  const out: { productId: number; clean: boolean }[] = [];
+  while (left.length) {
+    const best = left.reduce((b, c) => (c.score > b.score + TIE ? c : b));
+    left.splice(left.indexOf(best), 1);
+    out.push({ productId: best.productId, clean: best.clean });
+  }
+  return out;
+}
+
 /**
  * The product with the best photo; photos about as good (within TIE points) keep the guide's order.
  * null when no photo can be used at all. A photo that only shows as a card (no clean cut-out) is used
  * when nothing better exists.
  */
 export async function pickAdProduct(candidates: { productId: number; url: string }[], fetch: Fetch): Promise<{ productId: number; clean: boolean } | null> {
-  let best: { productId: number; clean: boolean; score: number } | null = null;
-  for (const { productId, url } of candidates) {
-    const file = await fetchCoupangImage(url, fetch);
-    if (!file) continue;
-    const q = (await photoQuality(file)) ?? { clean: false, score: 0 };
-    if (!best || q.score > best.score + TIE) best = { productId, ...q };
-  }
-  return best && { productId: best.productId, clean: best.clean };
+  return (await rankAdProducts(candidates, fetch))[0] ?? null;
 }
 
 const PACK = /(\d+)\s*(개입|개|매|롤|팩|장|입|켤레|병|봉|p|ea)(?![a-z가-힣])/gi;

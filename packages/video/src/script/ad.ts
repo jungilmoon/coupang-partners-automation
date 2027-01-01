@@ -121,7 +121,8 @@ export function buildAdScriptUserMessage(input: VideoScriptInput, product: Produ
   ].join("\n");
 }
 
-function shortName(input: VideoScriptInput, product: Product): string {
+/** The name as shown on screen. */
+export function shortName(input: VideoScriptInput, product: Product): string {
   const names = spokenProductNames(input.products.map((p) => p.name), input.post.title);
   return [...names[input.products.indexOf(product)]!].slice(0, 24).join("").trim();
 }

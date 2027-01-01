@@ -2,7 +2,7 @@ import type { JobName, JobPayload } from "@repo/jobs";
 import { runCollectProducts } from "./collect-products";
 import { runGenerateDrafts } from "./generate-drafts";
 import { runGoldbox } from "./goldbox";
-import { runPriceCheck } from "./price-check";
+import { refreshProductPhotos, runPriceCheck } from "./price-check";
 import { runPublishScheduled } from "./publish-scheduled";
 import { runPerformanceWeekly, runSocialStats } from "./social-stats";
 import { runSyncReports } from "./sync-reports";
@@ -16,7 +16,7 @@ export type JobHandler = (deps: JobDeps, payload: JobPayload) => Promise<JobDeta
 
 /** Job name → handler. Payload ids are only used by the two jobs that accept them. */
 export const HANDLERS: Record<JobName, JobHandler> = {
-  "price-check": (deps) => runPriceCheck(deps),
+  "price-check": (deps, { postId }) => (postId === undefined ? runPriceCheck(deps) : refreshProductPhotos(deps, postId)),
   goldbox: (deps) => runGoldbox(deps),
   "topic-suggest": (deps) => runTopicSuggest(deps),
   "collect-products": (deps, p) => runCollectProducts(deps, p.topicId !== undefined ? { topicId: p.topicId } : {}),

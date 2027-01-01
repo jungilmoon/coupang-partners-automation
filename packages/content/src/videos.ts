@@ -220,10 +220,12 @@ const v = schema.videos;
 const REWRITABLE: readonly VideoStatus[] = ["script", "failed", "in_review"];
 export const isScriptRewritable = (status: VideoStatus) => REWRITABLE.includes(status);
 const CODE_ATTEMPTS = 20;
+/** llm_model of a ready-made ad script (no LLM call). */
+export const AD_BACKUP_MODEL = "ad-backup";
 
 /** Stores a script: a new video gets a fresh code; a script/failed video is rewritten in place. */
 /** Step 14: the hook's origin, so hook types can be compared once there is more than one. */
-const hookTypeOf = (model: string) => (model === "guide-assembly" ? "assembled" : "llm");
+const hookTypeOf = (model: string) => (model === "guide-assembly" || model === AD_BACKUP_MODEL ? "assembled" : "llm");
 
 export async function saveVideoScript(
   db: ContentDb,
