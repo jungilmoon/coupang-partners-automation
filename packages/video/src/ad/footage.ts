@@ -14,6 +14,7 @@ import {
   isStockVideoUrl,
   isScenePicturePrompt,
   answersLogo,
+  showsLettering,
   isUnsuitable,
   hasPeople,
   scenePicturePrompt,
@@ -110,7 +111,7 @@ export function createCoverrFootage({ apiKey, db, fetch = globalThis.fetch, now 
   return {
     async search(query) {
       const q = query.trim().toLowerCase();
-      const cacheKey = `coverr:real:${q}`;
+      const cacheKey = `coverr:real2:${q}`;
       const cached = await readCache<StockClip[]>(db, cacheKey, now());
       if (cached) return cached;
       await reserveDailyCall(db, { provider: FOOTAGE_PROVIDER, endpoint: "video-search", limit: FOOTAGE_DAILY_SEARCHES, now: now() });
@@ -131,7 +132,7 @@ export function createCoverrFootage({ apiKey, db, fetch = globalThis.fetch, now 
         const link = v.urls?.mp4 ?? "";
         // Most clips lie on their side: the middle is cut out, so a small file would look soft.
         if (v.is_premium || v.is_ai_generated || (v.max_height ?? 0) < 1080 || !isStockVideoUrl(link) || !isStockPageUrl(page) || !isStockPictureUrl(v.thumbnail)) return [];
-        return [{ id: v.id, page, title: v.title.trim().slice(0, 100), about: [v.description ?? "", ...(v.tags ?? [])].join(", "), durationSec: v.duration, link, picture: v.thumbnail }];
+        return [{ id: v.id, page, title: v.title.trim().slice(0, 100), about: [v.description ?? "", ...(v.tags ?? [])].join(", "), durationSec: v.duration, link, picture: v.thumbnail.replace(/([?&]width=)\d+/, (_, name: string) => `${name}1280`) }];
       });
       await writeCache(db, cacheKey, clips, new Date(now().getTime() + CACHE_MS));
       return clips;
@@ -167,7 +168,7 @@ export function createPixabayFootage({ apiKey, db, fetch = globalThis.fetch, now
   return {
     async search(query) {
       const q = query.trim().toLowerCase();
-      const cacheKey = `pixabay:film2:${q}`;
+      const cacheKey = `pixabay:film3:${q}`;
       const cached = await readCache<StockClip[]>(db, cacheKey, now());
       if (cached) return cached;
       await reserveDailyCall(db, { provider: PIXABAY_PROVIDER, endpoint: "video-search", limit: PIXABAY_DAILY_SEARCHES, now: now() });
@@ -180,7 +181,8 @@ export function createPixabayFootage({ apiKey, db, fetch = globalThis.fetch, now
       if (!parsed.success) throw new FootageError(502, "Pixabay answered in an unknown format");
       const clips = parsed.data.hits.flatMap((h): StockClip[] => {
         const file = [h.videos.large, h.videos.medium].find((f) => f && f.size > 0 && f.size <= PIXABAY_MAX_BYTES && Math.min(f.width, f.height) >= 1000);
-        const picture = h.videos.small?.thumbnail ?? h.videos.medium?.thumbnail ?? "";
+        // Full HD: a brand on a small label cannot be seen in the small one. Without a 4K file "large" is empty.
+        const picture = h.videos.medium?.thumbnail || h.videos.large?.thumbnail || h.videos.small?.thumbnail || "";
         // An AI clip would need its own label; "real footage" is what these are for. isLowQuality is not looked at:
         // it only means "not one of the site's picks", and most household scenes carry it.
         if (!file || h.isAiGenerated || /\bai[- ]generated\b/i.test(h.tags) || !isStockVideoUrl(file.url) || !isPixabayPageUrl(h.pageURL) || !isStockPictureUrl(picture)) return [];
@@ -204,7 +206,7 @@ export function createPixabayPhotos({ apiKey, db, fetch = globalThis.fetch, now 
   return {
     async search(query) {
       const q = query.trim().toLowerCase();
-      const cacheKey = `pixabay:photo:${q}`;
+      const cacheKey = `pixabay:photo2:${q}`;
       const cached = await readCache<StockClip[]>(db, cacheKey, now());
       if (cached) return cached;
       await reserveDailyCall(db, { provider: PIXABAY_PROVIDER, endpoint: "photo-search", limit: PIXABAY_DAILY_PHOTO_SEARCHES, now: now() });
@@ -217,7 +219,7 @@ export function createPixabayPhotos({ apiKey, db, fetch = globalThis.fetch, now 
       const photos = parsed.data.hits.flatMap((h): StockClip[] => {
         if (h.type !== "photo" || h.isAiGenerated || /\bai[- ]generated\b/i.test(h.tags) || Math.min(h.imageWidth, h.imageHeight) < 1000 || !isPixabayPhotoUrl(h.largeImageURL) || !isPixabayPhotoPageUrl(h.pageURL) || !isStockPictureUrl(h.webformatURL)) return [];
         const title = (h.description?.trim() || h.name?.trim() || h.tags).slice(0, 100);
-        return [{ id: `i${h.id}`, page: h.pageURL, title, about: `${h.description ?? ""}, ${h.tags}`, durationSec: 60, link: h.largeImageURL, picture: h.webformatURL, photo: true }];
+        return [{ id: `i${h.id}`, page: h.pageURL, title, about: `${h.description ?? ""}, ${h.tags}`, durationSec: 60, link: h.largeImageURL, picture: h.largeImageURL, photo: true }];
       });
       // Its addresses stop working after 24 hours: remembered for half of that.
       await writeCache(db, cacheKey, photos, new Date(now().getTime() + CACHE_MS / 2));
@@ -308,7 +310,7 @@ export async function drawScene({ draw, describe, shot }: { draw: (prompt: strin
   for (let i = 0; i < SCENE_PICTURE_TRIES; i++) {
     const picture = await draw(prompt);
     const seen = await describe(picture);
-    if (!isUnsuitable(seen) && !hasPeople(seen) && shownIn(shot, seen) > 0) return picture;
+    if (!isUnsuitable(seen) && !showsLettering(seen) && !hasPeople(seen) && shownIn(shot, seen) > 0) return picture;
   }
   return null;
 }
@@ -497,7 +499,7 @@ export async function pickFootage({
           continue;
         }
       }
-      if (!answersLogo(seen) || isUnsuitable(seen)) continue;
+      if (!answersLogo(seen) || isUnsuitable(seen) || showsLettering(seen)) continue;
       // By words alone, the picture itself must show at least one of the things too.
       if (!chosen && (!footageFits(shot, `${text}. ${seen}`) || shownIn(shot, seen) === 0)) continue;
       found = clip.photo ? { id, photo: clip.link, page: clip.page, title: clip.title } : { id, link: clip.link, page: clip.page, title: clip.title, startSec: at };

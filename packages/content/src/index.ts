@@ -224,6 +224,7 @@ export {
   isPixabayPhotoPageUrl,
   isPixabayPhotoUrl,
   isUnsuitable,
+  showsLettering,
   shownIn,
   hasPeople,
   isScenePicturePrompt,

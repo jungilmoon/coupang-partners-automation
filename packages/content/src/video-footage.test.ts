@@ -1,7 +1,7 @@
 // Stock footage: allowed addresses and whether a clip shows what a scene needs (pure).
 import { describe, expect, it } from "vitest";
 import { adClipConfig } from "./video-clip-config";
-import { answersLogo, footageFits, hasName, hasPeople, isPixabayPhotoPageUrl, isPixabayPhotoUrl, isScenePicturePrompt, isStockPageUrl, isStockPictureUrl, isStockVideoUrl, isUnsuitable, scenePicturePrompt, shownIn } from "./video-footage";
+import { answersLogo, footageFits, hasName, hasPeople, isPixabayPhotoPageUrl, isPixabayPhotoUrl, isScenePicturePrompt, isStockPageUrl, isStockPictureUrl, isStockVideoUrl, isUnsuitable, scenePicturePrompt, showsLettering, shownIn } from "./video-footage";
 
 describe("stock addresses", () => {
   it("clips, pages and pictures come from Coverr over https only", () => {
@@ -95,5 +95,35 @@ describe("adClipConfig (plan B)", () => {
   it("is on only with a known provider and its own key", () => {
     expect(adClipConfig({ AD_CLIP_PROVIDER: "gemini-omni", AD_CLIP_API_KEY: " k " })).toEqual({ provider: "gemini-omni", key: "k" });
     for (const env of [{}, { GEMINI_API_KEY: "k" }, { AD_CLIP_PROVIDER: "gemini-omni", GEMINI_API_KEY: "k" }, { AD_CLIP_API_KEY: "k" }, { AD_CLIP_PROVIDER: "toString", AD_CLIP_API_KEY: "k" }]) expect(adClipConfig(env)).toBeNull();
+  });
+});
+
+describe("showsLettering", () => {
+  it("refuses a tag, label or printed words, also when the model could not read them (2027-01-01)", () => {
+    for (const seen of [
+      "A folded, striped knit sweater with a white tag on the inside of the neckline. The tag has illegible black text.\nLogo: none.",
+      'A box of pencils and a small bag labeled "TOOL KIT".\nLogo: none',
+      "A mug that says hello on a table. Logo: none",
+      "The keyboard features black keys with white lettering, and a bag has a label. Logo: none",
+      "A box with the word SALE on it. Logo: none",
+      "A white box with black writing on it. Logo: none",
+      "A shirt with printed letters. Logo: none",
+      "A sign above a door. Logo: none",
+      "Keys lie next to a box with a white label. Logo: none",
+      "A keyboard with a brand label. Logo: none",
+    ])
+      expect(showsLettering(seen), seen).toBe(true);
+  });
+
+  it("keeps plain pictures, keyboards and what is said to be absent", () => {
+    for (const seen of [
+      "Empty. Logo: none. A cream-colored knitted sweater with a thick, textured yarn on a wooden surface.",
+      "The laptop is open. The keyboard features black keys with white lettering.\nLogo: none.",
+      "A bottle without labels or visible text on a table. Logo: none",
+      "A jar with a blank label, free of stickers, and no signs of wear. Logo: none",
+      "A window with signs of frost. Logo: none",
+      "Only hands hold a pen and are writing in a notebook. Logo: no visible text",
+    ])
+      expect(showsLettering(seen), seen).toBe(false);
   });
 });
