@@ -1,7 +1,8 @@
 """Ad-style videos: product cut-outs and the frames of each scene (GitHub Actions, called by ad-prepare.ts).
 
 usage: motion.py <images dir> <plan json>
-  plan: [{"frames": 96, "start": 1.2}, ...]   one entry per scene; start (seconds) is null without footage
+  plan: [{"frames": 96, "start": 1.2, "clip": "https://...", "free": true}, ...]   one entry per scene;
+         start (seconds) is null without footage; free = nobody chose the start, so a lively part is used
   reads  stock-{i}.mp4, still-{i}.jpg (a drawn scene: the camera moves over it), product-{i}.jpg, other-photo-{n}.jpg
   writes ad-{i}/000.jpg ... (1080x1920), cutout-{i}.png and other-{n}.png (only when the background
          came off cleanly)
@@ -9,6 +10,7 @@ usage: motion.py <images dir> <plan json>
 import json
 import os
 import sys
+import time
 
 import cv2
 import numpy as np
@@ -75,17 +77,104 @@ def cutout(photo):
 # --- Footage -------------------------------------------------------------------------------------
 
 
-def upright(image):
-    """The middle of the picture at 9:16, 1080x1920."""
+SURVEY_SEC = 0.2
+SURVEY_MAX_SEC = 45
+# All clips together: the whole preparation is stopped after six minutes.
+SURVEY_BUDGET_SEC = 90
+# Only the preview was looked at for children and brands, so the start stays near where it was.
+MOVE_MAX_SEC = 10
+# Half of the picture changed this much at once: a cut to another shot.
+CUT = 22
+PIECE_GAP_SEC = 0.4
+
+
+def survey(path, until):
+    """Where something moves by itself: (seconds of each step, maps of 54x96, cuts, clip length). Camera moves are taken off."""
+    clip = cv2.VideoCapture(path)
+    try:
+        fps, total = clip.get(cv2.CAP_PROP_FPS), clip.get(cv2.CAP_PROP_FRAME_COUNT)
+        if not fps or fps > 240 or total < 2:
+            return None
+        step = max(1, int(round(fps * SURVEY_SEC)))
+        last, times, maps, cuts = None, [], [], []
+        for i in range(int(min(total, SURVEY_MAX_SEC * fps))):
+            if time.monotonic() > until or not clip.grab():
+                break
+            if i % step:
+                continue
+            ok, image = clip.retrieve()
+            if not ok:
+                break
+            small = cv2.cvtColor(cv2.resize(image, (96, 54), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+            if last is not None:
+                moved = np.abs(small - last)
+                still = float(np.median(moved))
+                times.append(i / fps)
+                cuts.append(still > CUT)
+                maps.append(np.zeros_like(moved) if still > CUT else np.clip(moved - still - 6, 0, 80))
+            last = small
+        return (np.array(times), np.array(maps), np.array(cuts), total / fps) if maps else None
+    finally:
+        clip.release()
+
+
+def crop_shift(heat):
+    """-1 (left) ... 1 (right): the upright part of a sideways picture centred on the action (spread out evenly = the middle)."""
+    columns = heat.sum(axis=0)
+    w, cw = len(columns), 54 * WIDTH / HEIGHT
+    if columns.sum() <= 0:
+        return 0.0
+    centre = float((columns * (np.arange(w) + 0.5)).sum() / columns.sum())
+    return float(np.clip((centre - w / 2) / ((w - cw) / 2), -1, 1))
+
+
+def find_action(folder, plan):
+    """Moves the scenes of a clip nobody chose the start of to its first lively stretch, in order, and aims the crop.
+
+    The first, not the liveliest: later the job is half done, and these scenes show how it begins."""
+    groups = {}
+    for i, spec in enumerate(plan):
+        if spec["start"] is not None and spec.get("free") and os.path.exists(f"{folder}/stock-{i}.mp4"):
+            groups.setdefault(spec.get("clip") or i, []).append(i)
+    until = time.monotonic() + SURVEY_BUDGET_SEC
+    for scenes in groups.values():
+        seen = survey(f"{folder}/stock-{scenes[0]}.mp4", until)
+        if seen is None:
+            continue
+        times, maps, cuts, length = seen
+        energy = maps.mean(axis=(1, 2))
+        part = lambda at, sec: (times >= at) & (times < at + sec)
+        mean = lambda at, sec: float(energy[part(at, sec)].mean()) if part(at, sec).any() else 0.0
+        secs = [plan[i]["frames"] / FPS for i in scenes]
+        block = sum(secs) + PIECE_GAP_SEC * (len(secs) - 1)
+        now = np.mean([mean(plan[i]["start"], s) for i, s in zip(scenes, secs)])
+        first = plan[scenes[0]]["start"]
+        end = min(length, times[-1] + SURVEY_SEC) - block - 0.2
+        starts = [t for t in np.arange(0.2, end, SURVEY_SEC) if abs(t - first) <= MOVE_MAX_SEC and not cuts[part(t, block + SURVEY_SEC)].any()]
+        lively = [mean(t, block) for t in starts]
+        most = max(lively, default=0.0)
+        if most > max(0.05, 1.5 * now):
+            at = float(next(t for t, x in zip(starts, lively) if x >= 0.6 * most))
+            for i, s in zip(scenes, secs):
+                plan[i]["start"] = at
+                at += s + PIECE_GAP_SEC
+        for i, s in zip(scenes, secs):
+            here = part(plan[i]["start"], s)
+            plan[i]["shift"] = crop_shift(maps[here].sum(axis=0)) if here.any() else 0.0
+            print(f"scene {i + 1}: from {plan[i]['start']:.1f}s, crop {plan[i]['shift']:+.2f}")
+
+
+def upright(image, shift=0.0):
+    """A 9:16 part of the picture, 1080x1920: the middle, or moved sideways by `shift` (-1 ... 1)."""
     h, w = image.shape[:2]
     cw = min(w, int(round(h * WIDTH / HEIGHT)))
     ch = min(h, int(round(cw * HEIGHT / WIDTH)))
-    x, y = (w - cw) // 2, (h - ch) // 2
+    x, y = int(round((w - cw) / 2 * (1 + shift))), (h - ch) // 2
     small = cw > WIDTH
     return cv2.resize(image[y : y + ch, x : x + cw], (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA if small else cv2.INTER_CUBIC)
 
 
-def footage(folder, index, frames, start):
+def footage(folder, index, frames, start, shift=0.0):
     """`frames` pictures at 30 a second from `start`. A clip that is too short is slowed down to fit."""
     clip = cv2.VideoCapture(f"{folder}/stock-{index}.mp4")
     try:
@@ -101,7 +190,7 @@ def footage(folder, index, frames, start):
             return 0
         out = f"{folder}/ad-{index}"
         os.makedirs(out, exist_ok=True)
-        at, picture = first, upright(image)
+        at, picture = first, upright(image, shift)
         for i in range(frames):
             want = first + int(i * speed * fps / FPS)
             fresh = False
@@ -111,7 +200,7 @@ def footage(folder, index, frames, start):
             if fresh:
                 ok, image = clip.retrieve()
                 if ok:
-                    picture = upright(image)
+                    picture = upright(image, shift)
             write(f"{out}/{i:03d}.jpg", picture, (cv2.IMWRITE_JPEG_QUALITY, 91))
         return frames
     finally:
@@ -155,10 +244,14 @@ def save_cutout(source, target):
 
 def main():
     folder, plan = sys.argv[1], json.loads(sys.argv[2])
+    try:
+        find_action(folder, plan)
+    except (cv2.error, ValueError, IndexError) as e:
+        print(f"the action was not looked for ({type(e).__name__})")
     for i, spec in enumerate(plan):
         try:
             cut = save_cutout(f"{folder}/product-{i}.jpg", f"{folder}/cutout-{i}.png")
-            made = footage(folder, i, spec["frames"], spec["start"]) if spec["start"] is not None else still(folder, i, spec["frames"])
+            made = footage(folder, i, spec["frames"], spec["start"], spec.get("shift", 0.0)) if spec["start"] is not None else still(folder, i, spec["frames"])
             print(f"scene {i + 1}: {made} frames, cut-out {'yes' if cut else 'no'}")
         except (cv2.error, ValueError, RuntimeError) as e:
             print(f"scene {i + 1}: skipped ({type(e).__name__})")

@@ -23,7 +23,7 @@ export interface AdFiles {
   cutouts: (string | null)[];
   /** Plan B: the AI clip. */
   clip: string | null;
-  /** Cut-outs of up to three other products of the same guide, for the last screen. */
+  /** Up to three other products of the same guide, for the last screen: all cut out (PNG), or all as photo cards (JPG). */
   others: string[];
 }
 
@@ -49,6 +49,10 @@ export function collectAdFiles({ imagesDir, publicDir, staged, scenes }: { image
     const src = files.length ? take(join(`ad-${i}`, files[Math.floor((files.length - 1) * share)]!), as) : null;
     return src ? { src, drawn: drawn(i) } : null;
   };
+  const otherFiles = [0, 1, 2].map((i) => ({ cut: `other-${i}.png`, photo: `other-photo-${i}.jpg` }));
+  const has = (name: string) => existsSync(join(imagesDir, name));
+  // One photo that could not be cut out turns the whole row into cards: a mix looks like a mistake.
+  const cards = otherFiles.some((o) => has(o.photo) && !has(o.cut));
   return {
     scenes: frames.map((f, i) => ({ frames: f.length, drawn: f.length > 0 && drawn(i) })),
     // Never the mess of the opening: only the reveal's clean place, or the end of the use.
@@ -56,6 +60,6 @@ export function collectAdFiles({ imagesDir, publicDir, staged, scenes }: { image
     cover: still(0, 0.3, "ad-cover.jpg") ?? still(1, 0.3, "ad-cover.jpg"),
     cutouts: Array.from({ length: scenes }, (_, i) => take(`cutout-${i}.png`)),
     clip,
-    others: [0, 1, 2].flatMap((i) => take(`other-${i}.png`) ?? []),
+    others: otherFiles.flatMap((o) => (cards ? take(o.photo) ?? take(o.cut) : take(o.cut)) ?? []),
   };
 }

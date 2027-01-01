@@ -18,6 +18,9 @@ export async function prepareAd({ imagesDir, propsPath, footage }: { imagesDir: 
     frames: w.durationInFrames,
     // null: a drawn scene (still-{i}.jpg), the product, or the plan B clip.
     start: props.ad!.clipScene === i ? null : (footage[i]?.startSec ?? null),
+    clip: footage[i]?.link ?? null,
+    // A clip of our own library starts where a person chose; the reveal needs a quiet place, not action.
+    free: Boolean(footage[i]?.link) && i < props.ad!.staged - 1,
   }));
   const { stdout } = await promisify(execFile)(python, ["-I", SCRIPT, imagesDir, JSON.stringify(plan)], { timeout: 6 * 60_000, maxBuffer: 1024 * 1024 });
   if (stdout.trim()) console.log(stdout.trim());

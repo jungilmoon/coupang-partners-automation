@@ -28,6 +28,14 @@ describe("collectAdFiles", () => {
     expect(readFileSync(join(publicDir, "ad-last.jpg"), "utf8")).toBe("2-3");
     expect(existsSync(join(publicDir, "ad-2", "005.jpg"))).toBe(true);
   });
+  it("shows the other products as photo cards when one of them cannot be cut out", () => {
+    const [imagesDir, publicDir] = dirs();
+    for (const f of ["other-photo-0.jpg", "other-photo-1.jpg", "other-0.png"]) writeFileSync(join(imagesDir, f), "x");
+    const others = () => collectAdFiles({ imagesDir, publicDir, staged: 6, scenes: 7 }).others;
+    expect(others()).toEqual(["other-photo-0.jpg", "other-photo-1.jpg"]);
+    writeFileSync(join(imagesDir, "other-1.png"), "x");
+    expect(others()).toEqual(["other-0.png", "other-1.png"]);
+  });
   it("never puts the mess of the opening behind the last screen", () => {
     const [imagesDir, publicDir] = dirs();
     frames(imagesDir, 0, 4);
