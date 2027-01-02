@@ -379,7 +379,7 @@ export async function runTopicSuggest(deps: JobDeps, { max = 5 }: { max?: number
 /**
  * Step 9-9 (off by default): approve the best pending topics that have a category and reach the
  * minimum score, at most `topicAutoApproveDaily` per KST day (counted by auto_approved_at, so a
- * second run the same day adds nothing), spread over categories (`busyCategories`). Collection and
+ * second run the same day adds nothing), spread over categories (`categoryLoad`). Collection and
  * drafting follow.
  */
 async function autoApproveTopics({ db }: JobDeps, now: Date): Promise<number> {
@@ -394,15 +394,20 @@ async function autoApproveTopics({ db }: JobDeps, now: Date): Promise<number> {
     .from(schema.topics)
     .where(and(eq(schema.topics.status, "pending"), isNotNull(schema.topics.categoryId), gte(schema.topics.score, minPct / 100)))
     .orderBy(desc(schema.topics.score), asc(schema.topics.id));
-  // Spread over categories (2026-12-20): one a day per category, none for a category that already
-  // has TOPIC_CATEGORY_RECENT_MAX recent posts or approved topics still waiting for one.
-  const busy = await busyCategories(db, now, dayStart);
+  // Spread over categories (2026-12-20): one a day per category, and categories with fewer than
+  // TOPIC_CATEGORY_RECENT_MAX recent posts or waiting topics first.
+  const { load, today } = await categoryLoad(db, now, dayStart);
+  const recent = (c: { categoryId: number | null }) => load.get(c.categoryId!) ?? 0;
+  const quiet = candidates.filter((c) => recent(c) < TOPIC_CATEGORY_RECENT_MAX);
+  // Fill the day's number from the busy ones, the least busy first (2027-01-02: only two guides
+  // came out, and so only two videos). The sort is stable, so equal loads keep the score order.
+  const rest = candidates.filter((c) => recent(c) >= TOPIC_CATEGORY_RECENT_MAX).sort((a, b) => recent(a) - recent(b));
   const picks: { id: number }[] = [];
-  for (const c of candidates) {
+  for (const c of [...quiet, ...rest]) {
     if (picks.length >= remaining) break;
-    if (busy.has(c.categoryId!)) continue;
+    if (today.has(c.categoryId!)) continue;
     picks.push(c);
-    busy.add(c.categoryId!);
+    today.add(c.categoryId!);
   }
   for (const p of picks) {
     await db
@@ -417,11 +422,15 @@ export const TOPIC_CATEGORY_RECENT_DAYS = 7;
 export const TOPIC_CATEGORY_RECENT_MAX = 2;
 
 /**
- * Categories auto-approval leaves alone today: one already auto-approved today, or the recent load
- * (posts made in the last 7 days, unpublished ones aside, plus approved topics without a post yet)
- * has reached the maximum. A person can still approve any topic.
+ * What auto-approval spreads topics by: each category's recent load (posts made in the last 7 days,
+ * unpublished ones aside, plus approved topics without a post yet), and the categories already
+ * auto-approved today, which get no second one. A person can still approve any topic.
  */
-export async function busyCategories(db: JobDeps["db"], now: Date, dayStart: Date): Promise<Set<number>> {
+export async function categoryLoad(
+  db: JobDeps["db"],
+  now: Date,
+  dayStart: Date,
+): Promise<{ load: Map<number, number>; today: Set<number> }> {
   const t = schema.topics;
   const p = schema.posts;
   const since = new Date(now.getTime() - TOPIC_CATEGORY_RECENT_DAYS * 24 * 3_600_000);
@@ -441,13 +450,11 @@ export async function busyCategories(db: JobDeps["db"], now: Date, dayStart: Dat
     .where(and(eq(t.status, "approved"), isNotNull(t.categoryId), notExists(db.select({ one: sql`1` }).from(p).where(eq(p.topicId, t.id)))))
     .groupBy(t.categoryId);
   for (const r of waiting) add(r.categoryId, Number(r.n));
-  const busy = new Set([...load].filter(([, n]) => n >= TOPIC_CATEGORY_RECENT_MAX).map(([id]) => id));
-  const today = await db
+  const approvedToday = await db
     .selectDistinct({ categoryId: t.categoryId })
     .from(t)
     .where(and(gte(t.autoApprovedAt, dayStart), isNotNull(t.categoryId)));
-  for (const r of today) busy.add(r.categoryId!);
-  return busy;
+  return { load, today: new Set(approvedToday.map((r) => r.categoryId!)) };
 }
 
 export { EVERGREEN_TOPICS };

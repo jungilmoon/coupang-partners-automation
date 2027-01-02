@@ -251,7 +251,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 성과 리포트 (`@repo/content/src/reports.ts`, `/admin/reports`)
 - 클릭은 `/go` 기록(`clicks`)을, 주문과 수수료는 쿠팡 주문 리포트 원본(`report_orders`, 상품 단위)을 씁니다. 주문은 기간 안에 그 상품을 클릭한 글들에 클릭 수 비율로 나누고, 클릭이 없으면 "글 밖에서 발생"으로 둡니다.
-- 주제 자동 승인(9-9단계, 기본 꺼짐): `settings.topic_auto_approve_daily`(0~3)와 최소 점수 %를 한도 화면에서 정합니다. 08:00 주제 추천이 끝난 뒤 카테고리가 있고 점수가 기준 이상인 대기 주제를 하루 개수만큼 승인하고 `topics.auto_approved_at`을 남깁니다. 카테고리당 하루 1개만, 최근 7일 글(비공개 제외)과 글이 아직 없는 승인 주제를 합쳐 2개 이상인 카테고리는 건너뜁니다(`busyCategories`, 2026-12-20 물티슈 쏠림). 초안 승인은 "초안 자동 승인" 버튼이 꺼져 있으면 사람이 합니다.
+- 주제 자동 승인(9-9단계, 기본 꺼짐): `settings.topic_auto_approve_daily`(0~3)와 최소 점수 %를 한도 화면에서 정합니다. 08:00 주제 추천이 끝난 뒤 카테고리가 있고 점수가 기준 이상인 대기 주제를 하루 개수만큼 승인하고 `topics.auto_approved_at`을 남깁니다. 카테고리당 하루 1개만, 최근 7일 글(비공개 제외)과 글이 아직 없는 승인 주제를 합쳐 2개 이상인 카테고리는 뒤로 미루되(2026-12-20 물티슈 쏠림), 하루 개수가 모자라면 그 합이 적은 곳부터 채웁니다(`categoryLoad`, 2027-01-02 운영자 결정). 초안 승인은 "초안 자동 승인" 버튼이 꺼져 있으면 사람이 합니다.
 - 주제 점수는 `score = min(1, base_score + 0.3 × 사이트 성과 지수 + 0.2 × 영상 성과 지수)`입니다(지난 14일, `rescoreTopics`, 14단계에서 영상 추가). 이유는 "카테고리 성과 — 사이트 +0.12 (지난 14일 2위) · 영상 +0.08 (1위)"처럼 남깁니다. 대기 주제만 다시 계산하며, 승인이나 발행은 하지 않습니다. 매일 08:00 주제 추천과 매주 월 06:00 `performance-weekly`가 실행합니다.
 - 영상 성과(14단계, `/admin/reports/social`, `videoFunnel`): 영상마다 플랫폼 조회수 → /v 방문 → /v에서 누른 상품 클릭 → 주문·수수료(그 상품 전체 클릭 중 /v 클릭 비율)를 봅니다.
   - 조회수: `social-stats`(매일 05:00) 작업이 유튜브 `videos.list` 통계(50개씩), 스레드 `/{id}/insights`(`threads_manage_insights`), 인스타그램 `/{id}/insights`(`instagram_manage_insights`, 새 로그인 구성 필요, 최대 48시간 늦음)를 읽어 `social_post_stats`에 하루 한 줄씩 둡니다. 호출은 `api_usage`(endpoint `stats`)에 먼저 기록하고 플랫폼별 하루 100회입니다. 권한이 없으면 그 플랫폼만 건너뛰고 텔레그램으로 한 번 알립니다. 틱톡·클립 조회수는 배포 화면에서 직접 넣습니다(`recordManualStats`).
