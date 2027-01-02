@@ -477,7 +477,31 @@ describe("runTopicSuggest: topic auto-approval", () => {
     expect(new Set(cats).size).toBe(cats.length);
   });
 
-  it("skips a category that already has two recent posts or approved topics waiting", async () => {
+  // 2027-01-02: most categories had two recent guides, so only two topics were approved.
+  it("fills the day's number from busy categories, the least busy first, one per category", async () => {
+    const cats = (await db.select({ id: schema.categories.id }).from(schema.categories).orderBy(schema.categories.id)).slice(0, 4);
+    const [quiet, two, three, four] = cats.map((c) => c.id) as [number, number, number, number];
+    await db.update(schema.topics).set({ status: "held" });
+    await db.update(schema.posts).set({ createdAt: new Date(NOW.getTime() - 30 * DAY) });
+    const mk = (keyword: string, categoryId: number, baseScore: number, status: "pending" | "approved" = "pending") =>
+      db.insert(schema.topics).values({ title: `${keyword} 고르는 법`, keyword, categoryId, source: "best", status, score: baseScore, baseScore, createdAt: NOW });
+    for (const [cat, n] of [[two, 2], [three, 3], [four, 4]] as const) {
+      for (let i = 0; i < n; i++) await mk(`채우기 대기 ${cat} ${i}`, cat, 0.9, "approved");
+    }
+    await mk("채우기 한산", quiet, 0.7);
+    await mk("채우기 둘 가", two, 0.8);
+    await mk("채우기 둘 나", two, 0.79);
+    await mk("채우기 셋", three, 0.9);
+    await mk("채우기 넷", four, 0.95);
+    await mk("채우기 점수 미달", quiet, 0.3);
+    await setAuto(3, 60);
+    const deps = makeDeps(db);
+    vi.spyOn(deps.coupang, "bestCategories").mockResolvedValue([]);
+    await runTopicSuggest(deps, { max: 0 });
+    expect((await autoApproved()).map((t) => t.keyword).sort()).toEqual(["채우기 둘 가", "채우기 셋", "채우기 한산"].sort());
+  });
+
+  it("leaves a category with two recent posts or waiting topics alone while others can fill the day", async () => {
     const [cat] = await db.select({ id: schema.categories.id }).from(schema.categories).limit(1);
     const catId = cat!.id;
     // Only this category's pending topics are eligible, and they score highest.
@@ -493,11 +517,12 @@ describe("runTopicSuggest: topic auto-approval", () => {
     const rest: Partial<typeof anyPost> = { ...anyPost! };
     delete rest.id;
     await db.insert(schema.posts).values({ ...(rest as Omit<NonNullable<typeof anyPost>, "id">), slug: "spread-test-recent", categoryId: catId, topicId: null, status: "published", createdAt: new Date(NOW.getTime() - 3 * DAY) });
-    await setAuto(3, 50);
-    // Pending topics in other categories may be re-created by suggestion; only ours matter here.
+    // One a day: the topics just suggested in other categories are enough, though ours score higher.
+    await setAuto(1, 50);
     await runTopicSuggest(makeDeps(db));
     const ours = (await autoApproved()).filter((t) => t.categoryId === catId);
     expect(ours).toEqual([]);
+    expect(await autoApproved()).toHaveLength(1);
 
     // A week later the old post no longer counts: one approval (load 1 → still below 2).
     await db.update(schema.topics).set({ status: "rejected" }).where(eq(schema.topics.keyword, "분산 대기 주제"));
